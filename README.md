@@ -74,7 +74,11 @@ Ammo is refilled between races and by ammo crates during a race. A wrecked car e
 
 **Tracks.** Each race uses a procedurally generated circuit (technical grid-style layouts with hairpins and switchbacks, flowing curves, rounded polygons) in one of five themes: *Green Valley*, *Dusty Canyon*, *Frostbite Valley* (icy road), *Ember Ridge* and *Neon City*. Themes change surface grip, off-road drag, barriers, scenery and weather.
 
-**Cars.** Six models with different strengths (all-rounder, light and fast, heavy bruiser, off-road rally car, supercar, armoured monster truck).
+**Cars.** Six models with different strengths (all-rounder, light and fast, heavy bruiser, off-road rally car, supercar, armoured monster truck). Each has its own engine sound: a four-cylinder hum, a high-revving scream, a lumpy V8, a turbo whistle, a smooth V12 and a deep monster rumble. Engines rev through the gears, dip at every gear change, and you can rev yours on the grid before the lights go out; rivals close to you are heard too.
+
+**Music.** Four original songs are written as data and played by the built-in synthesizer: a slow-burn theme for the menus and three race songs (*Redline*, *Neon Drive* and *Heat*), picked by the kind of track. Each race song's intro ends as the lights go out. Press **M** to mute the sound, or switch the music off on the title screen.
+
+**Your own menu song.** The title screen has a **MENU SONG** row: press **Enter** and choose an audio file from your computer (MP3, M4A, OGG, WAV or FLAC) to play it in the menus instead of the built-in theme. The file is read by your browser and kept in its local storage (IndexedDB); it is never uploaded and is not part of the game. **← →** switch between your song and the built-in theme, **Backspace** removes it. Race music is always the built-in songs. Please do not commit music files to this repository: it is public, and the game has no need of them.
 
 **Saving.** Your championship is saved in the browser (local storage) after every shop purchase and race. Use **Continue** on the title screen to resume.
 
@@ -97,13 +101,15 @@ The simulation (`src/game`) has no DOM dependencies, so full 15-car races run he
 
 **Performance.** The track is painted once into cached texture tiles (`src/render/tileCache.ts`) and drawn as image blits, which keeps the game at 60 fps on large and high-DPI windows. Press **F** in the game for a frame-rate readout. If a machine still cannot keep up, the render resolution is lowered automatically (never below 60% of native).
 
+**Audio.** Everything you hear is synthesised with the Web Audio API; there are no audio files. Engines (`src/core/engineSound.ts`) are looping buffers of exhaust pulses and body resonances rendered once per car, cross-faded and pitched while driving. Songs (`src/core/musicData.ts`) are chord progressions and 16-step patterns that compile into per-step events, and `src/core/musicPlayer.ts` plays them with a drum kit, bass, pads, guitars, plucked arpeggios and a lead through a shared reverb, delay and sidechain-style ducking. Add or change a song in `musicData.ts`; the tests check that every pattern is the right length and every melody stays in key.
+
 ### Project layout
 
 ```
 src/
   main.ts             entry point
   style.css           menus and UI
-  core/               input, synthesised audio, seeded RNG, math, local storage
+  core/               input, synthesised audio (engines, music, the player's own menu song), seeded RNG, math, local storage
   game/
     data.ts           cars, weapons, upgrades, themes, prizes, difficulty (tune the game here)
     trackgen.ts       procedural track generator and validation
@@ -122,6 +128,7 @@ tests/                vitest suites
 ### Tuning
 
 - Car handling: `src/game/tuning.ts` (grip, speed, walls, driving aid), plus the models in `src/game/data.ts` and the constants at the top of `src/game/car.ts`. Weapon balance: `src/game/data.ts`.
+- Engine sounds: `ENGINE_PROFILES` in `src/core/engineSound.ts` (cylinders, revs, gears, lumpiness, resonances, turbo whistle). Music: the songs and `THEME_SONG` in `src/core/musicData.ts`, the instrument voices and mix levels in `src/core/musicPlayer.ts`, the overall music level in `MUSIC_LEVEL` in `src/core/audio.ts`.
 - Opponent strength and aggression: `DIFFICULTIES` in `src/game/data.ts`, plus the weights at the top of `src/game/ai.ts`.
 - Prize money and points: `PRIZE_BASE` and `POINTS_TABLE` in `src/game/data.ts`.
 - Track shapes: `src/game/trackgen.ts` (width, minimum corner radius and clearance constants at the top).

@@ -1,5 +1,6 @@
 import type { Action } from '../core/input';
-import { h } from './dom';
+import { SONG_FILE_ACCEPT, songLabel } from '../core/customSong';
+import { clear, h } from './dom';
 import { Menu } from './menu';
 import type { AppApi, Screen } from './types';
 
@@ -49,6 +50,57 @@ export function createTitleScreen(app: AppApi): Screen {
   toggle('MUSIC', 'music');
   toggle('DRIVING AIDS', 'aids');
 
+  // The player's own song for the menus: picked from their computer, kept in this browser only.
+  const toast = h('div', { class: 'toast' });
+  let toastTimer = 0;
+  const say = (msg: string): void => {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.remove('show'), 3600);
+  };
+  const songEl = h('button', { class: 'btn stack', type: 'button' });
+  const picker = h('input', { type: 'file', accept: SONG_FILE_ACCEPT, class: 'file-input', tabindex: '-1' });
+  const refreshSong = (): void => {
+    const own = app.customSong();
+    const using = own !== null && app.settings().menuSong === 'custom';
+    clear(songEl);
+    songEl.append(
+      h('span', { class: 'btn-label' }, using ? `MENU SONG: ${songLabel(own.name, 22)}` : 'MENU SONG: ORIGINAL'),
+      h('span', { class: 'btn-sub' }, own ? '← → switch  ·  BACKSPACE remove  ·  ENTER choose another file' : 'ENTER: play a file from your computer instead'),
+    );
+  };
+  const switchSong = (): void => {
+    if (!app.customSong()) {
+      app.sfx('error');
+      say('Press ENTER to pick an audio file from your computer');
+      return;
+    }
+    app.setSettings({ menuSong: app.settings().menuSong === 'custom' ? 'original' : 'custom' });
+    app.sfx('select');
+    refreshSong();
+  };
+  picker.addEventListener('change', () => {
+    const file = picker.files?.[0];
+    if (!file) return;
+    void app.importSong(file).then((result) => {
+      say(result.message);
+      app.sfx(result.ok ? 'buy' : 'error');
+      refreshSong();
+    });
+  });
+  refreshSong();
+  list.append(songEl);
+  menu.add({
+    el: songEl,
+    onActivate: () => {
+      picker.value = '';
+      picker.click();
+    },
+    onLeft: switchSong,
+    onRight: switchSong,
+  });
+
   const el = h(
     'div',
     { class: 'screen title' },
@@ -56,11 +108,23 @@ export function createTitleScreen(app: AppApi): Screen {
     h('p', { class: 'tagline' }, 'Race. Shoot. Upgrade. Win the championship.'),
     list,
     h('p', { class: 'hint' }, '↑ ↓ select   ·   ← → change   ·   ENTER confirm'),
+    picker,
+    toast,
   );
 
   return {
     el,
-    onAction: (action: Action) => menu.handle(action),
+    onAction: (action: Action) => {
+      if (action === 'back' && menu.items[menu.index]?.el === songEl && app.customSong()) {
+        app.removeSong();
+        say('Removed your menu song');
+        app.sfx('select');
+        refreshSong();
+        return true;
+      }
+      return menu.handle(action);
+    },
+    dispose: () => window.clearTimeout(toastTimer),
   };
 }
 
@@ -114,6 +178,7 @@ export function createHelpScreen(app: AppApi): Screen {
             h('li', null, 'Speed without grip is hard to keep on the road: pair engine upgrades with tires. The garage CONTROL bar shows how well your car holds its line.'),
             h('li', null, 'Driving aids (on by default, switch them in the menus) brake for you when you are about to overshoot a corner.'),
             h('li', null, 'Grass and snow slow you down. Walls hurt. Mines and bombs spin cars out.'),
+            h('li', null, 'Want your own music in the menus? Choose an audio file in MENU SONG on the title screen. It plays from your computer and is never uploaded.'),
             h('li', null, 'Most points after the last race is the champion.'),
           ),
         ),

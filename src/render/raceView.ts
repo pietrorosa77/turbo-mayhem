@@ -1,4 +1,4 @@
-import type { AudioEngine } from '../core/audio';
+import type { AudioEngine, EngineFeed } from '../core/audio';
 import { clamp, lerp, wrapAngle } from '../core/math';
 import type { Car } from '../game/car';
 import { CAR_MODELS, KILL_BOUNTY, SIM_DT, THEMES } from '../game/data';
@@ -18,6 +18,10 @@ const ZOOM_FAR = 0.6;
 const CAMERA_LEAD = 0.4;
 /** The track tiles are stored at the on-screen scale of a typical zoom, so they are rarely magnified. */
 const TILE_ZOOM = 0.85;
+/** Rival engines are heard within this distance (world units), at most this many at once. */
+const ENGINE_RANGE = 900;
+const RIVAL_ENGINES = 3;
+const RIVAL_ENGINE_GAIN = 0.55;
 
 interface Camera {
   x: number;
@@ -54,6 +58,9 @@ export class RaceView {
   private readonly pt = new TrackPoint();
   private follow: Car | null = null;
   private followAge = 0;
+  private readonly engineFeeds: EngineFeed[] = [];
+  private readonly feedPool: EngineFeed[] = [];
+  private readonly nearbyRivals: { car: Car; d2: number }[] = [];
 
   constructor(race: Race, opts: RaceViewOptions) {
     this.race = race;
@@ -117,7 +124,7 @@ export class RaceView {
     this.updateCamera(dt);
     this.fx.update(dt, this.race, this.lastView);
     this.updateMessages(dt);
-    this.updateAudio();
+    this.updateAudio(dt);
     this.updateDriverState(dt);
   }
 
@@ -162,13 +169,59 @@ export class RaceView {
     this.hintTimer = Math.max(0, this.hintTimer - dt);
   }
 
-  private updateAudio(): void {
+  private updateAudio(dt: number): void {
     const a = this.audio;
     if (!a) return;
+    const race = this.race;
     const f = this.focus;
-    const racing = this.race.phase === 'running' && f.state === 'racing';
-    a.setEngine(f.speed / f.spec.topSpeed, f.input.throttle, racing);
+    const grid = race.phase === 'countdown';
+    const feeds = this.engineFeeds;
+    feeds.length = 0;
+
+    // On the grid the human can rev the engine before the lights go out.
+    if (f.state === 'racing' && (race.phase === 'running' || grid)) {
+      const throttle = grid && f === race.humanCar ? (race.keys.up ? 1 : 0) : f.input.throttle;
+      feeds.push(this.engineFeed(0, f, f.speed / f.spec.topSpeed, throttle, 1, 0, true));
+    }
+
+    // The closest rivals, kept in an insertion-sorted list of at most RIVAL_ENGINES.
+    const near = this.nearbyRivals;
+    near.length = 0;
+    if (race.phase !== 'over' && feeds.length) {
+      for (const car of race.cars) {
+        if (car === f || car.state !== 'racing') continue;
+        const dx = car.x - f.x;
+        const dy = car.y - f.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > ENGINE_RANGE * ENGINE_RANGE) continue;
+        let at = near.length;
+        while (at > 0 && near[at - 1]!.d2 > d2) at--;
+        if (at >= RIVAL_ENGINES) continue;
+        near.splice(at, 0, { car, d2 });
+        if (near.length > RIVAL_ENGINES) near.pop();
+      }
+      near.forEach(({ car, d2 }, i) => {
+        const fall = Math.pow(1 - Math.sqrt(d2) / ENGINE_RANGE, 1.6) * RIVAL_ENGINE_GAIN;
+        feeds.push(this.engineFeed(i + 1, car, car.speed / car.spec.topSpeed, car.input.throttle, fall, (car.x - f.x) / 700, false));
+      });
+    }
+
+    a.setEngines(feeds, dt);
+    const racing = race.phase === 'running' && f.state === 'racing';
     a.setSkid(racing ? f.skid * Math.min(1, f.speed / 200) : 0);
+  }
+
+  /** Reuses a few feed objects so the audio update does not allocate every frame. */
+  private engineFeed(slot: number, car: Car, speed: number, throttle: number, volume: number, pan: number, own: boolean): EngineFeed {
+    const feed = (this.feedPool[slot] ??= { id: slot, model: car.spec.modelId, speed: 0, throttle: 0, volume: 0, pan: 0, own });
+    feed.id = car.index;
+    feed.model = car.spec.modelId;
+    feed.speed = speed;
+    feed.throttle = throttle;
+    feed.volume = volume;
+    feed.pan = clamp(pan, -1, 1);
+    feed.own = own;
+    return feed;
   }
 
   private updateDriverState(dt: number): void {

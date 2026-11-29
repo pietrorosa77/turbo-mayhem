@@ -118,13 +118,13 @@ body {
 }
 
 .logo-top {
-  font-size: clamp(54px, 11vw, 130px);
+  font-size: clamp(54px, min(11vw, 14vh), 130px);
   color: transparent;
   -webkit-text-stroke: 3px #fff;
 }
 
 .logo-bottom {
-  font-size: clamp(60px, 12.5vw, 150px);
+  font-size: clamp(60px, min(12.5vw, 16vh), 150px);
   background: linear-gradient(180deg, #ffe45c 0%, #ff9a1a 55%, #ff4b1a 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -132,7 +132,7 @@ body {
 }
 
 .tagline {
-  margin: 0 0 26px;
+  margin: 0 0 clamp(10px, 2.6vh, 26px);
   color: rgba(242, 245, 255, 0.85);
   font-size: clamp(14px, 2vw, 19px);
   letter-spacing: 0.12em;
@@ -147,6 +147,34 @@ body {
   font-size: 13px;
   letter-spacing: 0.08em;
   text-align: center;
+}
+
+/* The title menu can be taller than the window: keep its messages in view while it scrolls. */
+.screen.title .toast {
+  position: fixed;
+}
+
+/* Laptop-height windows: a little less padding so the whole title menu fits without scrolling. */
+@media (max-height: 820px) {
+  .screen.title .btn {
+    margin: 5px 0;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .screen.title .btn.big {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+}
+
+/* Hidden but still clickable from code: the browser's file picker for the player's own menu song. */
+.file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* ---------------------------------------------------------------- generic */
@@ -232,6 +260,16 @@ h3.section {
 
 .btn.primary {
   border-color: rgba(255, 210, 63, 0.55);
+}
+
+/* A button whose small caption sits on a line of its own, under the label. */
+.btn.stack {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+
+.btn.stack .btn-sub {
+  flex-basis: 100%;
 }
 
 .btn-sub {

@@ -19,9 +19,13 @@ export interface Settings {
   music: boolean;
   /** Driving aids: brake automatically before corners that would be taken too fast. */
   aids: boolean;
+  /** Which tune plays in the menus. "custom" is an audio file the player picked on their own computer. */
+  menuSong: 'original' | 'custom';
+  /** Name of that file (the file itself lives in IndexedDB), empty when there is none. */
+  customSongName: string;
 }
 
-export const DEFAULT_SETTINGS: Settings = { sound: true, music: true, aids: true };
+export const DEFAULT_SETTINGS: Settings = { sound: true, music: true, aids: true, menuSong: 'original', customSongName: '' };
 
 function read<T>(key: string): T | null {
   try {
@@ -134,7 +138,13 @@ export function clearChampionship(): void {
 }
 
 export function loadSettings(): Settings {
-  return { ...DEFAULT_SETTINGS, ...(read<Partial<Settings>>(SETTINGS_KEY) ?? {}) };
+  const saved = read<Partial<Settings>>(SETTINGS_KEY) ?? {};
+  const settings: Settings = { ...DEFAULT_SETTINGS, ...saved };
+  // The saved values come from disk: make sure the newer fields are what the code expects.
+  if (settings.menuSong !== 'original' && settings.menuSong !== 'custom') settings.menuSong = 'original';
+  if (typeof settings.customSongName !== 'string') settings.customSongName = '';
+  if (settings.menuSong === 'custom' && !settings.customSongName) settings.menuSong = 'original';
+  return settings;
 }
 
 export function saveSettings(settings: Settings): void {

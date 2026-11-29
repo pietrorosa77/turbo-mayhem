@@ -24,7 +24,7 @@ export function createPauseScreen(app: AppApi): Screen {
   add('RESTART RACE', () => app.restartRace());
   add('CONTROLS', () => app.openHelp());
 
-  const toggle = (label: string, key: 'sound' | 'aids'): void => {
+  const toggle = (label: string, key: 'sound' | 'music' | 'aids'): void => {
     const btn = h('button', { class: 'btn', type: 'button' });
     const refresh = (): void => {
       btn.textContent = `${label}: ${app.settings()[key] ? 'ON' : 'OFF'}`;
@@ -39,6 +39,7 @@ export function createPauseScreen(app: AppApi): Screen {
     menu.add({ el: btn, onActivate: flip, onLeft: flip, onRight: flip });
   };
   toggle('SOUND', 'sound');
+  toggle('MUSIC', 'music');
   toggle('DRIVING AIDS', 'aids');
 
   add('QUIT TO MENU', () => app.toTitle(), 'back');

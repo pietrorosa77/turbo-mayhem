@@ -1,3 +1,20 @@
+import { CAR_MODELS, type CarModelId } from '../game/data';
+import { CustomSongPlayer } from './customSong';
+import { EngineSetBuilder, EngineVoice, Gearbox, engineProfile, type EngineSet } from './engineSound';
+import { hitsAt, loadSong, pump, type CompiledSong, type Cursor, type SongId } from './musicData';
+import { MusicPlayer, makeImpulse } from './musicPlayer';
+
+export type MusicKind = 'menu' | 'race';
+
+export interface MusicOptions {
+  /** Which song to play; defaults to the menu theme or the first race song. */
+  song?: SongId;
+  /** Seconds to wait before the song starts (so a race song's intro ends as the lights go out). */
+  leadIn?: number;
+  /** Restart even if this song is already playing. */
+  fresh?: boolean;
+}
+
 export type Sfx =
   | 'gun' | 'laser' | 'missile' | 'bomb' | 'mine'
   | 'explosion' | 'bigExplosion' | 'hit' | 'bump' | 'wall'
@@ -9,32 +26,47 @@ export interface PlayOptions {
   pan?: number;
 }
 
+/** One engine to be heard this frame (the focus car, or a rival nearby). */
+export interface EngineFeed {
+  /** Stable key, usually the car index. */
+  id: number;
+  model: CarModelId;
+  /** Speed as a fraction of the car's top speed. */
+  speed: number;
+  throttle: number;
+  /** Distance falloff, 0..1. */
+  volume: number;
+  pan: number;
+  /** The car being followed: gets the gear-change chuff. */
+  own: boolean;
+}
+
+interface EngineChannel {
+  voice: EngineVoice;
+  gearbox: Gearbox;
+  model: CarModelId;
+  tick: number;
+  /** Seconds this engine has been out of the feed (a rival that just left earshot fades before it is released). */
+  gone: number;
+}
+
 /** Minimum gap between two plays of the same effect (seconds) so crowded races stay readable. */
 const MIN_GAP: Partial<Record<Sfx, number>> = {
   gun: 0.045, hit: 0.05, bump: 0.08, wall: 0.1, explosion: 0.06, laser: 0.08, spin: 0.3, cash: 0.05,
 };
 
-const mtof = (n: number): number => 440 * Math.pow(2, (n - 69) / 12);
+const MUSIC_LEVEL: Record<MusicKind, number> = { menu: 0.6, race: 0.5 };
+/** Seconds an engine stays loaded (silent) after leaving the list of engines to hear. */
+const ENGINE_LINGER = 1.5;
+/** How far ahead (seconds) notes are handed to the audio clock. */
+const LOOKAHEAD = 0.35;
 
-type MusicKind = 'menu' | 'race';
-
-interface Chord {
-  root: number;
-  tones: number[];
+interface MusicState extends Cursor {
+  kind: MusicKind;
+  songId: SongId;
+  song: CompiledSong;
+  player: MusicPlayer;
 }
-
-const RACE_CHORDS: Chord[] = [
-  { root: 45, tones: [0, 3, 7, 12] },
-  { root: 41, tones: [0, 4, 7, 12] },
-  { root: 48, tones: [0, 4, 7, 12] },
-  { root: 43, tones: [0, 4, 7, 12] },
-];
-const MENU_CHORDS: Chord[] = [
-  { root: 45, tones: [0, 3, 7, 12] },
-  { root: 48, tones: [0, 4, 7, 12] },
-  { root: 41, tones: [0, 4, 7, 12] },
-  { root: 43, tones: [0, 4, 7, 12] },
-];
 
 export class AudioEngine {
   sound = true;
@@ -43,17 +75,33 @@ export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private sfxBus!: GainNode;
+  private engineBus!: GainNode;
   private musicBus!: GainNode;
   private noise!: AudioBuffer;
   private lastPlayed = new Map<Sfx, number>();
 
-  private engine: { o1: OscillatorNode; o2: OscillatorNode; filter: BiquadFilterNode; gain: GainNode } | null = null;
+  private readonly engineSets = new Map<CarModelId, EngineSet>();
+  private readonly engineJobs: { model: CarModelId; builder: EngineSetBuilder }[] = [];
+  private engineTimer: number | null = null;
+  private readonly engines = new Map<number, EngineChannel>();
+  private engineTick = 0;
   private skid: { gain: GainNode } | null = null;
 
-  private musicKind: MusicKind | null = null;
+  private musicState: MusicState | null = null;
   private musicTimer: number | null = null;
-  private nextStep = 0;
-  private stepIndex = 0;
+  private impulse: AudioBuffer | null = null;
+  /** What is playing now, so asking for the same music again (every screen and click does) is a no-op. */
+  private nowPlaying: { kind: MusicKind; songId: SongId | 'custom' } | null = null;
+  /** What the game last asked to hear, so music can be switched on again mid-screen. */
+  private wanted: { kind: MusicKind; song?: SongId } | null = null;
+
+  /** The player's own menu song: the file, the player made from it, and whether it is the chosen tune. */
+  private customBlob: Blob | null = null;
+  private custom: CustomSongPlayer | null = null;
+  private customPlaying = false;
+  private preferCustom = false;
+  /** Called when the player's own song turns out not to be playable; the built-in theme takes over. */
+  onCustomFailed: (() => void) | null = null;
 
   /** Create or resume the audio context. Must be called from a user gesture at least once. */
   ensure(): void {
@@ -67,9 +115,12 @@ export class AudioEngine {
       this.master = this.ctx.createGain();
       this.master.gain.value = 0.8;
       this.sfxBus = this.ctx.createGain();
+      this.engineBus = this.ctx.createGain();
+      this.engineBus.gain.value = 0.3;
       this.musicBus = this.ctx.createGain();
       this.musicBus.gain.value = 0.16;
       this.sfxBus.connect(this.master);
+      this.engineBus.connect(this.master);
       this.musicBus.connect(this.master);
       this.master.connect(comp);
       comp.connect(this.ctx.destination);
@@ -78,6 +129,7 @@ export class AudioEngine {
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      this.prepareEngines(Object.keys(CAR_MODELS) as CarModelId[]);
     }
     this.resume();
   }
@@ -94,13 +146,17 @@ export class AudioEngine {
 
   setSound(on: boolean): void {
     this.sound = on;
-    if (!on) this.setEngine(0, 0, false);
+    if (!on) this.silenceLoops();
   }
 
   setMusic(on: boolean): void {
     this.music = on;
-    if (!on) this.stopMusicTimer();
-    else if (this.musicKind) this.startMusic(this.musicKind);
+    if (!on) {
+      this.endMusic(0.3);
+      return;
+    }
+    const want = this.wanted;
+    if (want) this.startMusic(want.kind, { song: want.song });
   }
 
   /* ---------------------------------------------------------------- synthesis */
@@ -261,42 +317,82 @@ export class AudioEngine {
 
   /* ------------------------------------------------------------ engine / skid */
 
-  /** speed is 0..1 of top speed; throttle 0..1. Call every frame while racing. */
-  setEngine(speed: number, throttle: number, active: boolean): void {
+  /** Render the engine loops for these cars, a little at a time, so races start with them ready. */
+  prepareEngines(models: Iterable<CarModelId>): void {
     const ctx = this.ctx;
     if (!ctx) return;
-    if (!this.engine) {
-      if (!active) return;
-      const o1 = ctx.createOscillator();
-      o1.type = 'sawtooth';
-      const o2 = ctx.createOscillator();
-      o2.type = 'square';
-      o2.detune.value = 9;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.Q.value = 2;
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      o1.connect(filter);
-      o2.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.sfxBus);
-      o1.start();
-      o2.start();
-      this.engine = { o1, o2, filter, gain };
+    for (const model of models) {
+      if (this.engineSets.has(model) || this.engineJobs.some((j) => j.model === model)) continue;
+      this.engineJobs.push({ model, builder: new EngineSetBuilder(ctx, engineProfile(model)) });
     }
-    const e = this.engine;
-    const t = ctx.currentTime;
-    const gears = 5;
-    const ratio = Math.min(gears - 0.001, speed * gears * 1.05);
-    const gear = Math.floor(ratio);
-    const rpm = 0.28 + 0.72 * (ratio - gear);
-    const freq = 34 + 120 * rpm + gear * 4;
-    e.o1.frequency.setTargetAtTime(freq, t, 0.04);
-    e.o2.frequency.setTargetAtTime(freq * 0.5, t, 0.04);
-    e.filter.frequency.setTargetAtTime(420 + 2000 * rpm * (0.35 + 0.65 * throttle), t, 0.05);
-    const on = active && this.sound;
-    e.gain.gain.setTargetAtTime(on ? 0.035 + 0.05 * throttle : 0, t, 0.08);
+    this.pumpEngineJobs();
+  }
+
+  private pumpEngineJobs(): void {
+    if (this.engineTimer !== null || !this.engineJobs.length) return;
+    this.engineTimer = window.setTimeout(() => {
+      this.engineTimer = null;
+      const job = this.engineJobs[0];
+      if (!job) return;
+      const set = job.builder.step();
+      if (set) {
+        this.engineSets.set(job.model, set);
+        this.engineJobs.shift();
+      }
+      this.pumpEngineJobs();
+    }, 25);
+  }
+
+  /**
+   * The engines to hear this frame: the followed car and a few rivals. Call every frame while racing;
+   * engines missing from the list are faded out. `dt` is the frame time in seconds.
+   */
+  setEngines(feeds: readonly EngineFeed[], dt: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (!this.sound) {
+      this.stopEngines();
+      return;
+    }
+    const tick = ++this.engineTick;
+    for (const feed of feeds) {
+      let ch = this.engines.get(feed.id);
+      if (ch && ch.model !== feed.model) {
+        ch.voice.dispose();
+        this.engines.delete(feed.id);
+        ch = undefined;
+      }
+      if (!ch) {
+        const set = this.engineSets.get(feed.model);
+        if (!set) continue;
+        const gearbox = new Gearbox(set.profile.gears);
+        gearbox.sync(feed.speed, feed.throttle);
+        ch = { voice: new EngineVoice(ctx, set, this.noise, this.engineBus), gearbox, model: feed.model, tick, gone: 0 };
+        this.engines.set(feed.id, ch);
+      }
+      ch.tick = tick;
+      ch.gone = 0;
+      ch.gearbox.update(feed.speed, feed.throttle, dt);
+      ch.voice.apply(ch.gearbox.rpm, ch.gearbox.load, feed.volume, feed.pan);
+      if (feed.own && ch.gearbox.shifted !== 0) ch.voice.chuff(0.06 * engineProfile(feed.model).level);
+    }
+    for (const [id, ch] of this.engines) {
+      if (ch.tick === tick) continue;
+      // A rival that drops out of the nearest few fades away and is only released if it stays away,
+      // so a car hovering at the edge of earshot does not keep creating and destroying voices.
+      ch.gone += dt;
+      if (ch.gone > ENGINE_LINGER) {
+        ch.voice.dispose();
+        this.engines.delete(id);
+      } else {
+        ch.voice.apply(ch.gearbox.rpm, 0, 0, 0);
+      }
+    }
+  }
+
+  private stopEngines(): void {
+    for (const ch of this.engines.values()) ch.voice.dispose();
+    this.engines.clear();
   }
 
   setSkid(level: number): void {
@@ -322,69 +418,143 @@ export class AudioEngine {
   }
 
   silenceLoops(): void {
-    this.setEngine(0, 0, false);
+    this.stopEngines();
     this.setSkid(0);
   }
 
   /* ------------------------------------------------------------------- music */
 
-  startMusic(kind: MusicKind): void {
-    this.musicKind = kind;
+  startMusic(kind: MusicKind, opts: MusicOptions = {}): void {
+    this.wanted = { kind, song: opts.song };
     if (!this.ctx || !this.music) return;
-    this.stopMusicTimer();
-    this.nextStep = this.ctx.currentTime + 0.1;
-    this.stepIndex = 0;
-    this.musicTimer = window.setInterval(() => this.pumpMusic(), 60);
+    const own = kind === 'menu' && this.preferCustom ? this.customPlayer() : null;
+    const songId: SongId | 'custom' = own ? 'custom' : (opts.song ?? (kind === 'menu' ? 'menu' : 'redline'));
+    // Menus ask for the same music on every screen and click: keep it playing instead of restarting it.
+    const cur = this.nowPlaying;
+    if (cur && cur.kind === kind && cur.songId === songId && !opts.fresh) return;
+    this.endMusic(0.35);
+    this.nowPlaying = { kind, songId };
+    this.musicBus.gain.setTargetAtTime(MUSIC_LEVEL[kind], this.ctx.currentTime, 0.15);
+
+    if (own) {
+      this.playCustom(own);
+      return;
+    }
+    const ctx = this.ctx;
+    const song = loadSong(songId as SongId);
+    this.impulse ??= makeImpulse(ctx);
+    const player = new MusicPlayer({ ctx, noise: this.noise, impulse: this.impulse, dest: this.musicBus });
+    player.setSong(song);
+    this.musicState = { kind, songId: songId as SongId, song, player, counter: 0, nextTime: ctx.currentTime + 0.12 + Math.max(0, opts.leadIn ?? 0) };
+    this.musicTimer ??= window.setInterval(() => this.pumpMusic(), 50);
   }
 
   stopMusic(): void {
-    this.musicKind = null;
-    this.stopMusicTimer();
+    this.wanted = null;
+    this.endMusic(0.4);
   }
 
-  private stopMusicTimer(): void {
+  private endMusic(fade: number): void {
+    this.musicState?.player.dispose(fade);
+    this.musicState = null;
     if (this.musicTimer !== null) {
       window.clearInterval(this.musicTimer);
       this.musicTimer = null;
     }
+    if (this.customPlaying) {
+      this.custom?.pause();
+      this.customPlaying = false;
+    }
+    this.nowPlaying = null;
   }
 
+  /** Hands the notes of the next fraction of a second to the audio clock. Runs on a timer. */
   private pumpMusic(): void {
     const ctx = this.ctx;
-    if (!ctx || !this.musicKind) return;
-    const bpm = this.musicKind === 'race' ? 142 : 96;
-    const stepDur = 60 / bpm / 4;
-    while (this.nextStep < ctx.currentTime + 0.3) {
-      this.playStep(this.stepIndex, this.nextStep - ctx.currentTime, this.musicKind);
-      this.nextStep += stepDur;
-      this.stepIndex++;
-    }
+    const s = this.musicState;
+    if (!ctx || !s) return;
+    pump(s, s.song.stepSeconds, ctx.currentTime, LOOKAHEAD, (counter, time) => s.player.playStep(s.song, hitsAt(s.song, counter), time));
   }
 
-  private playStep(step: number, delay: number, kind: MusicKind): void {
-    const chords = kind === 'race' ? RACE_CHORDS : MENU_CHORDS;
-    const bar = Math.floor(step / 16) % chords.length;
-    const s = step % 16;
-    const chord = chords[bar]!;
-    const bus = this.musicBus;
-    const d = Math.max(0, delay);
+  /* -------------------------------------------------------- the player's song */
 
-    if (kind === 'race') {
-      if (s % 4 === 0) {
-        this.tone('sine', 150, 45, 0.16, 0.9, d, 0, bus);
-      }
-      if (s === 4 || s === 12) this.burst(0.1, 0.35, 'highpass', 2500, 1800, d, 0, bus);
-      if (s % 2 === 0) this.burst(0.03, 0.09, 'highpass', 7000, 6000, d, 0, bus);
-      if (s % 2 === 0) this.tone('sawtooth', mtof(chord.root - 12 + (s % 4 === 2 ? 12 : 0)), mtof(chord.root - 12 + (s % 4 === 2 ? 12 : 0)), 0.11, 0.35, d, 0, bus);
-      const arp = [0, 1, 2, 3, 2, 1, 2, 3][s % 8]!;
-      this.tone('square', mtof(chord.root + 12 + chord.tones[arp]!), mtof(chord.root + 12 + chord.tones[arp]!), 0.1, 0.16, d, 0, bus);
-    } else {
-      if (s % 8 === 0) this.tone('triangle', mtof(chord.root - 12), mtof(chord.root - 12), 0.6, 0.5, d, 0, bus);
-      if (s % 4 === 0) {
-        const arp = [0, 1, 2, 3][(s / 4) % 4]!;
-        this.tone('square', mtof(chord.root + 12 + chord.tones[arp]!), mtof(chord.root + 12 + chord.tones[arp]!), 0.3, 0.12, d, 0, bus);
-      }
-      if (s === 8) this.burst(0.08, 0.15, 'highpass', 3000, 2000, d, 0, bus);
+  /** Whether the menus play the player's own song (when one is loaded) instead of the built-in theme. */
+  setCustomPreference(use: boolean): void {
+    if (this.preferCustom === use) return;
+    this.preferCustom = use;
+    this.refreshMenuMusic();
+  }
+
+  /** Load the player's own song, or with null remove it. */
+  setCustomSong(blob: Blob | null): void {
+    this.custom?.dispose();
+    this.custom = null;
+    this.customBlob = blob;
+    if (this.preferCustom) this.refreshMenuMusic();
+  }
+
+  /**
+   * Checks that the browser can really play a file and, if so, makes it the menu music.
+   * Must be called from a user gesture, after ensure().
+   */
+  async tryCustomSong(blob: Blob): Promise<boolean> {
+    const ctx = this.ctx;
+    if (!ctx) return false;
+    let player: CustomSongPlayer;
+    try {
+      player = new CustomSongPlayer(ctx, blob, this.musicBus);
+    } catch {
+      return false;
     }
+    if (!(await player.probe())) {
+      player.dispose();
+      return false;
+    }
+    this.custom?.dispose();
+    this.custom = player;
+    this.customBlob = blob;
+    this.preferCustom = true;
+    this.refreshMenuMusic();
+    return true;
+  }
+
+  private customPlayer(): CustomSongPlayer | null {
+    if (this.custom) return this.custom;
+    if (!this.ctx || !this.customBlob) return null;
+    try {
+      this.custom = new CustomSongPlayer(this.ctx, this.customBlob, this.musicBus);
+    } catch {
+      this.dropCustom();
+    }
+    return this.custom;
+  }
+
+  private playCustom(player: CustomSongPlayer): void {
+    this.customPlaying = true;
+    void player.play().then((result) => {
+      if (this.custom !== player || !this.customPlaying) return;
+      if (result === 'blocked') {
+        // The browser wants a gesture first: forget this attempt so the next click or key press retries.
+        this.customPlaying = false;
+        this.nowPlaying = null;
+      } else if (result === 'failed') {
+        this.dropCustom();
+        this.refreshMenuMusic();
+      }
+    });
+  }
+
+  private dropCustom(): void {
+    this.customPlaying = false;
+    this.preferCustom = false;
+    this.custom?.dispose();
+    this.custom = null;
+    this.customBlob = null;
+    this.onCustomFailed?.();
+  }
+
+  /** Switch the running menu music to whatever is now preferred. */
+  private refreshMenuMusic(): void {
+    if (this.wanted?.kind === 'menu') this.startMusic('menu', { fresh: true });
   }
 }

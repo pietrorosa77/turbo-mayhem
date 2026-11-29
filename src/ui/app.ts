@@ -1,6 +1,8 @@
-import { AudioEngine } from '../core/audio';
+import { AudioEngine, type MusicKind, type MusicOptions } from '../core/audio';
+import { checkSongFile, clearMenuSong, loadMenuSong, saveMenuSong, songLabel } from '../core/customSong';
 import { QualityGovernor } from '../core/governor';
 import { Input, type Action } from '../core/input';
+import { THEME_SONG, loadSong } from '../core/musicData';
 import { loadChampionship, loadSettings, saveChampionship, saveSettings, type Settings } from '../core/storage';
 import {
   buildTrack,
@@ -12,6 +14,7 @@ import {
   type NewChampionshipOptions,
 } from '../game/championship';
 import { CAR_COLORS, CAR_MODEL_ORDER } from '../game/data';
+import { COUNTDOWN_TIME } from '../game/race';
 import type { Track } from '../game/track';
 import { RaceView } from '../render/raceView';
 import { clear } from './dom';
@@ -49,7 +52,7 @@ export class App implements AppApi {
   private raceEnded = false;
   private endTimer = 0;
   private attractTimer = 0;
-  private musicKind: 'menu' | 'race' | null = null;
+  private musicRequest: { kind: MusicKind; opts: MusicOptions } | null = null;
 
   private W = 1;
   private H = 1;
@@ -67,6 +70,12 @@ export class App implements AppApi {
     this.uiRoot = uiRoot;
     this.audio.sound = this.cfg.sound;
     this.audio.music = this.cfg.music;
+    this.audio.setCustomPreference(this.cfg.menuSong === 'custom');
+    this.audio.onCustomFailed = () => {
+      void clearMenuSong();
+      this.setSettings({ menuSong: 'original', customSongName: '' });
+    };
+    void this.restoreSong();
 
     window.addEventListener('resize', () => {
       this.governor.reset();
@@ -175,7 +184,8 @@ export class App implements AppApi {
 
   private wakeAudio(): void {
     this.audio.ensure();
-    if (this.musicKind) this.audio.startMusic(this.musicKind);
+    const want = this.musicRequest;
+    if (want) this.audio.startMusic(want.kind, { ...want.opts, fresh: false });
   }
 
   private firstGesture = true;
@@ -215,9 +225,9 @@ export class App implements AppApi {
     this.audio.play(kind === 'back' ? 'move' : kind, { volume: 0.8 });
   }
 
-  private music(kind: 'menu' | 'race'): void {
-    this.musicKind = kind;
-    this.audio.startMusic(kind);
+  private music(kind: MusicKind, opts: MusicOptions = {}): void {
+    this.musicRequest = { kind, opts };
+    this.audio.startMusic(kind, opts);
   }
 
   /* ----------------------------------------------------------- AppApi bits */
@@ -231,7 +241,43 @@ export class App implements AppApi {
     saveSettings(this.cfg);
     this.audio.setSound(this.cfg.sound);
     this.audio.setMusic(this.cfg.music);
+    this.audio.setCustomPreference(this.cfg.menuSong === 'custom');
     if (this.view) this.view.race.assist = this.cfg.aids;
+  }
+
+  /* ------------------------------------------------- the player's own song */
+
+  /** Loads the saved file, if any, so it can play as soon as the browser lets the page make sound. */
+  private async restoreSong(): Promise<void> {
+    if (!this.cfg.customSongName) return;
+    const stored = await loadMenuSong();
+    if (stored) this.audio.setCustomSong(stored.blob);
+    else this.setSettings({ menuSong: 'original', customSongName: '' });
+  }
+
+  customSong(): { name: string } | null {
+    return this.cfg.customSongName ? { name: this.cfg.customSongName } : null;
+  }
+
+  async importSong(file: File): Promise<{ ok: boolean; message: string }> {
+    const problem = checkSongFile(file);
+    if (problem) return { ok: false, message: problem };
+    this.audio.ensure();
+    if (!(await this.audio.tryCustomSong(file))) return { ok: false, message: "Your browser can't play that file. Try an MP3 or M4A." };
+    let message = `Now playing “${songLabel(file.name)}”. The file stays on this device.`;
+    try {
+      await saveMenuSong(file.name, file);
+    } catch {
+      message = `Now playing “${songLabel(file.name)}”, but this browser will not keep it for next time.`;
+    }
+    this.setSettings({ menuSong: 'custom', customSongName: file.name });
+    return { ok: true, message };
+  }
+
+  removeSong(): void {
+    void clearMenuSong();
+    this.setSettings({ menuSong: 'original', customSongName: '' });
+    this.audio.setCustomSong(null);
   }
 
   savedGame(): Championship | null {
@@ -349,7 +395,10 @@ export class App implements AppApi {
     this.raceEnded = false;
     this.input.releaseAll();
     this.hideUi();
-    this.music('race');
+    // Each kind of track has its own song; its intro is timed to end as the lights go out.
+    const songId = THEME_SONG[track.theme];
+    const intro = loadSong(songId).introSeconds;
+    this.music('race', { song: songId, fresh: true, leadIn: Math.max(0, COUNTDOWN_TIME - intro - 0.12) });
   }
 
   restartRace(): void {
