@@ -21,6 +21,17 @@ export interface Banner {
   pop?: boolean;
 }
 
+export interface HudKeys {
+  accel: string;
+  brake: string;
+  left: string;
+  right: string;
+  front: string;
+  rear: string;
+  mine: string;
+  reset: string;
+}
+
 export interface HudState {
   race: Race;
   focus: Car;
@@ -33,6 +44,8 @@ export interface HudState {
   stuckHint: boolean;
   /** The driving aid is braking for the player right now. */
   autoBrake: boolean;
+  /** What is printed for each key the player uses. */
+  keys: HudKeys;
   time: number;
 }
 
@@ -70,6 +83,11 @@ function text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, si
   ctx.fillText(s, x, y);
 }
 
+function textWidth(ctx: CanvasRenderingContext2D, s: string, size: number): number {
+  ctx.font = `900 ${size}px ${FONT}`;
+  return ctx.measureText(s).width;
+}
+
 function outlined(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'center'): void {
   ctx.font = `italic 900 ${size}px ${FONT}`;
   ctx.textAlign = align;
@@ -92,10 +110,10 @@ export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
   drawMinimap(ctx, W, k, s);
   drawSpeedometer(ctx, H, k, focus);
   if (s.autoBrake) drawAutoBrake(ctx, H, k);
-  drawWeapons(ctx, W, H, k, focus, s.time);
+  drawWeapons(ctx, W, H, k, focus, s.time, s.keys);
   drawCash(ctx, W, k, focus, race);
   drawFeed(ctx, W, k, s.feed);
-  if (s.showHints) drawHints(ctx, W, H, k);
+  if (s.showHints) drawHints(ctx, W, H, k, s.keys);
   if (s.skipHint) outlined(ctx, 'PRESS  ENTER  FOR  RESULTS', W / 2, H - 170 * k, 20 * k, '#ffe08a');
   if (s.banner) drawBanner(ctx, W, H, k, s.banner);
   if (s.wrongWay && race.phase === 'running' && focus.state === 'racing') {
@@ -103,7 +121,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
     if (blink) outlined(ctx, 'WRONG WAY', W / 2, H * 0.3, 46 * k, '#ff4d4d');
   }
   if (s.stuckHint && focus.state === 'racing') {
-    outlined(ctx, 'STUCK?  PRESS  R  TO RESET', W / 2, H * 0.36, 22 * k, '#ffe08a');
+    outlined(ctx, `STUCK?  PRESS  ${s.keys.reset}  TO RESET`, W / 2, H * 0.36, 22 * k, '#ffe08a');
   }
   ctx.restore();
 }
@@ -247,14 +265,14 @@ function drawSpeedometer(ctx: CanvasRenderingContext2D, H: number, k: number, ca
   text(ctx, `${Math.ceil(car.hp)}`, bx + bw, by - 4 * k, 12 * k, 'rgba(255,255,255,0.85)', 'right', '700', false);
 }
 
-function drawWeapons(ctx: CanvasRenderingContext2D, W: number, H: number, k: number, car: Car, time: number): void {
+function drawWeapons(ctx: CanvasRenderingContext2D, W: number, H: number, k: number, car: Car, time: number, keys: HudKeys): void {
   const bw = 118 * k;
   const bh = 88 * k;
   const gap = 8 * k;
   const slots = [
-    { slot: 'front' as const, key: 'Z', label: 'FRONT' },
-    { slot: 'rear' as const, key: 'X', label: 'REAR' },
-    { slot: 'mine' as const, key: 'C', label: 'MINES' },
+    { slot: 'front' as const, key: keys.front, label: 'FRONT' },
+    { slot: 'rear' as const, key: keys.rear, label: 'REAR' },
+    { slot: 'mine' as const, key: keys.mine, label: 'MINES' },
   ];
   const total = slots.length * bw + (slots.length - 1) * gap;
   let x = W - total - 16 * k;
@@ -274,10 +292,13 @@ function drawWeapons(ctx: CanvasRenderingContext2D, W: number, H: number, k: num
       ctx.stroke();
     }
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    // A key with a longer name (SPACE, L-SHIFT...) gets a smaller print and a wider chip.
+    const keySize = key.length <= 1 ? 16 : key.length <= 3 ? 13 : 10;
+    const chipW = key.length <= 1 ? 22 * k : Math.max(22 * k, textWidth(ctx, key, keySize * k) + 10 * k);
     ctx.beginPath();
-    ctx.roundRect(x + 8 * k, y + 8 * k, 22 * k, 22 * k, 6 * k);
+    ctx.roundRect(x + 8 * k, y + 8 * k, chipW, 22 * k, 6 * k);
     ctx.fill();
-    text(ctx, key, x + 19 * k, y + 25 * k, 16 * k, '#15151a', 'center', '900', false);
+    text(ctx, key, x + 8 * k + chipW / 2, y + (19 + keySize * 0.36) * k, keySize * k, '#15151a', 'center', '900', false);
     text(ctx, label, x + bw - 10 * k, y + 22 * k, 11 * k, 'rgba(255,255,255,0.55)', 'right');
 
     drawWeaponIcon(ctx, id, x + 30 * k, y + 52 * k, 34 * k, empty ? '#7a7f8c' : '#ffffff');
@@ -324,8 +345,15 @@ function drawFeed(ctx: CanvasRenderingContext2D, W: number, k: number, feed: Fee
   ctx.globalAlpha = 1;
 }
 
-function drawHints(ctx: CanvasRenderingContext2D, W: number, H: number, k: number): void {
-  const items = ['↑ GAS', '↓ BRAKE / REVERSE', '← → STEER', 'Z FRONT GUN', 'X REAR GUN', 'C DROP MINE'];
+function drawHints(ctx: CanvasRenderingContext2D, W: number, H: number, k: number, keys: HudKeys): void {
+  const items = [
+    `${keys.accel} GAS`,
+    `${keys.brake} BRAKE / REVERSE`,
+    `${keys.left} ${keys.right} STEER`,
+    `${keys.front} FRONT GUN`,
+    `${keys.rear} REAR GUN`,
+    `${keys.mine} DROP MINE`,
+  ];
   ctx.font = `700 ${13 * k}px ${FONT}`;
   const pad = 14 * k;
   const gap = 18 * k;

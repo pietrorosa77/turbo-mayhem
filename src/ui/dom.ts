@@ -1,3 +1,5 @@
+import { isInfiniteMoney } from '../game/data';
+
 type Attr = string | number | boolean | null | undefined | EventListenerOrEventListenerObject;
 export type Child = string | number | Node | null | undefined | false;
 
@@ -37,7 +39,7 @@ export function clear(el: HTMLElement): void {
   while (el.firstChild) el.removeChild(el.firstChild);
 }
 
-export const money = (n: number): string => `$${Math.round(n).toLocaleString('en-US')}`;
+export const money = (n: number): string => (isInfiniteMoney(n) ? '$∞' : `$${Math.round(n).toLocaleString('en-US')}`);
 
 export function pips(level: number, max: number): HTMLElement {
   const wrap = h('span', { class: 'pips' });

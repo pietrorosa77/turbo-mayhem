@@ -17,6 +17,7 @@ import { CAR_COLORS, CAR_MODEL_ORDER } from '../game/data';
 import { COUNTDOWN_TIME } from '../game/race';
 import type { Track } from '../game/track';
 import { RaceView } from '../render/raceView';
+import { createControlsScreen } from './controls';
 import { clear } from './dom';
 import { createGarageScreen } from './garage';
 import { createPauseScreen } from './pause';
@@ -38,7 +39,10 @@ export class App implements AppApi {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly uiRoot: HTMLElement;
-  private readonly input = new Input();
+  private readonly input = new Input({
+    bindings: () => this.cfg.keys,
+    playing: () => this.mode === 'race' && !this.paused,
+  });
   private readonly audio = new AudioEngine();
   private cfg: Settings = loadSettings();
 
@@ -160,10 +164,10 @@ export class App implements AppApi {
   private feedKeys(view: RaceView): void {
     const k = view.race.keys;
     const i = this.input;
-    k.up = i.isDown('up');
-    k.down = i.isDown('down');
-    k.left = i.isDown('left');
-    k.right = i.isDown('right');
+    k.up = i.isDown('accel');
+    k.down = i.isDown('brake');
+    k.left = i.isDown('steerL');
+    k.right = i.isDown('steerR');
     k.front = i.isDown('front');
     k.rear = i.isDown('rear');
     k.mine = i.isDown('mine');
@@ -324,6 +328,14 @@ export class App implements AppApi {
     this.mount(createHelpScreen(this), true);
   }
 
+  openControls(): void {
+    this.mount(createControlsScreen(this), true);
+  }
+
+  captureKey(fn: (e: KeyboardEvent) => void): () => void {
+    return this.input.capture(fn);
+  }
+
   closeOverlay(): void {
     const top = this.screen;
     const below = this.stack.pop();
@@ -389,7 +401,7 @@ export class App implements AppApi {
     this.track = track;
     this.disposeView();
     const race = createRace(champ, track, { assist: this.cfg.aids });
-    this.view = new RaceView(race, { audio: this.audio, hud: true });
+    this.view = new RaceView(race, { audio: this.audio, hud: true, keys: () => this.cfg.keys });
     this.mode = 'race';
     this.paused = false;
     this.raceEnded = false;
@@ -490,7 +502,7 @@ export class App implements AppApi {
     champ.round = seed % 6;
     const track = buildTrack(champ);
     const race = createRace(champ, track, { attract: true });
-    this.view = new RaceView(race, { audio: null, hud: false });
+    this.view = new RaceView(race, { audio: null, hud: false, keys: () => this.cfg.keys });
     this.attractTimer = 0;
   }
 

@@ -20,9 +20,19 @@ export function kappaAbs(track: Track): Float64Array {
 
 /**
  * Fastest speed that still lets a car brake in time for every corner within `samples` track samples ahead.
- * `gripEff` is the sideways acceleration corners may demand of the car, `decel` the braking it plans with.
+ * `gripEff` is the sideways acceleration corners may demand of the car, `decel` the braking it plans with and
+ * `yawLimit` the fastest it can swing round (rad/s): a corner of curvature k cannot be taken faster than yawLimit / k.
  */
-export function cornerSpeedLimit(track: Track, seg: number, s0: number, gripEff: number, decel: number, top: number, samples = 48): number {
+export function cornerSpeedLimit(
+  track: Track,
+  seg: number,
+  s0: number,
+  gripEff: number,
+  decel: number,
+  top: number,
+  samples = 48,
+  yawLimit = Infinity,
+): number {
   const kab = kappaAbs(track);
   const n = track.n;
   const L = track.length;
@@ -34,7 +44,7 @@ export function cornerSpeedLimit(track: Track, seg: number, s0: number, gripEff:
     let ds = track.s[idx]! - s0;
     if (ds < -L / 2) ds += L;
     if (ds < 0) ds = 0;
-    const vSafe = Math.max(150, Math.sqrt(gripEff / kk));
+    const vSafe = Math.max(150, Math.min(Math.sqrt(gripEff / kk), yawLimit / kk));
     const allowed = Math.sqrt(vSafe * vSafe + 2 * decel * ds);
     if (allowed < target) target = allowed;
   }

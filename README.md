@@ -27,6 +27,8 @@ Requires Node 18 or newer to build. Any modern desktop browser can play.
 
 ## Controls
 
+These are the default keys. **Every one of them can be changed**: choose **CONTROLS** on the title screen or in the pause menu (see [Your own keys](#your-own-keys)).
+
 | Key | Action |
 | --- | --- |
 | **↑** | Accelerate |
@@ -41,7 +43,32 @@ Requires Node 18 or newer to build. Any modern desktop browser can play.
 | **F** | Show the frame rate (FPS) |
 | **Enter** | Confirm in menus, or skip to the results after you cross the finish line |
 
-Menus are fully keyboard driven (↑ ↓ to select, ← → to change a value, Enter to confirm) and also respond to the mouse. In the garage, **Z** and **X** mount the highlighted weapon on the front or rear.
+Menus are fully keyboard driven (↑ ↓ to select, ← → to change a value, Enter to confirm) and also respond to the mouse. In the garage, your front and rear weapon keys (**Z** and **X** by default) mount the highlighted weapon on the front or rear.
+
+**Steering.** The wheel eases in and out instead of snapping to full lock: a short tap nudges the car a few degrees, holding the key turns it further, and the car turns more gently the faster it goes. Tires add grip and steering, so a car with better tires can turn harder before it slides.
+
+### Your own keys
+
+The **CONTROLS** screen lists every action with room for **two keys** each (for example both the arrows and **W A S D**):
+
+- **↑ ↓** pick an action, **← →** pick its first or second key, **Enter** (or a click) then press the new key. **Esc** cancels.
+- **Backspace** removes the selected key; an action always keeps at least one key.
+- A key can do one thing only. Pressing a key that is already used swaps the two actions' keys (or takes it from an action that has a spare one). **Reset to defaults** puts everything back.
+- Keys you cannot use: **Esc**, **Enter**, **Backspace** and **Tab** (menus), **Ctrl**, **Alt**, the Windows/Command key and the **F1-F12** keys (browser and system), and the lock keys. Shift, Space, digits, the numpad and the punctuation keys are fine.
+- The menus always work with the arrow keys, Enter and Esc, and also with your own driving keys, so you can never lock yourself out.
+- Letters follow the character printed on the key, so Dvorak, AZERTY and QWERTZ players just press the key they mean. Your choice is saved in the browser. The HUD, garage and help screen show your keys.
+
+### Cheats
+
+Type one of these as the **driver name** when you start a new championship (capital letters do not matter):
+
+| Name | Effect |
+| --- | --- |
+| `pietro` | Unlimited money (shown as `$∞`): buy everything in the garage |
+| `champion` | A fully upgraded car: engine, tires and armor at the top level, every weapon at the top level, missiles on the front and bombs on the rear |
+
+They also apply when you continue an older save with that driver name. The names live in `src/game/cheats.ts`; delete a line there to remove a cheat.
+
 
 ## How the game works
 
@@ -60,7 +87,7 @@ Rivals get stronger every round, so you have to keep investing. Speed without gr
 
 **Driving aids.** Tracks change every race, so you cannot learn the corners. With driving aids on (the default) the car brakes for you, and an **AUTO-BRAKE** light shows on the HUD, when you are about to take a corner much too fast. Turn them on or off from the title or pause menu.
 
-**Weapons.** Each car has a front slot (Z), a rear slot (X) and a mine slot (C).
+**Weapons.** Each car has a front slot, a rear slot and a mine slot (keys **Z**, **X** and **C** by default).
 
 | Weapon | Mounts | Notes |
 | --- | --- | --- |
@@ -72,7 +99,7 @@ Rivals get stronger every round, so you have to keep investing. Speed without gr
 
 Ammo is refilled between races and by ammo crates during a race. A wrecked car explodes, loses a few seconds and re-enters the track on the road.
 
-**Tracks.** Each race uses a procedurally generated circuit (technical grid-style layouts with hairpins and switchbacks, flowing curves, rounded polygons) in one of five themes: *Green Valley*, *Dusty Canyon*, *Frostbite Valley* (icy road), *Ember Ridge* and *Neon City*. Themes change surface grip, off-road drag, barriers, scenery and weather.
+**Tracks.** Each race uses a procedurally generated circuit (technical grid-style layouts with hairpins and switchbacks, flowing curves, rounded polygons) in one of five themes: *Green Valley*, *Dusty Canyon*, *Frostbite Valley* (icy road), *Ember Ridge* and *Neon City*. Themes change surface grip, off-road drag, barriers, scenery and weather. The circuits are wide and roomy (`TRACK_SCALE` in `src/game/trackgen.ts` makes every track and its road bigger or smaller; the lap count follows, so a race stays about as long).
 
 **Cars.** Six models with different strengths (all-rounder, light and fast, heavy bruiser, off-road rally car, supercar, armoured monster truck). Each has its own engine sound: a four-cylinder hum, a high-revving scream, a lumpy V8, a turbo whistle, a smooth V12 and a deep monster rumble. Engines rev through the gears, dip at every gear change, and you can rev yours on the grid before the lights go out; rivals close to you are heard too.
 
@@ -97,7 +124,7 @@ Extra dev-only pages served by `npm run dev`:
 
 - `/gallery.html`: grid of generated tracks. Query parameters: `seed`, `count`, `style` (`grid`, `blob`, `wavy`).
 
-The simulation (`src/game`) has no DOM dependencies, so full 15-car races run headless in the tests. They cover track generation, car physics, weapons, lap counting, the championship economy and an entire short season. A keyboard-like bot (`tests/handling.test.ts`) checks that every car stays controllable; the handling constants live in `src/game/tuning.ts`.
+The simulation (`src/game`) has no DOM dependencies, so full 15-car races run headless in the tests. They cover track generation, car physics, weapons, lap counting, the championship economy and an entire short season. A keyboard-like bot (`tests/helpers/bot.ts`, used by `tests/handling.test.ts`) checks that every car stays controllable, and `tests/steering.test.ts` checks how far a tap or a hold of a steering key turns the car; the handling constants live in `src/game/tuning.ts`. The key binding rules (`src/core/keymap.ts`) and the keyboard listener are tested without a browser too.
 
 **Performance.** The track is painted once into cached texture tiles (`src/render/tileCache.ts`) and drawn as image blits, which keeps the game at 60 fps on large and high-DPI windows. Press **F** in the game for a frame-rate readout. If a machine still cannot keep up, the render resolution is lowered automatically (never below 60% of native).
 
@@ -109,7 +136,7 @@ The simulation (`src/game`) has no DOM dependencies, so full 15-car races run he
 src/
   main.ts             entry point
   style.css           menus and UI
-  core/               input, synthesised audio (engines, music, the player's own menu song), seeded RNG, math, local storage
+  core/               input and key bindings, synthesised audio (engines, music, the player's own menu song), seeded RNG, math, local storage
   game/
     data.ts           cars, weapons, upgrades, themes, prizes, difficulty (tune the game here)
     trackgen.ts       procedural track generator and validation
@@ -120,6 +147,7 @@ src/
     ai.ts             computer driver (racing line, braking planner, avoidance, weapons)
     race.ts           race simulation: countdown, laps, pickups, wrecks, results
     championship.ts   season state, opponents, shop rules, results and standings
+    cheats.ts         secret driver names (unlimited money, maxed car)
   render/             track, cars, particles, HUD and minimap (Canvas 2D)
   ui/                 title, setup, garage, results, pause screens and the app controller
 tests/                vitest suites
@@ -127,8 +155,8 @@ tests/                vitest suites
 
 ### Tuning
 
-- Car handling: `src/game/tuning.ts` (grip, speed, walls, driving aid), plus the models in `src/game/data.ts` and the constants at the top of `src/game/car.ts`. Weapon balance: `src/game/data.ts`.
+- Car handling: `src/game/tuning.ts` (grip, speed, steering ramp and turn limits, walls, driving aid), plus the models in `src/game/data.ts` and the constants at the top of `src/game/car.ts`. Weapon balance: `src/game/data.ts`.
 - Engine sounds: `ENGINE_PROFILES` in `src/core/engineSound.ts` (cylinders, revs, gears, lumpiness, resonances, turbo whistle). Music: the songs and `THEME_SONG` in `src/core/musicData.ts`, the instrument voices and mix levels in `src/core/musicPlayer.ts`, the overall music level in `MUSIC_LEVEL` in `src/core/audio.ts`.
 - Opponent strength and aggression: `DIFFICULTIES` in `src/game/data.ts`, plus the weights at the top of `src/game/ai.ts`.
 - Prize money and points: `PRIZE_BASE` and `POINTS_TABLE` in `src/game/data.ts`.
-- Track shapes: `src/game/trackgen.ts` (width, minimum corner radius and clearance constants at the top).
+- Track shapes: `src/game/trackgen.ts` (`TRACK_SCALE`, width, minimum corner radius and clearance constants at the top).

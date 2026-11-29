@@ -1,11 +1,12 @@
 import type { AudioEngine, EngineFeed } from '../core/audio';
+import { bindingLabel, type BindAction, type KeyBindings } from '../core/keymap';
 import { clamp, lerp, wrapAngle } from '../core/math';
 import type { Car } from '../game/car';
 import { CAR_MODELS, KILL_BOUNTY, SIM_DT, THEMES } from '../game/data';
 import type { Pickup, Projectile, Race, RaceEvent } from '../game/race';
 import { TrackPoint } from '../game/track';
 import { Effects } from './effects';
-import { drawHud, formatTime, type Banner, type FeedItem } from './hud';
+import { drawHud, formatTime, type Banner, type FeedItem, type HudKeys } from './hud';
 import { drawCarSprite } from './sprites';
 import { TrackView, type ViewRect } from './trackView';
 
@@ -34,6 +35,8 @@ interface Camera {
 export interface RaceViewOptions {
   audio: AudioEngine | null;
   hud: boolean;
+  /** The player's keys, asked for again each frame so a change made while paused shows up straight away. */
+  keys: () => KeyBindings;
 }
 
 export class RaceView {
@@ -44,6 +47,8 @@ export class RaceView {
 
   private readonly audio: AudioEngine | null;
   private readonly showHud: boolean;
+  private readonly getKeys: () => KeyBindings;
+  private hudKeys: { from: KeyBindings; labels: HudKeys } | null = null;
   private readonly cam: Camera = { x: 0, y: 0, zoom: 1, shake: 0, ready: false };
   private accumulator = 0;
   private alpha = 0;
@@ -66,6 +71,7 @@ export class RaceView {
     this.race = race;
     this.audio = opts.audio;
     this.showHud = opts.hud;
+    this.getKeys = opts.keys;
     this.trackView = new TrackView(race.track);
     race.onEvent = (e) => this.onEvent(e);
     this.follow = race.humanCar ?? race.order[0] ?? race.cars[0]!;
@@ -93,7 +99,7 @@ export class RaceView {
     }
   }
 
-  /** Respawn the human car on the road (the R key). */
+  /** Respawn the human car on the road (the reset key). */
   requestReset(): void {
     const car = this.race.humanCar;
     if (!car || this.race.phase !== 'running' || car.state !== 'racing' || this.resetCooldown > 0) return;
@@ -418,9 +424,32 @@ export class RaceView {
         wrongWay: this.wrongTimer > 0.8,
         stuckHint: this.stuckTimer > 3,
         autoBrake: race.assisting > 0 && f === race.humanCar,
+        keys: this.keyLabels(),
         time: this.time,
       });
     }
+  }
+
+  /** What to print on the HUD for each key. Rebuilt only when the player has changed their keys. */
+  private keyLabels(): HudKeys {
+    const bindings = this.getKeys();
+    if (this.hudKeys?.from !== bindings) {
+      const label = (action: BindAction): string => bindingLabel(bindings, action);
+      this.hudKeys = {
+        from: bindings,
+        labels: {
+          accel: label('accel'),
+          brake: label('brake'),
+          left: label('steerL'),
+          right: label('steerR'),
+          front: label('front'),
+          rear: label('rear'),
+          mine: label('mine'),
+          reset: label('reset'),
+        },
+      };
+    }
+    return this.hudKeys.labels;
   }
 
   private visible(view: ViewRect, x: number, y: number, m: number): boolean {

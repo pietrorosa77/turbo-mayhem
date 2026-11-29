@@ -22,7 +22,7 @@ export function createPauseScreen(app: AppApi): Screen {
 
   add('RESUME', () => app.resume());
   add('RESTART RACE', () => app.restartRace());
-  add('CONTROLS', () => app.openHelp());
+  add('CONTROLS', () => app.openControls());
 
   const toggle = (label: string, key: 'sound' | 'music' | 'aids'): void => {
     const btn = h('button', { class: 'btn', type: 'button' });

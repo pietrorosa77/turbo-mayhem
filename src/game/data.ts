@@ -399,6 +399,10 @@ export const POINTS_TABLE = [25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 export const KILL_BOUNTY = 150;
 export const FASTEST_LAP_BONUS = 300;
 export const START_MONEY = 1500;
+/** What the "pietro" cheat gives. Any balance at or above INFINITE_MONEY_SHOWN is displayed as infinity. */
+export const INFINITE_MONEY = 1e15;
+export const INFINITE_MONEY_SHOWN = 1e12;
+export const isInfiniteMoney = (amount: number): boolean => amount >= INFINITE_MONEY_SHOWN;
 
 export function prizeFor(position: number, round: number): number {
   const base = PRIZE_BASE[position - 1] ?? 0;

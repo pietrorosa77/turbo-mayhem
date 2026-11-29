@@ -31,6 +31,11 @@ export interface CarSpec {
   offroadFactor: number;
 }
 
+/** Fastest a car can swing round (rad/s) once it is moving: its steering rating limited by TUNING.yawCap. */
+export function maxTurnRate(spec: CarSpec): number {
+  return spec.steer * TUNING.yawCap;
+}
+
 /** Fractional upgrade levels are allowed (used to scale computer opponents). */
 export function buildSpec(modelId: CarModelId, up: UpgradeLevels): CarSpec {
   const m = CAR_MODELS[modelId];
@@ -270,8 +275,14 @@ export class Car {
     if (this.spin > 0) {
       wDes = this.spinDir * SPIN_RATE * Math.min(1, this.spin / 0.35);
     } else if (!wrecked) {
-      const gripLimit = spec.grip * surfGrip * 0.92;
-      const wMax = Math.min(spec.steer, gripLimit / Math.max(vAbs, 90));
+      // Braking uses up some of the tyres' grip and so leaves less for turning (here a little; the sideways force below loses 30%).
+      const braking = brake > 0 && vf > 15 ? brake : 0;
+      const gripLimit = spec.grip * surfGrip * 0.92 * (1 - TUNING.brakeYaw * braking);
+      const wMax = Math.min(
+        maxTurnRate(spec),
+        Math.max((vAbs * spec.steer) / TUNING.turnRadius, TUNING.minTurnRate),
+        gripLimit / Math.max(vAbs, 90),
+      );
       wDes = steer * wMax * clamp(vAbs / 45, 0, 1) * (vf < 0 ? -1 : 1);
     }
     const response = YAW_RESPONSE * (0.55 + 0.45 * surfGrip);

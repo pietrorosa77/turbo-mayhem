@@ -29,6 +29,10 @@ export interface AppApi {
   openSetup(): void;
   startChampionship(opts: NewChampionshipOptions): void;
   openHelp(): void;
+  /** The screen where the player picks their keys. */
+  openControls(): void;
+  /** Hands the next key press to `fn` instead of the game. Returns a function that stops waiting. */
+  captureKey(fn: (e: KeyboardEvent) => void): () => void;
   closeOverlay(): void;
   toTitle(): void;
   startRace(): void;

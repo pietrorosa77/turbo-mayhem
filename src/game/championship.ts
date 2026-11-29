@@ -1,6 +1,7 @@
 import { clamp } from '../core/math';
 import { Rng, hashInts } from '../core/rng';
 import type { AIProfile, CarSetup, WeaponLevels } from './car';
+import { applyCheat } from './cheats';
 import {
   CAR_COLORS,
   CAR_MODEL_ORDER,
@@ -26,7 +27,7 @@ import {
 } from './data';
 import { Race, type RaceResultEntry } from './race';
 import type { Track } from './track';
-import { generateTrack } from './trackgen';
+import { TRACK_SCALE, generateTrack } from './trackgen';
 
 export const SAVE_VERSION = 1;
 export const PLAYER_INDEX = 0;
@@ -117,7 +118,7 @@ export function createChampionship(opts: NewChampionshipOptions): Championship {
     laneBias: rng.range(-0.7, 0.7),
   }));
 
-  return {
+  const champ: Championship = {
     version: SAVE_VERSION,
     seed,
     difficulty: opts.difficulty,
@@ -138,6 +139,8 @@ export function createChampionship(opts: NewChampionshipOptions): Championship {
     history: [],
     totalEarnings: 0,
   };
+  applyCheat(champ.player, true);
+  return champ;
 }
 
 export function championshipOver(champ: Championship): boolean {
@@ -165,7 +168,7 @@ export function buildTrack(champ: Championship, round: number = champ.round): Tr
 
 /** Aim for races of a similar duration regardless of how long the lap is. */
 export function lapsFor(track: Track): number {
-  return clamp(Math.round(40000 / track.length), 3, 5);
+  return clamp(Math.round((40000 * TRACK_SCALE) / track.length), 3, 5);
 }
 
 /* ------------------------------------------------------------------ setups */

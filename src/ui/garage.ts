@@ -1,4 +1,5 @@
 import type { Action } from '../core/input';
+import { bindingLabel } from '../core/keymap';
 import { clamp } from '../core/math';
 import { buildSpec } from '../game/car';
 import {
@@ -54,6 +55,8 @@ export function createGarageScreen(app: AppApi, track: Track): Screen {
   const refreshers: (() => void)[] = [];
   const refreshAll = (): void => refreshers.forEach((fn) => fn());
   const weaponRows = new Map<number, WeaponId>();
+  /** What the player's front, rear and mine keys are called. */
+  const keyOf = (action: 'front' | 'rear' | 'mine'): string => bindingLabel(app.settings().keys, action);
 
   const toastEl = h('div', { class: 'toast' });
   let toastTimer = 0;
@@ -98,7 +101,7 @@ export function createGarageScreen(app: AppApi, track: Track): Screen {
     clear(loadoutEl);
     const chip = (key: string, label: string, id: WeaponId): HTMLElement =>
       h('div', { class: 'chip' }, h('kbd', null, key), h('span', null, label), h('img', { src: weaponIconUrl(id, 40), alt: '' }), h('b', null, `${WEAPONS[id].name} L${player.weapons[id]}`));
-    loadoutEl.append(chip('Z', 'FRONT', player.front), chip('X', 'REAR', player.rear), chip('C', 'MINES', 'mine'));
+    loadoutEl.append(chip(keyOf('front'), 'FRONT', player.front), chip(keyOf('rear'), 'REAR', player.rear), chip(keyOf('mine'), 'MINES', 'mine'));
     moneyEl.textContent = money(player.money);
   });
 
@@ -193,9 +196,9 @@ const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 
         },
         `${key} ${label}`,
       );
-    const frontBadge = def.mounts.includes('front') ? badgeFor('front', 'Z', 'FRONT') : null;
-    const rearBadge = def.mounts.includes('rear') ? badgeFor('rear', 'X', 'REAR') : null;
-    const mineBadge = def.mounts.includes('mine') ? h('span', { class: 'badge on static' }, 'C MINES') : null;
+    const frontBadge = def.mounts.includes('front') ? badgeFor('front', keyOf('front'), 'FRONT') : null;
+    const rearBadge = def.mounts.includes('rear') ? badgeFor('rear', keyOf('rear'), 'REAR') : null;
+    const mineBadge = def.mounts.includes('mine') ? h('span', { class: 'badge on static' }, `${keyOf('mine')} MINES`) : null;
     if (frontBadge) badges.append(frontBadge);
     if (rearBadge) badges.append(rearBadge);
     if (mineBadge) badges.append(mineBadge);
@@ -230,10 +233,10 @@ const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 
         if (!wasOwned) {
           if (canMount(player, 'front', id) && player.front === 'gun') {
             equipWeapon(champ, 'front', id);
-            message += ' and mounted on FRONT (Z)';
+            message += ` and mounted on FRONT (${keyOf('front')})`;
           } else if (canMount(player, 'rear', id) && player.rear === 'gun') {
             equipWeapon(champ, 'rear', id);
-            message += ' and mounted on REAR (X)';
+            message += ` and mounted on REAR (${keyOf('rear')})`;
           }
         }
         app.save();
@@ -274,7 +277,7 @@ const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 
     if (equipWeapon(champ, slot, id)) {
       app.sfx('select');
       app.save();
-      toast(`${WEAPONS[id].name} mounted on ${slot === 'front' ? 'FRONT (Z)' : 'REAR (X)'}`);
+      toast(`${WEAPONS[id].name} mounted on ${slot === 'front' ? `FRONT (${keyOf('front')})` : `REAR (${keyOf('rear')})`}`);
       refreshAll();
     } else {
       app.sfx('error');
@@ -297,7 +300,7 @@ const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 
         h('aside', { class: 'car-panel' }, preview, carName, statsEl, tipEl, loadoutEl, raceCard),
         h('section', { class: 'shop' }, list),
       ),
-      h('div', { class: 'footer' }, toastEl, h('p', { class: 'hint' }, '↑ ↓ select  ·  ENTER buy / upgrade  ·  Z mount front  ·  X mount rear')),
+      h('div', { class: 'footer' }, toastEl, h('p', { class: 'hint' }, `↑ ↓ select  ·  ENTER buy / upgrade  ·  ${keyOf('front')} mount front  ·  ${keyOf('rear')} mount rear`)),
     ),
   );
 

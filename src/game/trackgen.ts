@@ -9,6 +9,11 @@ interface Pt {
 }
 
 export const TRACK_SPACING = 20;
+/**
+ * How much bigger the circuits are than the generator's native size (1 = original): longer laps and a wider
+ * road for the same cars, so there is more room to race, overtake and make mistakes.
+ */
+export const TRACK_SCALE = 1.2;
 export const BASE_WIDTH = 210;
 export const MIN_SHOULDER = 22;
 export const MAX_SHOULDER = 120;
@@ -406,7 +411,7 @@ function buildTrack(shape: Pt[], rng: Rng, opts: TrackOptions, strict: boolean):
   let pts = resampleClosed(shape, TRACK_SPACING);
   pts = resampleClosed(smoothClosed(pts, 3), TRACK_SPACING);
   const length0 = polylineLength(pts);
-  if (strict && (length0 < 6500 || length0 > 17000)) return null;
+  if (strict && (length0 < 6500 * TRACK_SCALE || length0 > 17000 * TRACK_SCALE)) return null;
 
   if (rng.chance(0.5)) pts = pts.map((p) => ({ x: -p.x, y: p.y }));
 
@@ -441,7 +446,7 @@ function buildTrack(shape: Pt[], rng: Rng, opts: TrackOptions, strict: boolean):
   const L = s[n]!;
   const kappa = curvature(pts);
 
-  const w0 = BASE_WIDTH * rng.range(0.94, 1.1);
+  const w0 = BASE_WIDTH * TRACK_SCALE * rng.range(0.94, 1.1);
   const k1 = rng.int(2, 3);
   const k2 = rng.int(5, 7);
   const ph1 = rng.range(0, TAU);
@@ -588,7 +593,7 @@ function fallbackTrack(opts: TrackOptions): Track {
   const pts: Pt[] = [];
   for (let i = 0; i < M; i++) {
     const th = (i / M) * TAU;
-    pts.push({ x: Math.cos(th) * 1800, y: Math.sin(th) * 1050 });
+    pts.push({ x: Math.cos(th) * 1800 * TRACK_SCALE, y: Math.sin(th) * 1050 * TRACK_SCALE });
   }
   const track = buildTrack(pts, rng, opts, false);
   if (!track) throw new Error('Fallback track failed to build');
@@ -621,7 +626,13 @@ export function generateTrack(opts: TrackOptions): Track {
     const style = opts.style ?? chooseStyle(rng, opts.theme);
     const shape = makeShape(style, rng, target);
     if (!shape) continue;
-    const track = buildTrack(shape, rng, opts, true);
+    // The layouts are designed at their native size; every circuit is then scaled up as a whole.
+    const track = buildTrack(
+      shape.map((p) => ({ x: p.x * TRACK_SCALE, y: p.y * TRACK_SCALE })),
+      rng,
+      opts,
+      true,
+    );
     if (track) {
       if (opts.stats) Object.assign(opts.stats, { attempts: attempt + 1, fallback: false, style });
       return track;

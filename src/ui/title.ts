@@ -1,6 +1,7 @@
 import type { Action } from '../core/input';
 import { SONG_FILE_ACCEPT, songLabel } from '../core/customSong';
-import { clear, h } from './dom';
+import { keyLabel, type BindAction } from '../core/keymap';
+import { clear, h, money } from './dom';
 import { Menu } from './menu';
 import type { AppApi, Screen } from './types';
 
@@ -25,12 +26,13 @@ export function createTitleScreen(app: AppApi): Screen {
     const done = saved.round >= saved.totalRaces;
     addButton(
       'CONTINUE',
-      done ? 'Season complete' : `Race ${saved.round + 1} of ${saved.totalRaces}  ·  $${saved.player.money.toLocaleString('en-US')}`,
+      done ? 'Season complete' : `Race ${saved.round + 1} of ${saved.totalRaces}  ·  ${money(saved.player.money)}`,
       () => app.continueGame(),
     );
   }
   addButton('NEW CHAMPIONSHIP', null, () => app.openSetup());
   addButton('HOW TO PLAY', null, () => app.openHelp());
+  addButton('CONTROLS', null, () => app.openControls());
 
   const toggle = (label: string, key: 'sound' | 'music' | 'aids'): void => {
     const el = h('button', { class: 'btn', type: 'button' });
@@ -132,6 +134,9 @@ export function createHelpScreen(app: AppApi): Screen {
   const key = (k: string): HTMLElement => h('kbd', null, k);
   const row = (keys: HTMLElement[], text: string): HTMLElement =>
     h('div', { class: 'help-row' }, h('div', { class: 'help-keys' }, ...keys), h('div', { class: 'help-text' }, text));
+  const bindings = app.settings().keys;
+  /** The keys of an action as they are set right now. */
+  const keysOf = (action: BindAction): HTMLElement[] => bindings[action].map((token) => key(keyLabel(token)));
 
   const close = (): void => {
     app.sfx('back');
@@ -155,16 +160,18 @@ export function createHelpScreen(app: AppApi): Screen {
           'div',
           null,
           h('h3', null, 'CONTROLS'),
-          row([key('↑')], 'Accelerate'),
-          row([key('↓')], 'Brake, then reverse'),
-          row([key('←'), key('→')], 'Steer'),
-          row([key('Z')], 'Fire FRONT weapon (guns, laser, missiles)'),
-          row([key('X')], 'Fire REAR weapon (rear gun, laser, bombs)'),
-          row([key('C')], 'Drop a MINE behind you'),
-          row([key('R')], 'Put your car back on the road'),
-          row([key('P'), key('ESC')], 'Pause'),
-          row([key('M')], 'Sound on / off'),
-          row([key('F')], 'Show the frame rate'),
+          row(keysOf('accel'), 'Accelerate'),
+          row(keysOf('brake'), 'Brake, then reverse'),
+          row(keysOf('steerL'), 'Steer left'),
+          row(keysOf('steerR'), 'Steer right'),
+          row(keysOf('front'), 'Fire FRONT weapon (guns, laser, missiles)'),
+          row(keysOf('rear'), 'Fire REAR weapon (rear gun, laser, bombs)'),
+          row(keysOf('mine'), 'Drop a MINE behind you'),
+          row(keysOf('reset'), 'Put your car back on the road'),
+          row([...keysOf('pause'), key('ESC')], 'Pause'),
+          row(keysOf('mute'), 'Sound on / off'),
+          row(keysOf('fps'), 'Show the frame rate'),
+          h('p', { class: 'help-note' }, 'These are the keys you have chosen. Change them any time in CONTROLS.'),
         ),
         h(
           'div',

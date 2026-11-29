@@ -1,4 +1,5 @@
 import { SAVE_VERSION, type Championship } from '../game/championship';
+import { applyCheat } from '../game/cheats';
 import {
   CAR_MODELS,
   DIFFICULTIES,
@@ -10,6 +11,7 @@ import {
   WEAPONS,
   WEAPON_ORDER,
 } from '../game/data';
+import { defaultBindings, sanitizeBindings, type KeyBindings } from './keymap';
 
 const SAVE_KEY = 'turbo-mayhem-save';
 const SETTINGS_KEY = 'turbo-mayhem-settings';
@@ -23,9 +25,11 @@ export interface Settings {
   menuSong: 'original' | 'custom';
   /** Name of that file (the file itself lives in IndexedDB), empty when there is none. */
   customSongName: string;
+  /** The keys chosen for each action. */
+  keys: KeyBindings;
 }
 
-export const DEFAULT_SETTINGS: Settings = { sound: true, music: true, aids: true, menuSong: 'original', customSongName: '' };
+export const DEFAULT_SETTINGS: Settings = { sound: true, music: true, aids: true, menuSong: 'original', customSongName: '', keys: defaultBindings() };
 
 function read<T>(key: string): T | null {
   try {
@@ -122,7 +126,10 @@ export function isChampionship(value: unknown): value is Championship {
 
 export function loadChampionship(): Championship | null {
   const data = read<unknown>(SAVE_KEY);
-  return isChampionship(data) ? data : null;
+  if (!isChampionship(data)) return null;
+  // Secret driver names work on old saves too.
+  applyCheat(data.player, false);
+  return data;
 }
 
 export function saveChampionship(champ: Championship): void {
@@ -144,6 +151,7 @@ export function loadSettings(): Settings {
   if (settings.menuSong !== 'original' && settings.menuSong !== 'custom') settings.menuSong = 'original';
   if (typeof settings.customSongName !== 'string') settings.customSongName = '';
   if (settings.menuSong === 'custom' && !settings.customSongName) settings.menuSong = 'original';
+  settings.keys = sanitizeBindings(saved.keys);
   return settings;
 }
 

@@ -1,6 +1,6 @@
 import { clamp, wrapAngle } from '../core/math';
 import { Rng, hashInts } from '../core/rng';
-import type { Car } from './car';
+import { maxTurnRate, type Car } from './car';
 import { cornerSpeedLimit } from './planning';
 import type { Race } from './race';
 import { TrackLocation, TrackPoint } from './track';
@@ -191,7 +191,9 @@ export class AIDriver {
     const corner = 0.72 + 0.2 * car.ai.skill;
     const gripEff = spec.grip * race.surface.roadGrip * corner;
     const decel = spec.brake * 0.72 * race.surface.roadGrip;
-    let target = cornerSpeedLimit(race.track, car.loc.seg, car.loc.s, gripEff, decel, spec.topSpeed * car.ai.speedMul * race.aiSpeed);
+    // A corner also cannot be taken faster than the car can swing round, however good the grip.
+    const yawLimit = maxTurnRate(spec) * (0.8 + 0.12 * car.ai.skill);
+    let target = cornerSpeedLimit(race.track, car.loc.seg, car.loc.s, gripEff, decel, spec.topSpeed * car.ai.speedMul * race.aiSpeed, 48, yawLimit);
 
     const human = race.humanCar;
     if (human && !car.human && race.catchUp > 0) {

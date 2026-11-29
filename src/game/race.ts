@@ -1,7 +1,7 @@
 import { clamp, moveToward } from '../core/math';
 import { Rng, hashInts } from '../core/rng';
 import { AIDriver } from './ai';
-import { Car, buildSpec, type CarSetup, type Surface } from './car';
+import { Car, buildSpec, maxTurnRate, type CarSetup, type Surface } from './car';
 import { DIFFICULTIES, KILL_BOUNTY, SIM_DT, THEMES, type Difficulty, type SlotId, type WeaponId } from './data';
 import { collideCars, collideWalls, makeContact } from './physics';
 import { cornerSpeedLimit } from './planning';
@@ -237,9 +237,10 @@ export class Race {
     const k = this.keys;
     const target = (k.right ? 1 : 0) - (k.left ? 1 : 0);
     const turningFurther = target !== 0 && (this.humanSteer === 0 || Math.sign(target) === Math.sign(this.humanSteer));
-    const rate = target === 0 ? 10 : turningFurther ? 5.5 : 12;
+    const rate = target === 0 ? TUNING.steerReturn : turningFurther ? TUNING.steerRise : TUNING.steerReverse;
     this.humanSteer = moveToward(this.humanSteer, target, rate * dt);
-    car.input.steer = this.humanSteer;
+    // A curve rather than a straight line: a quick tap nudges the car, only a held key reaches full lock.
+    car.input.steer = Math.sign(this.humanSteer) * Math.pow(Math.abs(this.humanSteer), TUNING.steerExpo);
     car.input.throttle = k.up ? 1 : 0;
     car.input.brake = k.down ? 1 : 0;
     car.input.front = k.front;
@@ -253,7 +254,16 @@ export class Race {
   private autoBrake(car: Car): void {
     const spec = car.spec;
     const grip = spec.grip * this.surface.roadGrip;
-    const limit = cornerSpeedLimit(this.track, car.loc.seg, car.loc.s, grip * 0.92, spec.brake * TUNING.assistBrake * this.surface.roadGrip, Infinity, 56);
+    const limit = cornerSpeedLimit(
+      this.track,
+      car.loc.seg,
+      car.loc.s,
+      grip * 0.92,
+      spec.brake * TUNING.assistBrake * this.surface.roadGrip,
+      Infinity,
+      56,
+      maxTurnRate(spec) * TUNING.assistYaw,
+    );
     const vf = car.vx * Math.cos(car.angle) + car.vy * Math.sin(car.angle);
     const over = vf - limit * (1 + TUNING.assistMargin);
     if (over <= 0) return;
