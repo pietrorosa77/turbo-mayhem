@@ -1,0 +1,419 @@
+import { TAU } from '../core/math';
+import type { Car } from '../game/car';
+import { THEMES } from '../game/data';
+import type { Race, RaceEvent } from '../game/race';
+import type { ViewRect } from './trackView';
+
+type Kind = 'smoke' | 'fire' | 'spark' | 'dust' | 'debris' | 'ring' | 'flash' | 'flake' | 'ember';
+
+interface Particle {
+  kind: Kind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  max: number;
+  size: number;
+  grow: number;
+  rot: number;
+  vr: number;
+  color: string;
+  alpha: number;
+  drag: number;
+}
+
+const MAX_PARTICLES = 1400;
+const MAX_SKIDS = 1800;
+const SKID_STRIDE = 6;
+const SKID_LIFE = 24;
+
+const FIRE_STEPS = Array.from({ length: 16 }, (_, i) => {
+  const t = i / 15;
+  return `rgb(255,${Math.round(210 - 150 * t)},${Math.round(70 - 60 * t)})`;
+});
+
+const rnd = (a: number, b: number): number => a + Math.random() * (b - a);
+
+export class Effects {
+  private pool: Particle[] = [];
+  private count = 0;
+
+  private readonly skidData = new Float32Array(MAX_SKIDS * SKID_STRIDE);
+  private skidHead = 0;
+  private skidCount = 0;
+  private readonly lastSkid = new Map<number, { x: number; y: number; valid: boolean }[]>();
+  private time = 0;
+
+  clear(): void {
+    this.count = 0;
+    this.skidCount = 0;
+    this.skidHead = 0;
+    this.lastSkid.clear();
+  }
+
+  private spawn(kind: Kind, x: number, y: number, vx: number, vy: number, life: number, size: number, grow: number, color: string, alpha = 1, drag = 0): Particle | null {
+    if (this.count >= MAX_PARTICLES) return null;
+    let p = this.pool[this.count];
+    if (!p) {
+      p = { kind, x, y, vx, vy, life, max: life, size, grow, rot: 0, vr: 0, color, alpha, drag };
+      this.pool[this.count] = p;
+    } else {
+      p.kind = kind;
+      p.x = x;
+      p.y = y;
+      p.vx = vx;
+      p.vy = vy;
+      p.life = life;
+      p.max = life;
+      p.size = size;
+      p.grow = grow;
+      p.rot = 0;
+      p.vr = 0;
+      p.color = color;
+      p.alpha = alpha;
+      p.drag = drag;
+    }
+    this.count++;
+    return p;
+  }
+
+  /* ---------------------------------------------------------- event reactions */
+
+  handle(e: RaceEvent): void {
+    switch (e.type) {
+      case 'shot': {
+        if (e.weapon === 'gun') {
+          this.spawn('flash', e.x, e.y, 0, 0, 0.05, 8, -80, '#ffe9a0', 0.95);
+        } else if (e.weapon === 'missile') {
+          this.spawn('flash', e.x, e.y, 0, 0, 0.1, 12, -80, '#ffd07a', 0.9);
+          for (let i = 0; i < 4; i++) this.spawn('smoke', e.x, e.y, rnd(-30, 30), rnd(-30, 30), rnd(0.4, 0.8), 6, 18, '#cfcfd4', 0.6);
+        } else if (e.weapon === 'laser') {
+          this.spawn('flash', e.x, e.y, 0, 0, 0.1, 11, -70, '#aef0ff', 0.9);
+        } else {
+          for (let i = 0; i < 4; i++) this.spawn('dust', e.x, e.y, rnd(-40, 40), rnd(-40, 40), rnd(0.3, 0.6), 4, 14, '#bdb6a8', 0.5);
+        }
+        break;
+      }
+      case 'explosion':
+        this.explosion(e.x, e.y, e.radius);
+        break;
+      case 'hit': {
+        const n = e.source === 'gun' ? 3 : 6;
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * TAU;
+          const s = rnd(80, 260);
+          this.spawn('spark', e.x, e.y, Math.cos(a) * s, Math.sin(a) * s, rnd(0.12, 0.3), 2, 0, '#ffd36a', 1, 2);
+        }
+        break;
+      }
+      case 'spark':
+        for (let i = 0; i < 3; i++) {
+          const a = Math.random() * TAU;
+          const s = rnd(60, 200);
+          this.spawn('spark', e.x, e.y, Math.cos(a) * s, Math.sin(a) * s, rnd(0.1, 0.25), 2, 0, '#ffe08a', 1, 2);
+        }
+        break;
+      case 'impact': {
+        const n = Math.min(14, Math.round(e.strength / 40));
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * TAU;
+          const s = rnd(80, 320);
+          this.spawn('spark', e.x, e.y, Math.cos(a) * s, Math.sin(a) * s, rnd(0.15, 0.4), 2, 0, '#ffc857', 1, 2.5);
+        }
+        if (e.strength > 160) for (let i = 0; i < 3; i++) this.spawn('dust', e.x, e.y, rnd(-50, 50), rnd(-50, 50), rnd(0.4, 0.8), 6, 22, '#c8c0b0', 0.55);
+        break;
+      }
+      case 'wreck': {
+        this.explosion(e.x, e.y, 110);
+        for (let i = 0; i < 8; i++) {
+          const p = this.spawn('debris', e.x, e.y, rnd(-260, 260), rnd(-260, 260), rnd(0.7, 1.5), rnd(2, 4), 0, '#1d1d22', 1, 1.6);
+          if (p) {
+            p.rot = rnd(0, TAU);
+            p.vr = rnd(-12, 12);
+          }
+        }
+        break;
+      }
+      case 'pickup': {
+        const color = e.kind === 'cash' ? '#ffd23f' : e.kind === 'ammo' ? '#7ad7ff' : '#7dff9a';
+        this.spawn('ring', e.x, e.y, 0, 0, 0.45, 8, 80, color, 0.9);
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * TAU;
+          this.spawn('spark', e.x, e.y, Math.cos(a) * 140, Math.sin(a) * 140, 0.35, 2, 0, color, 1, 3);
+        }
+        break;
+      }
+      case 'respawn':
+        this.spawn('ring', e.x, e.y, 0, 0, 0.6, 14, 120, '#ffffff', 0.8);
+        break;
+      default:
+        break;
+    }
+  }
+
+  private explosion(x: number, y: number, radius: number): void {
+    const fire = Math.round(6 + radius / 5);
+    for (let i = 0; i < fire; i++) {
+      const a = Math.random() * TAU;
+      const s = rnd(20, radius * 2.2);
+      this.spawn('fire', x, y, Math.cos(a) * s, Math.sin(a) * s, rnd(0.3, 0.7), rnd(8, radius * 0.32), rnd(20, 70), '#ffb347', 0.95, 2.4);
+    }
+    this.spawn('flash', x, y, 0, 0, 0.14, radius * 0.7, -radius * 2, '#fff2c8', 0.95);
+    this.spawn('ring', x, y, 0, 0, 0.35, 10, radius * 4.5, '#ffd9a0', 0.8);
+    const smoke = Math.round(4 + radius / 12);
+    for (let i = 0; i < smoke; i++) {
+      const a = Math.random() * TAU;
+      const s = rnd(10, radius * 0.9);
+      const g = Math.round(rnd(40, 90));
+      this.spawn('smoke', x, y, Math.cos(a) * s, Math.sin(a) * s, rnd(0.9, 1.9), rnd(10, 18), rnd(12, 32), `rgb(${g},${g},${g})`, 0.7, 1.5);
+    }
+    for (let i = 0; i < 10; i++) {
+      const a = Math.random() * TAU;
+      const s = rnd(120, 420);
+      this.spawn('spark', x, y, Math.cos(a) * s, Math.sin(a) * s, rnd(0.25, 0.6), 2, 0, '#ffd36a', 1, 2);
+    }
+  }
+
+  /* -------------------------------------------------------------------- update */
+
+  update(dt: number, race: Race, view: ViewRect): void {
+    this.time += dt;
+    const theme = THEMES[race.track.theme];
+
+    for (const car of race.cars) this.emitFromCar(car, dt, theme.shoulder);
+
+    for (const p of race.projectiles) {
+      if (p.kind === 'missile') {
+        if (Math.random() < dt * 90) this.spawn('smoke', p.x, p.y, rnd(-15, 15), rnd(-15, 15), rnd(0.35, 0.7), 4, 14, '#d6d6da', 0.55);
+        if (Math.random() < dt * 60) this.spawn('fire', p.x, p.y, rnd(-20, 20), rnd(-20, 20), 0.18, 5, -14, '#ffb347', 0.9);
+      } else if (p.kind === 'bomb' && Math.random() < dt * 25) {
+        this.spawn('spark', p.x, p.y, rnd(-50, 50), rnd(-50, 50), 0.2, 2, 0, '#ffd36a', 1, 2);
+      }
+    }
+
+    this.emitAmbient(dt, theme.ambient, view);
+
+    for (let i = this.count - 1; i >= 0; i--) {
+      const p = this.pool[i]!;
+      p.life -= dt;
+      if (p.life <= 0) {
+        const last = this.pool[this.count - 1]!;
+        this.pool[this.count - 1] = p;
+        this.pool[i] = last;
+        this.count--;
+        continue;
+      }
+      const damp = p.drag > 0 ? Math.exp(-p.drag * dt) : 1;
+      p.vx *= damp;
+      p.vy *= damp;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.size = Math.max(0, p.size + p.grow * dt);
+      p.rot += p.vr * dt;
+      if (p.kind === 'ember') p.vy -= 30 * dt;
+    }
+  }
+
+  private emitFromCar(car: Car, dt: number, dustColor: string): void {
+    const c = Math.cos(car.angle);
+    const s = Math.sin(car.angle);
+    const half = car.spec.length / 2;
+    const rx = car.x - c * half * 0.62;
+    const ry = car.y - s * half * 0.62;
+    const lateral = car.spec.width * 0.42;
+
+    const wheelIdx = car.index;
+    if (car.skid > 0.2 && car.state === 'racing') {
+      const marks = this.lastSkid.get(wheelIdx) ?? [
+        { x: 0, y: 0, valid: false },
+        { x: 0, y: 0, valid: false },
+      ];
+      this.lastSkid.set(wheelIdx, marks);
+      [-1, 1].forEach((side, k) => {
+        const wx = rx - s * lateral * side;
+        const wy = ry + c * lateral * side;
+        const prev = marks[k]!;
+        if (prev.valid) this.addSkid(prev.x, prev.y, wx, wy, 0.18 + 0.3 * car.skid);
+        prev.x = wx;
+        prev.y = wy;
+        prev.valid = true;
+        if (Math.random() < dt * 38 * car.skid) {
+          this.spawn('smoke', wx, wy, rnd(-12, 12) - car.vx * 0.05, rnd(-12, 12) - car.vy * 0.05, rnd(0.45, 0.9), 5, 16, '#e4e4e8', 0.4 * car.skid + 0.1);
+        }
+      });
+    } else {
+      const marks = this.lastSkid.get(wheelIdx);
+      if (marks) {
+        marks[0]!.valid = false;
+        marks[1]!.valid = false;
+      }
+    }
+
+    if (car.offroad && car.speed > 130 && car.state === 'racing' && Math.random() < dt * 40) {
+      this.spawn('dust', rx, ry, rnd(-25, 25), rnd(-25, 25), rnd(0.5, 1), 5, 18, dustColor, 0.45);
+    }
+
+    const hpRatio = car.hp / car.spec.maxHp;
+    if (car.state === 'racing' && hpRatio < 0.38) {
+      const rate = (0.38 - hpRatio) * 100;
+      if (Math.random() < dt * rate) {
+        const g = Math.round(rnd(30, 70));
+        this.spawn('smoke', car.x + c * half * 0.3, car.y + s * half * 0.3, rnd(-14, 14), rnd(-14, 14), rnd(0.6, 1.2), 5, 14, `rgb(${g},${g},${g})`, 0.65);
+      }
+      if (hpRatio < 0.17 && Math.random() < dt * 14) {
+        this.spawn('fire', car.x + c * half * 0.3, car.y + s * half * 0.3, rnd(-10, 10), rnd(-10, 10), 0.3, 6, -10, '#ff9a3c', 0.9);
+      }
+    }
+    if (car.state === 'wrecked') {
+      if (Math.random() < dt * 70) this.spawn('fire', car.x + rnd(-14, 14), car.y + rnd(-10, 10), rnd(-20, 20), rnd(-30, 0), rnd(0.25, 0.5), rnd(5, 10), -8, '#ff8a2a', 0.95);
+      if (Math.random() < dt * 50) {
+        const g = Math.round(rnd(20, 50));
+        this.spawn('smoke', car.x + rnd(-10, 10), car.y + rnd(-8, 8), rnd(-20, 20), rnd(-40, -10), rnd(0.9, 1.6), 8, 20, `rgb(${g},${g},${g})`, 0.75);
+      }
+    }
+  }
+
+  private emitAmbient(dt: number, kind: 'none' | 'snow' | 'dust' | 'embers', view: ViewRect): void {
+    if (kind === 'none') return;
+    const w = view.x1 - view.x0;
+    const h = view.y1 - view.y0;
+    const rate = (w * h) / 5200;
+    if (Math.random() >= Math.min(1, dt * rate)) return;
+    const x = view.x0 + Math.random() * w;
+    if (kind === 'snow') {
+      this.spawn('flake', x, view.y0 - 10, rnd(-25, 25), rnd(50, 110), rnd(5, 9), rnd(1.6, 3), 0, '#ffffff', 0.85);
+    } else if (kind === 'dust') {
+      this.spawn('dust', view.x0 - 20, view.y0 + Math.random() * h, rnd(90, 190), rnd(-15, 15), rnd(4, 7), rnd(10, 22), 4, '#d9c08a', 0.13);
+    } else {
+      this.spawn('ember', x, view.y1 + 10, rnd(-20, 20), rnd(-70, -30), rnd(3, 6), rnd(1.5, 2.6), 0, '#ff8a3c', 0.9);
+    }
+  }
+
+  private addSkid(x0: number, y0: number, x1: number, y1: number, alpha: number): void {
+    const i = this.skidHead * SKID_STRIDE;
+    this.skidData[i] = x0;
+    this.skidData[i + 1] = y0;
+    this.skidData[i + 2] = x1;
+    this.skidData[i + 3] = y1;
+    this.skidData[i + 4] = alpha;
+    this.skidData[i + 5] = this.time;
+    this.skidHead = (this.skidHead + 1) % MAX_SKIDS;
+    this.skidCount = Math.min(MAX_SKIDS, this.skidCount + 1);
+  }
+
+  /* --------------------------------------------------------------------- draw */
+
+  drawSkids(ctx: CanvasRenderingContext2D, view: ViewRect): void {
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 3.2;
+    const m = 30;
+    for (let k = 0; k < this.skidCount; k++) {
+      const i = k * SKID_STRIDE;
+      const fade = 1 - (this.time - this.skidData[i + 5]!) / SKID_LIFE;
+      if (fade <= 0) continue;
+      const x0 = this.skidData[i]!;
+      const y0 = this.skidData[i + 1]!;
+      const x1 = this.skidData[i + 2]!;
+      const y1 = this.skidData[i + 3]!;
+      if ((x0 < view.x0 - m && x1 < view.x0 - m) || (x0 > view.x1 + m && x1 > view.x1 + m)) continue;
+      if ((y0 < view.y0 - m && y1 < view.y0 - m) || (y0 > view.y1 + m && y1 > view.y1 + m)) continue;
+      ctx.strokeStyle = `rgba(10,10,12,${(this.skidData[i + 4]! * fade).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+  }
+
+  drawParticles(ctx: CanvasRenderingContext2D, view: ViewRect): void {
+    const m = 80;
+    const additive: Particle[] = [];
+    for (let i = 0; i < this.count; i++) {
+      const p = this.pool[i]!;
+      if (p.x < view.x0 - m || p.x > view.x1 + m || p.y < view.y0 - m || p.y > view.y1 + m) continue;
+      switch (p.kind) {
+        case 'smoke':
+        case 'dust': {
+          const t = 1 - p.life / p.max;
+          ctx.globalAlpha = p.alpha * (1 - t) * Math.min(1, t * 6 + 0.35);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, TAU);
+          ctx.fill();
+          break;
+        }
+        case 'flake': {
+          ctx.globalAlpha = p.alpha;
+          ctx.fillStyle = p.color;
+          ctx.fillRect(p.x, p.y, p.size, p.size);
+          break;
+        }
+        case 'debris': {
+          ctx.globalAlpha = Math.min(1, p.life * 2);
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.size, -p.size * 0.6, p.size * 2, p.size * 1.2);
+          ctx.restore();
+          break;
+        }
+        default:
+          additive.push(p);
+      }
+    }
+
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of additive) {
+      const t = 1 - p.life / p.max;
+      switch (p.kind) {
+        case 'fire': {
+          ctx.globalAlpha = p.alpha * (1 - t);
+          ctx.fillStyle = FIRE_STEPS[Math.min(15, Math.floor(t * 16))]!;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, TAU);
+          ctx.fill();
+          break;
+        }
+        case 'flash': {
+          ctx.globalAlpha = p.alpha * (1 - t);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, Math.max(0.1, p.size), 0, TAU);
+          ctx.fill();
+          break;
+        }
+        case 'ring': {
+          ctx.globalAlpha = p.alpha * (1 - t);
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 1 + 4 * (1 - t);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, TAU);
+          ctx.stroke();
+          break;
+        }
+        case 'spark': {
+          ctx.globalAlpha = Math.min(1, p.life * 5);
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035);
+          ctx.stroke();
+          break;
+        }
+        case 'ember': {
+          ctx.globalAlpha = p.alpha * Math.min(1, p.life);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(p.x, p.y, p.size, p.size);
+          break;
+        }
+        default:
+          break;
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+}

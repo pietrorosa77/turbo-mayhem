@@ -1,0 +1,336 @@
+import { clamp } from '../core/math';
+import {
+  CAR_MODELS,
+  UPGRADE_EFFECTS,
+  weaponStats,
+  type CarModelId,
+  type SlotId,
+  type UpgradeLevels,
+  type WeaponId,
+  type WeaponStats,
+} from './data';
+import { TrackLocation } from './track';
+
+export interface CarSpec {
+  modelId: CarModelId;
+  length: number;
+  width: number;
+  radius: number;
+  /** Half distance between the two capsule end centres. */
+  half: number;
+  mass: number;
+  inertia: number;
+  topSpeed: number;
+  accel: number;
+  brake: number;
+  grip: number;
+  steer: number;
+  maxHp: number;
+  damageReduction: number;
+  offroadFactor: number;
+}
+
+/** Fractional upgrade levels are allowed (used to scale computer opponents). */
+export function buildSpec(modelId: CarModelId, up: UpgradeLevels): CarSpec {
+  const m = CAR_MODELS[modelId];
+  const fx = UPGRADE_EFFECTS;
+  const radius = m.width / 2 + 1;
+  return {
+    modelId,
+    length: m.length,
+    width: m.width,
+    radius,
+    half: Math.max(0, (m.length - radius * 2) / 2),
+    mass: m.mass,
+    inertia: (m.mass * (m.length * m.length + m.width * m.width)) / 12,
+    topSpeed: m.topSpeed * (1 + fx.engine.speed * up.engine),
+    accel: m.accel * (1 + fx.engine.accel * up.engine),
+    brake: m.brake * (1 + 0.03 * up.tires),
+    grip: m.grip * (1 + fx.tires.grip * up.tires),
+    steer: m.steer * (1 + fx.tires.steer * up.tires),
+    maxHp: m.hp * (1 + fx.armor.hp * up.armor),
+    damageReduction: Math.min(0.5, fx.armor.reduction * up.armor),
+    offroadFactor: m.offroad * Math.max(0.3, 1 - fx.tires.offroad * up.tires),
+  };
+}
+
+export interface CarInput {
+  throttle: number;
+  brake: number;
+  steer: number;
+  front: boolean;
+  rear: boolean;
+  mine: boolean;
+}
+
+export interface Surface {
+  roadGrip: number;
+  offroadGrip: number;
+  offroadDrag: number;
+}
+
+export interface AIProfile {
+  skill: number;
+  aggression: number;
+  laneBias: number;
+  speedMul: number;
+}
+
+export type WeaponLevels = Record<WeaponId, number>;
+
+export interface CarSetup {
+  index: number;
+  name: string;
+  color: string;
+  number: number;
+  modelId: CarModelId;
+  upgrades: UpgradeLevels;
+  front: WeaponId;
+  rear: WeaponId;
+  levels: WeaponLevels;
+  human: boolean;
+  ai: AIProfile;
+}
+
+const YAW_RESPONSE = 14;
+const SLIP_PEAK = 0.15;
+const REVERSE_ACCEL = 330;
+const REVERSE_MAX = 190;
+const SPIN_RATE = 9;
+const MAX_SPEED = 1500;
+
+export type CarState = 'racing' | 'wrecked';
+
+export class Car {
+  readonly index: number;
+  readonly name: string;
+  readonly color: string;
+  readonly number: number;
+  readonly modelId: CarModelId;
+  readonly human: boolean;
+  readonly ai: AIProfile;
+  spec: CarSpec;
+
+  x = 0;
+  y = 0;
+  angle = 0;
+  vx = 0;
+  vy = 0;
+  w = 0;
+  px = 0;
+  py = 0;
+  pa = 0;
+
+  input: CarInput = { throttle: 0, brake: 0, steer: 0, front: false, rear: false, mine: false };
+
+  front: WeaponId;
+  rear: WeaponId;
+  levels: WeaponLevels;
+  ammo: Record<SlotId, number> = { front: 0, rear: 0, mine: 0 };
+  cooldown: Record<SlotId, number> = { front: 0, rear: 0, mine: 0 };
+  muzzleFlip = 1;
+  /** Seconds since each slot last fired (for muzzle flashes). */
+  firedAgo: Record<SlotId, number> = { front: 9, rear: 9, mine: 9 };
+
+  hp: number;
+  state: CarState = 'racing';
+  wreckTimer = 0;
+  invuln = 0;
+  spin = 0;
+  spinDir = 1;
+  flash = 0;
+  boost = 0;
+  lastHitBy = -1;
+
+  loc = new TrackLocation();
+  seg = 0;
+  lap = -1;
+  maxLap = -1;
+  lastS = 0;
+  progress = 0;
+  lapStart = 0;
+  lapTimes: number[] = [];
+  bestLap = Infinity;
+  finished = false;
+  finishTime = 0;
+  finishPos = 0;
+  position = 0;
+  /** Set once the human's car crosses the line so the computer takes over. */
+  autopilot = false;
+
+  kills = 0;
+  wrecks = 0;
+  cash = 0;
+  damageDealt = 0;
+
+  speed = 0;
+  slip = 0;
+  skid = 0;
+  offroad = false;
+  steerVis = 0;
+
+  constructor(setup: CarSetup, spec: CarSpec) {
+    this.index = setup.index;
+    this.name = setup.name;
+    this.color = setup.color;
+    this.number = setup.number;
+    this.modelId = setup.modelId;
+    this.human = setup.human;
+    this.ai = setup.ai;
+    this.spec = spec;
+    this.front = setup.front;
+    this.rear = setup.rear;
+    this.levels = { ...setup.levels };
+    this.hp = spec.maxHp;
+    this.refillAmmo();
+  }
+
+  get radius(): number {
+    return this.spec.radius;
+  }
+
+  weaponId(slot: SlotId): WeaponId {
+    return slot === 'front' ? this.front : slot === 'rear' ? this.rear : 'mine';
+  }
+
+  stats(slot: SlotId): WeaponStats {
+    const id = this.weaponId(slot);
+    return weaponStats(id, this.levels[id]);
+  }
+
+  refillAmmo(fraction = 1): void {
+    for (const slot of ['front', 'rear', 'mine'] as const) {
+      const max = this.stats(slot).maxAmmo;
+      this.ammo[slot] = fraction >= 1 ? max : Math.min(max, this.ammo[slot] + Math.ceil(max * fraction));
+    }
+  }
+
+  place(x: number, y: number, angle: number): void {
+    this.x = x;
+    this.y = y;
+    this.angle = angle;
+    this.px = x;
+    this.py = y;
+    this.pa = angle;
+    this.vx = 0;
+    this.vy = 0;
+    this.w = 0;
+  }
+
+  /** Front (sign = 1) or rear (sign = -1) capsule end centre. */
+  endX(sign: number): number {
+    return this.x + Math.cos(this.angle) * this.spec.half * sign;
+  }
+
+  endY(sign: number): number {
+    return this.y + Math.sin(this.angle) * this.spec.half * sign;
+  }
+
+  /** Advance the car's own dynamics by dt. Collisions are resolved separately. */
+  integrate(dt: number, surf: Surface): void {
+    this.px = this.x;
+    this.py = this.y;
+    this.pa = this.angle;
+
+    const spec = this.spec;
+    const onRoad = this.loc.dist <= this.loc.hw + 3;
+    this.offroad = !onRoad;
+    const surfGrip = onRoad ? surf.roadGrip : surf.offroadGrip;
+    const extraDrag = onRoad ? 0 : surf.offroadDrag * spec.offroadFactor;
+
+    this.cooldown.front = Math.max(0, this.cooldown.front - dt);
+    this.cooldown.rear = Math.max(0, this.cooldown.rear - dt);
+    this.cooldown.mine = Math.max(0, this.cooldown.mine - dt);
+    this.firedAgo.front += dt;
+    this.firedAgo.rear += dt;
+    this.firedAgo.mine += dt;
+    this.invuln = Math.max(0, this.invuln - dt);
+    this.flash = Math.max(0, this.flash - dt);
+    this.boost = Math.max(0, this.boost - dt);
+    if (this.spin > 0) this.spin = Math.max(0, this.spin - dt);
+
+    const wrecked = this.state === 'wrecked';
+    let throttle = this.input.throttle;
+    let brake = this.input.brake;
+    let steer = this.input.steer;
+    if (wrecked || this.spin > 0) {
+      throttle = 0;
+      brake = 0;
+      steer = 0;
+    }
+    if (brake > 0) throttle = 0;
+
+    let c = Math.cos(this.angle);
+    let s = Math.sin(this.angle);
+    let vf = this.vx * c + this.vy * s;
+    const vAbs = Math.abs(vf);
+
+    let wDes = 0;
+    if (this.spin > 0) {
+      wDes = this.spinDir * SPIN_RATE * Math.min(1, this.spin / 0.35);
+    } else if (!wrecked) {
+      const gripLimit = spec.grip * surfGrip * 0.92;
+      const wMax = Math.min(spec.steer, gripLimit / Math.max(vAbs, 90));
+      wDes = steer * wMax * clamp(vAbs / 45, 0, 1) * (vf < 0 ? -1 : 1);
+    }
+    const response = YAW_RESPONSE * (0.55 + 0.45 * surfGrip);
+    this.w += (wDes - this.w) * Math.min(1, response * dt);
+    if (wrecked) this.w *= Math.exp(-2.5 * dt);
+    this.angle += this.w * dt;
+    this.steerVis += (steer - this.steerVis) * Math.min(1, 12 * dt);
+
+    c = Math.cos(this.angle);
+    s = Math.sin(this.angle);
+    vf = this.vx * c + this.vy * s;
+    let vr = -this.vx * s + this.vy * c;
+
+    const hpRatio = clamp(this.hp / (spec.maxHp * 0.3), 0, 1);
+    const powerFactor = 0.85 + 0.15 * hpRatio;
+    const vmax = spec.topSpeed * (this.boost > 0 ? 1.3 : 1) * (0.94 + 0.06 * hpRatio);
+
+    let a = 0;
+    if (throttle > 0) {
+      a = vf < -5 ? spec.brake * 0.8 * throttle : spec.accel * throttle * powerFactor * clamp(1 - vf / vmax, -0.6, 1);
+    }
+    let brakeEffect = 0;
+    if (brake > 0) {
+      if (vf > 15) {
+        vf = Math.max(0, vf - spec.brake * brake * (0.55 + 0.45 * surfGrip) * dt);
+        brakeEffect = brake;
+      } else if (vf > -REVERSE_MAX) {
+        a -= REVERSE_ACCEL * brake;
+      }
+    }
+    if (throttle <= 0 && brake <= 0 && !wrecked) {
+      const decel = Math.min(Math.abs(vf), (60 + 0.25 * Math.abs(vf)) * dt);
+      vf -= Math.sign(vf) * decel;
+    }
+    a -= extraDrag * vf;
+    vf += a * dt;
+    if (this.spin > 0) vf *= Math.exp(-1.2 * dt);
+    if (wrecked) vf *= Math.exp(-1.6 * dt);
+
+    const aMax = spec.grip * surfGrip * (this.spin > 0 ? 0.4 : 1) * (1 - 0.3 * brakeEffect);
+    const vlong = Math.max(Math.abs(vf), 60);
+    const beta = Math.atan2(vr, vlong);
+    const overSlip = clamp((Math.abs(beta) - 1.2 * SLIP_PEAK) / SLIP_PEAK, 0, 1);
+    vr += -aMax * (1 - 0.06 * overSlip) * Math.tanh(beta / SLIP_PEAK) * dt;
+    if (Math.abs(vf) < 30) vr *= Math.exp(-6 * dt);
+
+    this.slip = beta;
+    this.skid = Math.abs(vf) > 110 ? clamp((Math.abs(beta) - 0.1) / 0.18, 0, 1) : 0;
+    if (brakeEffect > 0.85 && Math.abs(vf) > 220) this.skid = Math.max(this.skid, 0.6);
+
+    this.vx = vf * c - vr * s;
+    this.vy = vf * s + vr * c;
+    const sp = Math.hypot(this.vx, this.vy);
+    if (sp > MAX_SPEED) {
+      this.vx *= MAX_SPEED / sp;
+      this.vy *= MAX_SPEED / sp;
+    }
+    this.speed = Math.min(sp, MAX_SPEED);
+
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+  }
+}

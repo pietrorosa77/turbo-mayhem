@@ -1,0 +1,443 @@
+export const FIELD_SIZE = 15;
+export const SIM_HZ = 120;
+export const SIM_DT = 1 / SIM_HZ;
+
+export type SlotId = 'front' | 'rear' | 'mine';
+export type WeaponId = 'gun' | 'laser' | 'missile' | 'bomb' | 'mine';
+export type UpgradeId = 'engine' | 'tires' | 'armor';
+export type ThemeId = 'meadow' | 'desert' | 'arctic' | 'volcano' | 'city';
+export type Difficulty = 'easy' | 'normal' | 'hard';
+export type CarModelId = 'cruiser' | 'dart' | 'bruiser' | 'rally' | 'phantom' | 'monster';
+
+export const MAX_WEAPON_LEVEL = 5;
+export const MAX_UPGRADE_LEVEL = 5;
+
+/* ------------------------------------------------------------------ weapons */
+
+export interface WeaponDef {
+  id: WeaponId;
+  name: string;
+  blurb: string;
+  mounts: SlotId[];
+  buyPrice: number;
+  /** Cost to go from level L to L+1, indexed by L-1. */
+  upgradePrices: number[];
+  baseAmmo: number;
+  baseDamage: number;
+  baseCooldown: number;
+  range: number;
+}
+
+export const WEAPONS: Record<WeaponId, WeaponDef> = {
+  gun: {
+    id: 'gun',
+    name: 'Machine Gun',
+    blurb: 'Rapid-fire bullets. Mounts on the front or the rear.',
+    mounts: ['front', 'rear'],
+    buyPrice: 0,
+    upgradePrices: [350, 700, 1200, 1900],
+    baseAmmo: 90,
+    baseDamage: 2.6,
+    baseCooldown: 0.1,
+    range: 650,
+  },
+  laser: {
+    id: 'laser',
+    name: 'Laser',
+    blurb: 'Instant beam that never misses what it points at. Front or rear.',
+    mounts: ['front', 'rear'],
+    buyPrice: 1800,
+    upgradePrices: [500, 900, 1500, 2300],
+    baseAmmo: 24,
+    baseDamage: 10,
+    baseCooldown: 0.5,
+    range: 720,
+  },
+  missile: {
+    id: 'missile',
+    name: 'Missiles',
+    blurb: 'Homing rockets with a blast radius. Front only.',
+    mounts: ['front'],
+    buyPrice: 1500,
+    upgradePrices: [500, 900, 1500, 2300],
+    baseAmmo: 6,
+    baseDamage: 20,
+    baseCooldown: 1.0,
+    range: 900,
+  },
+  bomb: {
+    id: 'bomb',
+    name: 'Bombs',
+    blurb: 'Lobbed out of the back, explodes after a short fuse. Rear only.',
+    mounts: ['rear'],
+    buyPrice: 900,
+    upgradePrices: [400, 800, 1300, 2000],
+    baseAmmo: 5,
+    baseDamage: 34,
+    baseCooldown: 0.9,
+    range: 260,
+  },
+  mine: {
+    id: 'mine',
+    name: 'Mines',
+    blurb: 'Dropped on the road, explodes when a car drives over it.',
+    mounts: ['mine'],
+    buyPrice: 0,
+    upgradePrices: [300, 600, 1000, 1600],
+    baseAmmo: 4,
+    baseDamage: 20,
+    baseCooldown: 0.45,
+    range: 0,
+  },
+};
+
+export const WEAPON_ORDER: WeaponId[] = ['gun', 'laser', 'missile', 'bomb', 'mine'];
+
+export interface WeaponStats {
+  damage: number;
+  maxAmmo: number;
+  cooldown: number;
+  range: number;
+}
+
+export function weaponStats(id: WeaponId, level: number): WeaponStats {
+  const def = WEAPONS[id];
+  const l = Math.max(1, level) - 1;
+  return {
+    damage: def.baseDamage * (1 + 0.28 * l),
+    maxAmmo: Math.round(def.baseAmmo * (1 + 0.3 * l)),
+    cooldown: def.baseCooldown * (1 - 0.05 * l),
+    range: def.range,
+  };
+}
+
+export function weaponsForSlot(slot: SlotId): WeaponId[] {
+  return WEAPON_ORDER.filter((id) => WEAPONS[id].mounts.includes(slot));
+}
+
+/* ----------------------------------------------------------------- upgrades */
+
+export interface UpgradeDef {
+  id: UpgradeId;
+  name: string;
+  blurb: string;
+  /** Cost to go from level L to L+1, indexed by L. */
+  costs: number[];
+}
+
+export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
+  engine: {
+    id: 'engine',
+    name: 'Engine',
+    blurb: 'Higher top speed and sharper acceleration.',
+    costs: [700, 1200, 2000, 3200, 5000],
+  },
+  tires: {
+    id: 'tires',
+    name: 'Tires',
+    blurb: 'More grip in corners and less slowdown off the tarmac.',
+    costs: [500, 900, 1500, 2400, 3800],
+  },
+  armor: {
+    id: 'armor',
+    name: 'Armor',
+    blurb: 'More hit points and less damage taken.',
+    costs: [500, 900, 1500, 2400, 3800],
+  },
+};
+
+export const UPGRADE_ORDER: UpgradeId[] = ['engine', 'tires', 'armor'];
+
+/** Gain per upgrade level, shared by the physics and the shop text. */
+export const UPGRADE_EFFECTS = {
+  engine: { speed: 0.045, accel: 0.08 },
+  tires: { grip: 0.06, steer: 0.03, offroad: 0.06 },
+  armor: { hp: 0.18, reduction: 0.035 },
+} as const;
+
+export interface UpgradeLevels {
+  engine: number;
+  tires: number;
+  armor: number;
+}
+
+/* --------------------------------------------------------------- car models */
+
+export interface CarModel {
+  id: CarModelId;
+  name: string;
+  blurb: string;
+  length: number;
+  width: number;
+  mass: number;
+  topSpeed: number;
+  accel: number;
+  brake: number;
+  grip: number;
+  steer: number;
+  hp: number;
+  /** Multiplier on off-road drag (lower is better). */
+  offroad: number;
+  /** 1-10 bars used by the UI. */
+  stats: { speed: number; accel: number; handling: number; armor: number };
+}
+
+export const CAR_MODELS: Record<CarModelId, CarModel> = {
+  cruiser: {
+    id: 'cruiser',
+    name: 'Street Cruiser',
+    blurb: 'Balanced all-rounder. Easy to drive and forgiving.',
+    length: 50, width: 26, mass: 1.0,
+    topSpeed: 560, accel: 470, brake: 700, grip: 960, steer: 3.2, hp: 125, offroad: 1.0,
+    stats: { speed: 6, accel: 6, handling: 6, armor: 6 },
+  },
+  dart: {
+    id: 'dart',
+    name: 'Hot Dart',
+    blurb: 'Light and twitchy. Fast and nimble but breaks easily.',
+    length: 46, width: 24, mass: 0.8,
+    topSpeed: 600, accel: 520, brake: 735, grip: 1040, steer: 3.5, hp: 95, offroad: 1.0,
+    stats: { speed: 8, accel: 8, handling: 8, armor: 3 },
+  },
+  bruiser: {
+    id: 'bruiser',
+    name: 'Road Bruiser',
+    blurb: 'Heavy muscle car. Wins the shoving matches.',
+    length: 54, width: 28, mass: 1.35,
+    topSpeed: 575, accel: 500, brake: 685, grip: 850, steer: 2.9, hp: 170, offroad: 0.95,
+    stats: { speed: 7, accel: 7, handling: 4, armor: 8 },
+  },
+  rally: {
+    id: 'rally',
+    name: 'Dirt Rally',
+    blurb: 'Superb grip and hardly slowed by rough ground.',
+    length: 48, width: 26, mass: 1.0,
+    topSpeed: 540, accel: 480, brake: 700, grip: 1070, steer: 3.4, hp: 130, offroad: 0.55,
+    stats: { speed: 5, accel: 6, handling: 9, armor: 6 },
+  },
+  phantom: {
+    id: 'phantom',
+    name: 'Night Phantom',
+    blurb: 'Low-slung supercar with the highest top speed.',
+    length: 52, width: 25, mass: 0.9,
+    topSpeed: 640, accel: 560, brake: 735, grip: 920, steer: 3.1, hp: 100, offroad: 1.1,
+    stats: { speed: 10, accel: 9, handling: 6, armor: 3 },
+  },
+  monster: {
+    id: 'monster',
+    name: 'Mega Monster',
+    blurb: 'Armoured truck. Slow to launch, very hard to kill.',
+    length: 56, width: 32, mass: 1.8,
+    topSpeed: 500, accel: 430, brake: 665, grip: 850, steer: 2.7, hp: 210, offroad: 0.5,
+    stats: { speed: 4, accel: 4, handling: 4, armor: 10 },
+  },
+};
+
+export const CAR_MODEL_ORDER: CarModelId[] = ['cruiser', 'dart', 'bruiser', 'rally', 'phantom', 'monster'];
+
+export const CAR_COLORS = [
+  '#e63946', '#1d6fe5', '#f4c20d', '#2bb673', '#ff7f11',
+  '#8e44ad', '#00c2d1', '#ff5d8f', '#f1f1f1', '#2d2d34',
+  '#9be564', '#118a7e', '#8c2f39', '#c0c0c8', '#b5651d',
+];
+
+export const DRIVER_NAMES = [
+  'Rusty Rivet', 'Nitro Nina', 'Bolt Bianchi', 'Dusty Doyle', 'Viper Vance', 'Turbo Tess',
+  'Gravel Gus', 'Sparky Sam', 'Crash Carter', 'Lola Lightfoot', 'Mad Mike Malone', 'Drift Dora',
+  'Blaze Barker', 'Ratchet Rita', 'Skid Sid', 'Hammer Hank', 'Burnout Bea', 'Zed Zoom',
+  'Pistons Pete', 'Clutch Clara', 'Gasket Gabe', 'Axle Annie', 'Fuse Frankie', 'Octane Olga',
+];
+
+/* ------------------------------------------------------------------- themes */
+
+export type SceneryKind =
+  | 'tree' | 'bush' | 'rock' | 'flowers' | 'cactus' | 'pine' | 'ice' | 'lavarock' | 'building' | 'crates';
+
+export interface Theme {
+  id: ThemeId;
+  name: string;
+  ground: string;
+  groundSpecks: string[];
+  shoulder: string;
+  shoulderSpecks: string[];
+  road: string;
+  roadSpecks: string[];
+  edgeLine: string;
+  centerLine: string;
+  curbA: string;
+  curbB: string;
+  barrier: 'tires' | 'concrete' | 'fence' | 'snow' | 'rock';
+  barrierColors: [string, string];
+  roadGrip: number;
+  offroadGrip: number;
+  offroadDrag: number;
+  scenery: SceneryKind[];
+  ambient: 'none' | 'snow' | 'dust' | 'embers';
+  names: string[];
+}
+
+export const THEMES: Record<ThemeId, Theme> = {
+  meadow: {
+    id: 'meadow',
+    name: 'Green Valley',
+    ground: '#3f8f3a',
+    groundSpecks: ['#357a31', '#4ca145', '#2f6f2c'],
+    shoulder: '#8f8760',
+    shoulderSpecks: ['#7d764f', '#a39a70', '#6f6847'],
+    road: '#464a52',
+    roadSpecks: ['#3d4148', '#50555d', '#5a5f67'],
+    edgeLine: '#f2f2f2',
+    centerLine: '#f6d743',
+    curbA: '#d93a3a',
+    curbB: '#f2f2f2',
+    barrier: 'tires',
+    barrierColors: ['#1d1d22', '#e8e8e8'],
+    roadGrip: 1.0,
+    offroadGrip: 0.62,
+    offroadDrag: 0.9,
+    scenery: ['tree', 'tree', 'bush', 'flowers', 'rock'],
+    ambient: 'none',
+    names: ['Green Valley Circuit', 'Sunny Meadows', 'Clover Run', 'Orchard Loop', 'Windmill Sprint', 'Daisy Hill Raceway', 'Farmland Frenzy', 'Brook Bend Speedway'],
+  },
+  desert: {
+    id: 'desert',
+    name: 'Dusty Canyon',
+    ground: '#d6b177',
+    groundSpecks: ['#c9a165', '#e2c08a', '#bd9457'],
+    shoulder: '#b58b52',
+    shoulderSpecks: ['#a47b45', '#c49b61', '#97703b'],
+    road: '#5d564e',
+    roadSpecks: ['#534d46', '#686158', '#736b60'],
+    edgeLine: '#f4efe4',
+    centerLine: '#f0c040',
+    curbA: '#c8472f',
+    curbB: '#f4efe4',
+    barrier: 'fence',
+    barrierColors: ['#6b4423', '#caa66a'],
+    roadGrip: 0.97,
+    offroadGrip: 0.5,
+    offroadDrag: 1.3,
+    scenery: ['cactus', 'rock', 'rock', 'bush'],
+    ambient: 'dust',
+    names: ['Dusty Canyon', 'Scorpion Flats', 'Mirage Mile', 'Dune Rush', 'Cactus Creek', 'Sandstorm GP', 'Oasis Loop', 'Mesa Run'],
+  },
+  arctic: {
+    id: 'arctic',
+    name: 'Frostbite Valley',
+    ground: '#e8f2f8',
+    groundSpecks: ['#d8e8f2', '#f6fbff', '#c9dcea'],
+    shoulder: '#c4d8e6',
+    shoulderSpecks: ['#b3cadb', '#d6e6f1', '#a6bfd2'],
+    road: '#586470',
+    roadSpecks: ['#4f5b66', '#64717d', '#76828d'],
+    edgeLine: '#ffffff',
+    centerLine: '#7fd0ff',
+    curbA: '#2f7fd6',
+    curbB: '#ffffff',
+    barrier: 'snow',
+    barrierColors: ['#f4fafe', '#9ec3dc'],
+    roadGrip: 0.72,
+    offroadGrip: 0.5,
+    offroadDrag: 0.7,
+    scenery: ['pine', 'pine', 'ice', 'rock'],
+    ambient: 'snow',
+    names: ['Frostbite Circuit', 'Icicle Pass', 'Glacier Run', 'Snowdrift Sprint', 'Polar Loop', 'Blizzard Bend', 'Penguin Pike', 'Whiteout Way'],
+  },
+  volcano: {
+    id: 'volcano',
+    name: 'Ember Ridge',
+    ground: '#2d1f20',
+    groundSpecks: ['#241819', '#3b2829', '#4a2a22'],
+    shoulder: '#4d2f27',
+    shoulderSpecks: ['#3f251f', '#5d382e', '#6e3f2d'],
+    road: '#27272b',
+    roadSpecks: ['#202024', '#303035', '#3a3a40'],
+    edgeLine: '#ffb347',
+    centerLine: '#ff7a2f',
+    curbA: '#ff5a1f',
+    curbB: '#2a2a2a',
+    barrier: 'rock',
+    barrierColors: ['#1b1416', '#ff6a2a'],
+    roadGrip: 0.95,
+    offroadGrip: 0.6,
+    offroadDrag: 1.0,
+    scenery: ['lavarock', 'lavarock', 'rock'],
+    ambient: 'embers',
+    names: ['Magma Run', 'Ember Ridge', 'Ash Valley', 'Inferno Loop', 'Obsidian Pass', 'Cinder Circuit', 'Lava Lane', 'Caldera Cup'],
+  },
+  city: {
+    id: 'city',
+    name: 'Neon City',
+    ground: '#666b75',
+    groundSpecks: ['#5d626b', '#70757f', '#555a63'],
+    shoulder: '#8a8f99',
+    shoulderSpecks: ['#7d828c', '#979ca6', '#72777f'],
+    road: '#383b42',
+    roadSpecks: ['#31343a', '#40434b', '#4a4d55'],
+    edgeLine: '#f4f4f4',
+    centerLine: '#ffd23f',
+    curbA: '#e0e0e0',
+    curbB: '#e23b3b',
+    barrier: 'concrete',
+    barrierColors: ['#b8bcc4', '#e23b3b'],
+    roadGrip: 1.0,
+    offroadGrip: 0.7,
+    offroadDrag: 0.8,
+    scenery: ['building', 'building', 'crates', 'tree'],
+    ambient: 'none',
+    names: ['Downtown Dash', 'Neon Boulevard', 'Harbor Rush', 'Skyline Circuit', 'Midnight Mile', 'Rooftop Loop', 'Subway Sprint', 'Chrome Avenue'],
+  },
+};
+
+export const THEME_ORDER: ThemeId[] = ['meadow', 'desert', 'arctic', 'volcano', 'city'];
+
+/* ------------------------------------------------------------------ economy */
+
+export const PRIZE_BASE = [5000, 3800, 3000, 2400, 2000, 1700, 1450, 1250, 1050, 900, 750, 620, 500, 400, 300];
+export const POINTS_TABLE = [25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+export const KILL_BOUNTY = 150;
+export const FASTEST_LAP_BONUS = 300;
+export const START_MONEY = 1500;
+
+export function prizeFor(position: number, round: number): number {
+  const base = PRIZE_BASE[position - 1] ?? 0;
+  return Math.round((base * (1 + 0.12 * round)) / 10) * 10;
+}
+
+export function pointsFor(position: number): number {
+  return POINTS_TABLE[position - 1] ?? 0;
+}
+
+/* --------------------------------------------------------------- difficulty */
+
+export interface DifficultyDef {
+  id: Difficulty;
+  name: string;
+  blurb: string;
+  /** Multiplier on AI speed and cornering commitment. */
+  aiSpeed: number;
+  aiLevelBase: number;
+  aiLevelPerRound: number;
+  /** Max rubber-banding speed adjustment (fraction). */
+  catchUp: number;
+  aggression: number;
+}
+
+export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
+  easy: {
+    id: 'easy', name: 'Rookie', blurb: 'Relaxed opponents. A good place to learn the tracks.',
+    aiSpeed: 0.92, aiLevelBase: 0, aiLevelPerRound: 0.28, catchUp: 0.02, aggression: 0.55,
+  },
+  normal: {
+    id: 'normal', name: 'Pro', blurb: 'Competitive opponents that fight back.',
+    aiSpeed: 0.97, aiLevelBase: 0.3, aiLevelPerRound: 0.4, catchUp: 0.04, aggression: 0.8,
+  },
+  hard: {
+    id: 'hard', name: 'Legend', blurb: 'Ruthless opponents that upgrade fast.',
+    aiSpeed: 1.0, aiLevelBase: 1.0, aiLevelPerRound: 0.5, catchUp: 0.05, aggression: 1.0,
+  },
+};
+
+export const DIFFICULTY_ORDER: Difficulty[] = ['easy', 'normal', 'hard'];
+
+export const SEASON_LENGTHS = [4, 6, 8, 10];

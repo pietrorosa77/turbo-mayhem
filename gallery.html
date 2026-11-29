@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Track gallery (dev)</title>
+    <style>
+      body { margin: 0; background: #111; color: #ddd; font: 12px system-ui, sans-serif; }
+      #grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 6px; }
+      figure { margin: 0; background: #1b1b1f; padding: 4px; }
+      canvas { width: 100%; height: auto; display: block; }
+      figcaption { padding: 2px 4px; }
+    </style>
+  </head>
+  <body>
+    <div id="grid"></div>
+    <script type="module" src="/src/dev/gallery.ts"></script>
+  </body>
+</html>

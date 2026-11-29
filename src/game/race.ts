@@ -1,0 +1,478 @@
+import { clamp, moveToward } from '../core/math';
+import { Rng, hashInts } from '../core/rng';
+import { AIDriver } from './ai';
+import { Car, buildSpec, type CarSetup, type Surface } from './car';
+import { DIFFICULTIES, KILL_BOUNTY, SIM_DT, THEMES, type Difficulty, type SlotId, type WeaponId } from './data';
+import { collideCars, collideWalls, makeContact } from './physics';
+import { Track, TrackLocation, TrackPoint } from './track';
+import { damageCar, fireWeapon, updateProjectiles } from './weapons';
+
+export type RacePhase = 'countdown' | 'running' | 'over';
+export type PickupKind = 'ammo' | 'cash' | 'repair';
+export type HitSource = WeaponId | 'ram' | 'wall';
+
+export interface Projectile {
+  id: number;
+  kind: 'bullet' | 'missile' | 'mine' | 'bomb';
+  owner: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  px: number;
+  py: number;
+  angle: number;
+  life: number;
+  age: number;
+  damage: number;
+  radius: number;
+  target: number;
+  hint: number;
+  slot: SlotId;
+}
+
+export interface Beam {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  ttl: number;
+  maxTtl: number;
+  owner: number;
+  hit: boolean;
+}
+
+export interface Pickup {
+  kind: PickupKind;
+  x: number;
+  y: number;
+  active: boolean;
+  respawn: number;
+  value: number;
+}
+
+export type RaceEvent =
+  | { type: 'countdown'; n: number }
+  | { type: 'go' }
+  | { type: 'shot'; weapon: WeaponId; slot: SlotId; car: number; x: number; y: number }
+  | { type: 'explosion'; x: number; y: number; radius: number }
+  | { type: 'hit'; x: number; y: number; car: number; source: HitSource; damage: number }
+  | { type: 'spark'; x: number; y: number }
+  | { type: 'impact'; x: number; y: number; car: number; strength: number; wall: boolean }
+  | { type: 'wreck'; car: number; by: number; x: number; y: number }
+  | { type: 'pickup'; car: number; kind: PickupKind; x: number; y: number; value: number }
+  | { type: 'lap'; car: number; lap: number; time: number; best: boolean }
+  | { type: 'finish'; car: number; position: number }
+  | { type: 'respawn'; car: number; x: number; y: number }
+  | { type: 'spin'; car: number };
+
+export interface HumanKeys {
+  up: boolean;
+  down: boolean;
+  left: boolean;
+  right: boolean;
+  front: boolean;
+  rear: boolean;
+  mine: boolean;
+}
+
+export interface RaceConfig {
+  track: Track;
+  laps: number;
+  setups: CarSetup[];
+  /** Car indices from pole position to the back of the grid. */
+  grid: number[];
+  seed: number;
+  difficulty: Difficulty;
+}
+
+export interface RaceResultEntry {
+  car: number;
+  name: string;
+  color: string;
+  position: number;
+  finished: boolean;
+  time: number;
+  bestLap: number;
+  fastestLap: boolean;
+  kills: number;
+  cash: number;
+  lapsDone: number;
+}
+
+export const COUNTDOWN_TIME = 4;
+const FINISH_GRACE = 9;
+const MAX_RACE_TIME = 900;
+const WRECK_TIME = 2.0;
+
+export class Race {
+  readonly track: Track;
+  readonly laps: number;
+  readonly cars: Car[] = [];
+  readonly surface: Surface;
+  readonly difficulty: Difficulty;
+  readonly aiSpeed: number;
+  readonly catchUp: number;
+  readonly rng: Rng;
+
+  projectiles: Projectile[] = [];
+  beams: Beam[] = [];
+  pickups: Pickup[] = [];
+  order: Car[] = [];
+  phase: RacePhase = 'countdown';
+  countdown = COUNTDOWN_TIME;
+  time = 0;
+  humanCar: Car | null = null;
+  keys: HumanKeys = { up: false, down: false, left: false, right: false, front: false, rear: false, mine: false };
+  onEvent: ((e: RaceEvent) => void) | null = null;
+  finishedCount = 0;
+  nextProjectileId = 1;
+
+  private humanSteer = 0;
+  private drivers: AIDriver[] = [];
+  private finishGrace = 0;
+  private skipRequested = false;
+  private readonly contact = makeContact();
+  private readonly tmpLoc = new TrackLocation();
+  private readonly tmpPt = new TrackPoint();
+
+  constructor(cfg: RaceConfig) {
+    this.track = cfg.track;
+    this.laps = cfg.laps;
+    this.difficulty = cfg.difficulty;
+    const diff = DIFFICULTIES[cfg.difficulty];
+    this.aiSpeed = diff.aiSpeed;
+    this.catchUp = diff.catchUp;
+    this.rng = new Rng(hashInts(cfg.seed, 0xace));
+    const theme = THEMES[cfg.track.theme];
+    this.surface = { roadGrip: theme.roadGrip, offroadGrip: theme.offroadGrip, offroadDrag: theme.offroadDrag };
+
+    const setups = [...cfg.setups].sort((a, b) => a.index - b.index);
+    for (const setup of setups) {
+      const car = new Car(setup, buildSpec(setup.modelId, setup.upgrades));
+      this.cars.push(car);
+      if (setup.human) this.humanCar = car;
+    }
+
+    cfg.grid.forEach((carIndex, slotIndex) => {
+      const car = this.cars[carIndex]!;
+      const slot = cfg.track.gridSlot(slotIndex);
+      car.place(slot.x, slot.y, slot.angle);
+      cfg.track.locate(car.x, car.y, -1, car.loc);
+      car.seg = car.loc.seg;
+      car.lastS = car.loc.s;
+      car.progress = -cfg.track.length + car.loc.s;
+    });
+
+    for (const car of this.cars) this.drivers[car.index] = new AIDriver(car, this);
+    this.makePickups(cfg.seed);
+    this.sortOrder();
+  }
+
+  emit(e: RaceEvent): void {
+    if (this.onEvent) this.onEvent(e);
+  }
+
+  /** Jump to the results once the human has finished. */
+  skip(): void {
+    this.skipRequested = true;
+  }
+
+  step(dt: number = SIM_DT): void {
+    if (this.phase === 'countdown') {
+      this.stepCountdown(dt);
+      return;
+    }
+    if (this.phase === 'over') return;
+
+    this.time += dt;
+    this.readInputs(dt);
+    for (const car of this.cars) car.integrate(dt, this.surface);
+    this.collide(dt);
+    this.updateTracking();
+    this.handleWeapons();
+    updateProjectiles(this, dt);
+    this.updateBeams(dt);
+    this.updatePickups(dt);
+    this.updateWrecks(dt);
+    this.sortOrder();
+    this.checkEnd(dt);
+  }
+
+  private stepCountdown(dt: number): void {
+    const prev = this.countdown;
+    this.countdown -= dt;
+    for (const n of [3, 2, 1]) {
+      if (prev > n && this.countdown <= n) this.emit({ type: 'countdown', n });
+    }
+    for (const car of this.cars) {
+      car.px = car.x;
+      car.py = car.y;
+      car.pa = car.angle;
+    }
+    if (this.countdown <= 0) {
+      this.countdown = 0;
+      this.phase = 'running';
+      this.emit({ type: 'go' });
+    }
+  }
+
+  private readInputs(dt: number): void {
+    for (const car of this.cars) {
+      if (car.human && !car.autopilot) this.readHuman(car, dt);
+      else this.drivers[car.index]!.update(dt);
+    }
+  }
+
+  private readHuman(car: Car, dt: number): void {
+    const k = this.keys;
+    const target = (k.right ? 1 : 0) - (k.left ? 1 : 0);
+    const turningFurther = target !== 0 && (this.humanSteer === 0 || Math.sign(target) === Math.sign(this.humanSteer));
+    const rate = target === 0 ? 10 : turningFurther ? 5.5 : 12;
+    this.humanSteer = moveToward(this.humanSteer, target, rate * dt);
+    car.input.steer = this.humanSteer;
+    car.input.throttle = k.up ? 1 : 0;
+    car.input.brake = k.down ? 1 : 0;
+    car.input.front = k.front;
+    car.input.rear = k.rear;
+    car.input.mine = k.mine;
+  }
+
+  private collide(dt: number): void {
+    const cars = this.cars;
+    for (let i = 0; i < cars.length; i++) {
+      for (let j = i + 1; j < cars.length; j++) {
+        const a = cars[i]!;
+        const b = cars[j]!;
+        // A freshly respawned (flashing, invulnerable) car phases through traffic instead of ramming it.
+        if (a.invuln > 0 || b.invuln > 0) continue;
+        const speed = collideCars(a, b, this.contact);
+        if (speed <= 0) continue;
+        if (speed > 70) {
+          this.emit({ type: 'impact', x: this.contact.x, y: this.contact.y, car: a.index, strength: speed, wall: false });
+        }
+        const base = Math.max(0, speed - 110) * 0.045;
+        if (base > 0) {
+          damageCar(this, a, base * clamp(b.spec.mass / a.spec.mass, 0.5, 2), b.index, 'ram', this.contact.x, this.contact.y);
+          damageCar(this, b, base * clamp(a.spec.mass / b.spec.mass, 0.5, 2), a.index, 'ram', this.contact.x, this.contact.y);
+        }
+      }
+    }
+
+    const scrape = Math.exp(-0.9 * dt);
+    for (const car of cars) {
+      const speed = collideWalls(car, this.track, this.tmpLoc, this.contact);
+      if (this.contact.touched) {
+        car.vx *= scrape;
+        car.vy *= scrape;
+      }
+      if (speed > 90) {
+        this.emit({ type: 'impact', x: this.contact.x, y: this.contact.y, car: car.index, strength: speed, wall: true });
+      }
+      const dmg = Math.max(0, speed - 150) * 0.04;
+      if (dmg > 0) damageCar(this, car, dmg, -1, 'wall', this.contact.x, this.contact.y);
+    }
+  }
+
+  private updateTracking(): void {
+    const L = this.track.length;
+    // Race order, so cars crossing the line within the same tick keep their on-track order.
+    for (const car of this.order) {
+      this.track.locate(car.x, car.y, car.seg, car.loc);
+      car.seg = car.loc.seg;
+      const s = car.loc.s;
+      const ds = s - car.lastS;
+      if (ds < -L / 2) {
+        car.lap++;
+        this.onLineCrossed(car);
+      } else if (ds > L / 2) {
+        car.lap--;
+      }
+      car.lastS = s;
+      car.progress = car.lap * L + s;
+    }
+  }
+
+  private onLineCrossed(car: Car): void {
+    if (car.lap <= car.maxLap) return;
+    car.maxLap = car.lap;
+    // Cars keep circulating after the flag; those extra laps must not affect times or the fastest-lap bonus.
+    if (car.finished) return;
+    if (car.lap >= 1) {
+      const lapTime = this.time - car.lapStart;
+      const best = lapTime < car.bestLap;
+      if (best) car.bestLap = lapTime;
+      car.lapTimes.push(lapTime);
+      this.emit({ type: 'lap', car: car.index, lap: car.lap, time: lapTime, best });
+    }
+    car.lapStart = this.time;
+    if (car.lap >= this.laps && !car.finished) {
+      car.finished = true;
+      car.finishTime = this.time;
+      car.finishPos = ++this.finishedCount;
+      this.emit({ type: 'finish', car: car.index, position: car.finishPos });
+      if (car.human) car.autopilot = true;
+    }
+  }
+
+  private handleWeapons(): void {
+    for (const car of this.cars) {
+      if (car.state !== 'racing') continue;
+      if (car.input.front) fireWeapon(this, car, 'front');
+      if (car.input.rear) fireWeapon(this, car, 'rear');
+      if (car.input.mine) fireWeapon(this, car, 'mine');
+    }
+  }
+
+  private updateBeams(dt: number): void {
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const b = this.beams[i]!;
+      b.ttl -= dt;
+      if (b.ttl <= 0) this.beams.splice(i, 1);
+    }
+  }
+
+  private makePickups(seed: number): void {
+    const track = this.track;
+    const rng = new Rng(hashInts(seed, 0x91c));
+    const kinds: PickupKind[] = ['ammo', 'cash', 'repair', 'cash', 'ammo', 'cash'];
+    let s = 750 + rng.range(0, 300);
+    let k = rng.int(0, kinds.length - 1);
+    while (s < track.length - 900) {
+      const kind = kinds[k % kinds.length]!;
+      k++;
+      const count = rng.int(1, 3);
+      const value = kind === 'cash' ? rng.pick([100, 150, 250]) : 0;
+      for (let i = 0; i < count; i++) {
+        track.pointAt(s, this.tmpPt);
+        const lateral = (i - (count - 1) / 2) * 56;
+        this.pickups.push({
+          kind,
+          x: this.tmpPt.x + this.tmpPt.nx * lateral,
+          y: this.tmpPt.y + this.tmpPt.ny * lateral,
+          active: true,
+          respawn: 0,
+          value,
+        });
+      }
+      s += 1250 * rng.range(0.85, 1.25);
+    }
+  }
+
+  private updatePickups(dt: number): void {
+    for (const p of this.pickups) {
+      if (!p.active) {
+        p.respawn -= dt;
+        if (p.respawn <= 0) p.active = true;
+        continue;
+      }
+      for (const car of this.cars) {
+        if (car.state !== 'racing') continue;
+        const dx = car.x - p.x;
+        const dy = car.y - p.y;
+        if (dx * dx + dy * dy > 36 * 36) continue;
+        p.active = false;
+        p.respawn = 14;
+        if (p.kind === 'ammo') car.refillAmmo(0.5);
+        else if (p.kind === 'repair') car.hp = Math.min(car.spec.maxHp, car.hp + car.spec.maxHp * 0.35);
+        else car.cash += p.value;
+        this.emit({ type: 'pickup', car: car.index, kind: p.kind, x: p.x, y: p.y, value: p.value });
+        break;
+      }
+    }
+  }
+
+  private updateWrecks(dt: number): void {
+    for (const car of this.cars) {
+      if (car.state !== 'wrecked') continue;
+      car.wreckTimer -= dt;
+      if (car.wreckTimer <= 0) this.respawn(car, true);
+    }
+  }
+
+  wreck(car: Car, by: number): void {
+    car.state = 'wrecked';
+    car.wreckTimer = WRECK_TIME;
+    car.hp = 0;
+    car.wrecks++;
+    car.input.front = false;
+    car.input.rear = false;
+    car.input.mine = false;
+    const killer = by >= 0 && by !== car.index ? this.cars[by] : undefined;
+    if (killer) {
+      killer.kills++;
+      killer.cash += KILL_BOUNTY;
+    }
+    this.emit({ type: 'wreck', car: car.index, by: killer ? killer.index : -1, x: car.x, y: car.y });
+  }
+
+  /** Put a car back on the road slightly behind where it was. */
+  respawn(car: Car, repair: boolean): void {
+    const track = this.track;
+    const back = 70;
+    const sNew = car.loc.s - back;
+    if (sNew < 0) car.lap--;
+    track.pointAt(sNew, this.tmpPt);
+    car.place(this.tmpPt.x, this.tmpPt.y, this.tmpPt.angle);
+    car.state = 'racing';
+    car.spin = 0;
+    car.invuln = 2.5;
+    car.lastHitBy = -1;
+    if (repair) car.hp = car.spec.maxHp * 0.65;
+    track.locate(car.x, car.y, -1, car.loc);
+    car.seg = car.loc.seg;
+    car.lastS = car.loc.s;
+    car.progress = car.lap * track.length + car.loc.s;
+    this.emit({ type: 'respawn', car: car.index, x: car.x, y: car.y });
+  }
+
+  private sortOrder(): void {
+    const order = this.order.length ? this.order : (this.order = [...this.cars]);
+    order.sort((a, b) => {
+      if (a.finished && b.finished) return a.finishPos - b.finishPos;
+      if (a.finished) return -1;
+      if (b.finished) return 1;
+      return b.progress - a.progress;
+    });
+    for (let i = 0; i < order.length; i++) order[i]!.position = i + 1;
+  }
+
+  private checkEnd(dt: number): void {
+    const human = this.humanCar;
+    const allDone = this.cars.every((c) => c.finished);
+    if (human) {
+      if (human.finished) {
+        this.finishGrace += dt;
+        if (allDone || this.finishGrace > FINISH_GRACE || this.skipRequested) this.phase = 'over';
+      }
+    } else if (allDone) {
+      this.phase = 'over';
+    }
+    if (this.time > MAX_RACE_TIME) this.phase = 'over';
+  }
+
+  results(): RaceResultEntry[] {
+    this.sortOrder();
+    let fastest = -1;
+    let fastestTime = Infinity;
+    for (const c of this.cars) {
+      if (c.bestLap < fastestTime) {
+        fastestTime = c.bestLap;
+        fastest = c.index;
+      }
+    }
+    return this.order.map((c, i) => ({
+      car: c.index,
+      name: c.name,
+      color: c.color,
+      position: i + 1,
+      finished: c.finished,
+      time: c.finished ? c.finishTime : 0,
+      bestLap: c.bestLap,
+      fastestLap: c.index === fastest,
+      kills: c.kills,
+      cash: c.cash,
+      lapsDone: Math.max(0, Math.min(this.laps, c.lap)),
+    }));
+  }
+}

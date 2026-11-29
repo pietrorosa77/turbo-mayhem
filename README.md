@@ -1,0 +1,118 @@
+# Turbo Mayhem
+
+A top-down arcade **combat racing championship** that runs in the browser, in the spirit of *Super Cars II*, *Micro Machines* and *All Terrain Racing*.
+
+Pick a car, race **14 computer drivers**, shoot, mine and bomb your way through the pack, spend your winnings on upgrades and win the season. **Every race is on a freshly generated track.**
+
+No assets, no external services and no runtime dependencies: all graphics and sounds are drawn and synthesised in code.
+
+## Quick start
+
+```bash
+npm install
+npm run dev          # http://localhost:5173
+```
+
+To get a standalone build:
+
+```bash
+npm run build        # outputs dist/
+```
+
+`dist/index.html` also works when opened straight from disk (double-click it); no web server is needed. `npm run preview` serves the build locally.
+
+Requires Node 18 or newer to build. Any modern desktop browser can play.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| **↑** | Accelerate |
+| **↓** | Brake, then reverse |
+| **←  →** | Steer |
+| **Z** | Fire the **front** weapon (machine gun, laser, missiles) |
+| **X** | Fire the **rear** weapon (rear gun, laser, bombs) |
+| **C** | Drop a **mine** behind you |
+| **R** | Put your car back on the road if you are stuck |
+| **P** / **Esc** | Pause |
+| **M** | Sound on / off |
+| **Enter** | Confirm in menus, or skip to the results after you cross the finish line |
+
+Menus are fully keyboard driven (↑ ↓ to select, ← → to change a value, Enter to confirm) and also respond to the mouse. In the garage, **Z** and **X** mount the highlighted weapon on the front or rear.
+
+## How the game works
+
+**Championship.** You choose a car, colour, driver name, difficulty (Rookie, Pro, Legend) and the length of the season (4 to 10 races). Each race is 3 to 5 laps against 14 rivals; the lap count adapts to the track length. Points (25-20-16-13-11-10-9-8-7-6-5-4-3-2-1) decide the champion.
+
+**Money.** Your finishing position pays prize money, which grows as the season goes on. You also earn cash from crates on the road, a bounty for every rival you wreck and a bonus for the fastest lap.
+
+**Garage.** Between races you spend money on:
+
+- **Engine**: top speed and acceleration
+- **Tires**: grip and less slowdown off the tarmac
+- **Armor**: hit points and damage reduction
+- **Weapons**: buy new ones and upgrade damage and ammunition (5 levels each)
+
+Rivals get stronger every round, so you have to keep investing.
+
+**Weapons.** Each car has a front slot (Z), a rear slot (X) and a mine slot (C).
+
+| Weapon | Mounts | Notes |
+| --- | --- | --- |
+| Machine gun | front or rear | Starting weapon. Rapid fire, low damage |
+| Laser | front or rear | Instant hit along a line |
+| Missiles | front | Homing, with a blast radius |
+| Bombs | rear | Lobbed backwards, explode after a short fuse |
+| Mines | mine slot | Explode when a car drives over them and spin it out |
+
+Ammo is refilled between races and by ammo crates during a race. A wrecked car explodes, loses a few seconds and re-enters the track on the road.
+
+**Tracks.** Each race uses a procedurally generated circuit (technical grid-style layouts with hairpins and switchbacks, flowing curves, rounded polygons) in one of five themes: *Green Valley*, *Dusty Canyon*, *Frostbite Valley* (icy road), *Ember Ridge* and *Neon City*. Themes change surface grip, off-road drag, barriers, scenery and weather.
+
+**Cars.** Six models with different strengths (all-rounder, light and fast, heavy bruiser, off-road rally car, supercar, armoured monster truck).
+
+**Saving.** Your championship is saved in the browser (local storage) after every shop purchase and race. Use **Continue** on the title screen to resume.
+
+## Development
+
+```bash
+npm run dev          # dev server with hot reload
+npm run typecheck    # tsc --noEmit
+npm test             # vitest
+npm run build        # type-check and production build
+```
+
+Extra dev-only pages served by `npm run dev`:
+
+- `/gallery.html`: grid of generated tracks. Query parameters: `seed`, `count`, `style` (`grid`, `blob`, `wavy`).
+
+The simulation (`src/game`) has no DOM dependencies, so full 15-car races run headless in the tests. They cover track generation, car physics, weapons, lap counting, the championship economy and an entire short season.
+
+### Project layout
+
+```
+src/
+  main.ts             entry point
+  style.css           menus and UI
+  core/               input, synthesised audio, seeded RNG, math, local storage
+  game/
+    data.ts           cars, weapons, upgrades, themes, prizes, difficulty (tune the game here)
+    trackgen.ts       procedural track generator and validation
+    track.ts          track model: nearest-point queries, surfaces, start grid
+    car.ts            car stats and arcade physics (slip-angle tyre model)
+    physics.ts        capsule car-vs-car and car-vs-wall collisions
+    weapons.ts        guns, lasers, missiles, bombs, mines, explosions, damage
+    ai.ts             computer driver (racing line, braking planner, avoidance, weapons)
+    race.ts           race simulation: countdown, laps, pickups, wrecks, results
+    championship.ts   season state, opponents, shop rules, results and standings
+  render/             track, cars, particles, HUD and minimap (Canvas 2D)
+  ui/                 title, setup, garage, results, pause screens and the app controller
+tests/                vitest suites
+```
+
+### Tuning
+
+- Car handling and weapon balance: `src/game/data.ts` and the constants at the top of `src/game/car.ts`.
+- Opponent strength and aggression: `DIFFICULTIES` in `src/game/data.ts`, plus the weights at the top of `src/game/ai.ts`.
+- Prize money and points: `PRIZE_BASE` and `POINTS_TABLE` in `src/game/data.ts`.
+- Track shapes: `src/game/trackgen.ts` (width, minimum corner radius and clearance constants at the top).
