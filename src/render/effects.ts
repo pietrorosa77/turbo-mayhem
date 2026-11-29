@@ -27,6 +27,9 @@ const MAX_PARTICLES = 1400;
 const MAX_SKIDS = 1800;
 const SKID_STRIDE = 6;
 const SKID_LIFE = 24;
+const SKID_BUCKETS = 6;
+const SKID_STEP = 0.08;
+const SKID_STYLES = Array.from({ length: SKID_BUCKETS }, (_, b) => `rgba(10,10,12,${((b + 0.5) * SKID_STEP).toFixed(3)})`);
 
 const FIRE_STEPS = Array.from({ length: 16 }, (_, i) => {
   const t = i / 15;
@@ -38,6 +41,8 @@ const rnd = (a: number, b: number): number => a + Math.random() * (b - a);
 export class Effects {
   private pool: Particle[] = [];
   private count = 0;
+  private readonly additive: Particle[] = [];
+  private readonly skidPaths: (Path2D | null)[] = new Array<Path2D | null>(SKID_BUCKETS).fill(null);
 
   private readonly skidData = new Float32Array(MAX_SKIDS * SKID_STRIDE);
   private skidHead = 0;
@@ -305,8 +310,9 @@ export class Effects {
   /* --------------------------------------------------------------------- draw */
 
   drawSkids(ctx: CanvasRenderingContext2D, view: ViewRect): void {
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 3.2;
+    // Marks are grouped by opacity so a frame costs a few strokes instead of one per segment.
+    const paths = this.skidPaths;
+    paths.fill(null);
     const m = 30;
     for (let k = 0; k < this.skidCount; k++) {
       const i = k * SKID_STRIDE;
@@ -318,17 +324,25 @@ export class Effects {
       const y1 = this.skidData[i + 3]!;
       if ((x0 < view.x0 - m && x1 < view.x0 - m) || (x0 > view.x1 + m && x1 > view.x1 + m)) continue;
       if ((y0 < view.y0 - m && y1 < view.y0 - m) || (y0 > view.y1 + m && y1 > view.y1 + m)) continue;
-      ctx.strokeStyle = `rgba(10,10,12,${(this.skidData[i + 4]! * fade).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
+      const bucket = Math.min(SKID_BUCKETS - 1, Math.floor((this.skidData[i + 4]! * fade) / SKID_STEP));
+      const path = paths[bucket] ?? (paths[bucket] = new Path2D());
+      path.moveTo(x0, y0);
+      path.lineTo(x1, y1);
+    }
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 3.2;
+    for (let b = 0; b < SKID_BUCKETS; b++) {
+      const path = paths[b];
+      if (!path) continue;
+      ctx.strokeStyle = SKID_STYLES[b]!;
+      ctx.stroke(path);
     }
   }
 
   drawParticles(ctx: CanvasRenderingContext2D, view: ViewRect): void {
     const m = 80;
-    const additive: Particle[] = [];
+    const additive = this.additive;
+    additive.length = 0;
     for (let i = 0; i < this.count; i++) {
       const p = this.pool[i]!;
       if (p.x < view.x0 - m || p.x > view.x1 + m || p.y < view.y0 - m || p.y > view.y1 + m) continue;

@@ -4,7 +4,9 @@ import { AIDriver } from './ai';
 import { Car, buildSpec, type CarSetup, type Surface } from './car';
 import { DIFFICULTIES, KILL_BOUNTY, SIM_DT, THEMES, type Difficulty, type SlotId, type WeaponId } from './data';
 import { collideCars, collideWalls, makeContact } from './physics';
+import { cornerSpeedLimit } from './planning';
 import { Track, TrackLocation, TrackPoint } from './track';
+import { TUNING } from './tuning';
 import { damageCar, fireWeapon, updateProjectiles } from './weapons';
 
 export type RacePhase = 'countdown' | 'running' | 'over';
@@ -84,6 +86,8 @@ export interface RaceConfig {
   grid: number[];
   seed: number;
   difficulty: Difficulty;
+  /** Driving aid for the human: brake automatically before a corner that would be taken too fast. */
+  assist?: boolean;
 }
 
 export interface RaceResultEntry {
@@ -114,6 +118,10 @@ export class Race {
   readonly aiSpeed: number;
   readonly catchUp: number;
   readonly rng: Rng;
+  /** Whether the human's driving aid is on. It can be switched during a race. */
+  assist: boolean;
+  /** Seconds left that the aid is visibly braking for the human (drives the HUD indicator). */
+  assisting = 0;
 
   projectiles: Projectile[] = [];
   beams: Beam[] = [];
@@ -144,6 +152,7 @@ export class Race {
     this.aiSpeed = diff.aiSpeed;
     this.catchUp = diff.catchUp;
     this.rng = new Rng(hashInts(cfg.seed, 0xace));
+    this.assist = cfg.assist ?? false;
     const theme = THEMES[cfg.track.theme];
     this.surface = { roadGrip: theme.roadGrip, offroadGrip: theme.offroadGrip, offroadDrag: theme.offroadDrag };
 
@@ -236,6 +245,21 @@ export class Race {
     car.input.front = k.front;
     car.input.rear = k.rear;
     car.input.mine = k.mine;
+    this.assisting = Math.max(0, this.assisting - SIM_DT);
+    if (this.assist && !k.down && car.state === 'racing') this.autoBrake(car);
+  }
+
+  /** Brakes for the player when the car is clearly too fast for the corner ahead, like a driving aid in a racing game. */
+  private autoBrake(car: Car): void {
+    const spec = car.spec;
+    const grip = spec.grip * this.surface.roadGrip;
+    const limit = cornerSpeedLimit(this.track, car.loc.seg, car.loc.s, grip * 0.92, spec.brake * TUNING.assistBrake * this.surface.roadGrip, Infinity, 56);
+    const vf = car.vx * Math.cos(car.angle) + car.vy * Math.sin(car.angle);
+    const over = vf - limit * (1 + TUNING.assistMargin);
+    if (over <= 0) return;
+    car.input.throttle = 0;
+    car.input.brake = clamp(over / 45 + 0.25, 0.25, 1);
+    this.assisting = 0.25;
   }
 
   private collide(dt: number): void {
@@ -259,7 +283,7 @@ export class Race {
       }
     }
 
-    const scrape = Math.exp(-0.9 * dt);
+    const scrape = Math.exp(-TUNING.wallScrape * dt);
     for (const car of cars) {
       const speed = collideWalls(car, this.track, this.tmpLoc, this.contact);
       if (this.contact.touched) {
@@ -269,7 +293,7 @@ export class Race {
       if (speed > 90) {
         this.emit({ type: 'impact', x: this.contact.x, y: this.contact.y, car: car.index, strength: speed, wall: true });
       }
-      const dmg = Math.max(0, speed - 150) * 0.04;
+      const dmg = Math.max(0, speed - TUNING.wallDamageSpeed) * TUNING.wallDamageRate;
       if (dmg > 0) damageCar(this, car, dmg, -1, 'wall', this.contact.x, this.contact.y);
     }
   }

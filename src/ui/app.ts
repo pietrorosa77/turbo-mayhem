@@ -1,4 +1,5 @@
 import { AudioEngine } from '../core/audio';
+import { QualityGovernor } from '../core/governor';
 import { Input, type Action } from '../core/input';
 import { loadChampionship, loadSettings, saveChampionship, saveSettings, type Settings } from '../core/storage';
 import {
@@ -24,6 +25,11 @@ import type { AppApi, Screen, SfxKind } from './types';
 type Mode = 'menu' | 'race' | 'results';
 
 const END_DELAY = 1.3;
+/** Device pixel ratio above this adds pixels nobody can see but the GPU still has to fill. */
+const MAX_DPR = 2;
+/** Windows bigger than 4K are rendered below native resolution and scaled up by the browser. */
+const MAX_PIXELS = 3840 * 2160;
+const SLOW_FRAME_MS = 22;
 
 export class App implements AppApi {
   private readonly canvas: HTMLCanvasElement;
@@ -49,14 +55,23 @@ export class App implements AppApi {
   private H = 1;
   private last = 0;
 
+  /** Lowers the render resolution (below native) only when the game cannot keep up. */
+  private readonly governor = new QualityGovernor();
+  private readonly frames = { time: 0, count: 0, slow: 0, worst: 0 };
+  private fpsEl: HTMLElement | null = null;
+
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d')!;
+    // The frame is always fully repainted, so an opaque canvas lets the browser skip blending it with the page.
+    this.ctx = canvas.getContext('2d', { alpha: false })!;
     this.uiRoot = uiRoot;
     this.audio.sound = this.cfg.sound;
     this.audio.music = this.cfg.music;
 
-    window.addEventListener('resize', () => this.resize());
+    window.addEventListener('resize', () => {
+      this.governor.reset();
+      this.resize();
+    });
     window.addEventListener('pointerdown', () => this.wakeAudio());
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -68,6 +83,7 @@ export class App implements AppApi {
     });
     this.input.onPress((action, e) => this.onAction(action, e));
     this.resize();
+    if (new URLSearchParams(window.location.search).has('fps')) this.toggleFps();
     this.toTitle();
   }
 
@@ -79,8 +95,10 @@ export class App implements AppApi {
   /* ---------------------------------------------------------------- loop */
 
   private frame = (now: number): void => {
-    const dt = Math.min(0.1, (now - this.last) / 1000);
+    const raw = now - this.last;
+    const dt = Math.min(0.1, raw / 1000);
     this.last = now;
+    this.trackFrame(raw);
     const view = this.view;
     if (view) {
       if (this.mode === 'race' && !this.paused) this.feedKeys(view);
@@ -91,6 +109,44 @@ export class App implements AppApi {
     }
     requestAnimationFrame(this.frame);
   };
+
+  /* ---------------------------------------------------------- performance */
+
+  private toggleFps(): void {
+    if (this.fpsEl) {
+      this.fpsEl.remove();
+      this.fpsEl = null;
+      return;
+    }
+    const el = document.createElement('div');
+    el.className = 'fps-meter';
+    document.body.append(el);
+    this.fpsEl = el;
+  }
+
+  /** Counts frames over one-second windows for the FPS readout and the resolution governor. */
+  private trackFrame(rawMs: number): void {
+    // Frames after a tab switch or a one-off stall say nothing about sustained speed.
+    if (document.hidden || rawMs > 250) return;
+    const f = this.frames;
+    f.time += rawMs;
+    f.count++;
+    if (rawMs > SLOW_FRAME_MS) f.slow++;
+    f.worst = Math.max(f.worst, rawMs);
+    if (f.time < 1000) return;
+
+    const fps = (f.count * 1000) / f.time;
+    if (this.fpsEl) {
+      const q = this.governor.quality;
+      const scaled = q < 0.995 ? ` · ${Math.round(q * 100)}% res` : '';
+      this.fpsEl.textContent = `${Math.round(fps)} fps · worst ${Math.round(f.worst)} ms · ${this.W}×${this.H}${scaled}`;
+    }
+    if (this.governor.update(fps, f.slow / f.count) !== null) this.resize();
+    f.time = 0;
+    f.count = 0;
+    f.slow = 0;
+    f.worst = 0;
+  }
 
   private feedKeys(view: RaceView): void {
     const k = view.race.keys;
@@ -105,9 +161,12 @@ export class App implements AppApi {
   }
 
   private resize(): void {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.W = Math.max(2, Math.floor(window.innerWidth * dpr));
-    this.H = Math.max(2, Math.floor(window.innerHeight * dpr));
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    const nativeW = window.innerWidth * dpr;
+    const nativeH = window.innerHeight * dpr;
+    const k = Math.min(1, Math.sqrt(MAX_PIXELS / (nativeW * nativeH))) * this.governor.quality;
+    this.W = Math.max(2, Math.floor(nativeW * k));
+    this.H = Math.max(2, Math.floor(nativeH * k));
     this.canvas.width = this.W;
     this.canvas.height = this.H;
   }
@@ -128,6 +187,10 @@ export class App implements AppApi {
     }
     if (action === 'mute') {
       this.setSettings({ sound: !this.cfg.sound });
+      return;
+    }
+    if (action === 'fps') {
+      this.toggleFps();
       return;
     }
     if (this.mode === 'race') {
@@ -168,6 +231,7 @@ export class App implements AppApi {
     saveSettings(this.cfg);
     this.audio.setSound(this.cfg.sound);
     this.audio.setMusic(this.cfg.music);
+    if (this.view) this.view.race.assist = this.cfg.aids;
   }
 
   savedGame(): Championship | null {
@@ -278,7 +342,7 @@ export class App implements AppApi {
     const track = this.track ?? buildTrack(champ);
     this.track = track;
     this.disposeView();
-    const race = createRace(champ, track);
+    const race = createRace(champ, track, { assist: this.cfg.aids });
     this.view = new RaceView(race, { audio: this.audio, hud: true });
     this.mode = 'race';
     this.paused = false;

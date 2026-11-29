@@ -239,7 +239,7 @@ export function gridOrder(champ: Championship): number[] {
   return new Rng(hashInts(champ.seed, champ.round, 0x9e1d)).shuffle(indices);
 }
 
-export function createRace(champ: Championship, track: Track, opts: { attract?: boolean } = {}): Race {
+export function createRace(champ: Championship, track: Track, opts: { attract?: boolean; assist?: boolean } = {}): Race {
   const player = playerSetup(champ);
   if (opts.attract) player.human = false;
   const setups: CarSetup[] = [player, ...champ.drivers.map((d) => opponentSetup(champ, d))];
@@ -250,6 +250,7 @@ export function createRace(champ: Championship, track: Track, opts: { attract?: 
     grid: gridOrder(champ),
     seed: roundSeed(champ, champ.round),
     difficulty: champ.difficulty,
+    assist: opts.assist ?? false,
   });
 }
 

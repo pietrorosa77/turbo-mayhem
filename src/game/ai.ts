@@ -1,30 +1,13 @@
 import { clamp, wrapAngle } from '../core/math';
 import { Rng, hashInts } from '../core/rng';
 import type { Car } from './car';
+import { cornerSpeedLimit } from './planning';
 import type { Race } from './race';
-import { Track, TrackLocation, TrackPoint } from './track';
-
-const kappaCache = new WeakMap<Track, Float64Array>();
+import { TrackLocation, TrackPoint } from './track';
 
 /** Computer cars mostly fight the human; shooting each other is rarer so the field stays intact. */
 const HUMAN_TARGET_WEIGHT = 0.45;
 const AI_TARGET_WEIGHT = 0.2;
-
-/** Peak absolute curvature in a small window around each sample, so braking starts before the apex. */
-function kappaAbs(track: Track): Float64Array {
-  let arr = kappaCache.get(track);
-  if (!arr) {
-    const n = track.n;
-    arr = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      let m = 0;
-      for (let d = -4; d <= 4; d++) m = Math.max(m, Math.abs(track.kappa[(i + d + n) % n]!));
-      arr[i] = m;
-    }
-    kappaCache.set(track, arr);
-  }
-  return arr;
-}
 
 export class AIDriver {
   private readonly rng: Rng;
@@ -204,28 +187,11 @@ export class AIDriver {
   /** Fastest speed that still lets the car brake in time for every corner ahead. */
   private planSpeed(): number {
     const { car, race } = this;
-    const track = race.track;
-    const kab = kappaAbs(track);
     const spec = car.spec;
-    const n = track.n;
     const corner = 0.72 + 0.2 * car.ai.skill;
     const gripEff = spec.grip * race.surface.roadGrip * corner;
     const decel = spec.brake * 0.72 * race.surface.roadGrip;
-    let target = spec.topSpeed * car.ai.speedMul * race.aiSpeed;
-    const s0 = car.loc.s;
-    const L = track.length;
-    const start = car.loc.seg;
-    for (let k = 0; k < 48; k++) {
-      const idx = (start + k) % n;
-      const kk = kab[idx]!;
-      if (kk < 1 / 4000) continue;
-      let ds = track.s[idx]! - s0;
-      if (ds < -L / 2) ds += L;
-      if (ds < 0) ds = 0;
-      const vSafe = Math.max(150, Math.sqrt(gripEff / kk));
-      const allowed = Math.sqrt(vSafe * vSafe + 2 * decel * ds);
-      if (allowed < target) target = allowed;
-    }
+    let target = cornerSpeedLimit(race.track, car.loc.seg, car.loc.s, gripEff, decel, spec.topSpeed * car.ai.speedMul * race.aiSpeed);
 
     const human = race.humanCar;
     if (human && !car.human && race.catchUp > 0) {

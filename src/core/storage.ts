@@ -17,9 +17,11 @@ const SETTINGS_KEY = 'turbo-mayhem-settings';
 export interface Settings {
   sound: boolean;
   music: boolean;
+  /** Driving aids: brake automatically before corners that would be taken too fast. */
+  aids: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { sound: true, music: true };
+export const DEFAULT_SETTINGS: Settings = { sound: true, music: true, aids: true };
 
 function read<T>(key: string): T | null {
   try {

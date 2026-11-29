@@ -31,7 +31,7 @@ export function createTitleScreen(app: AppApi): Screen {
   addButton('NEW CHAMPIONSHIP', null, () => app.openSetup());
   addButton('HOW TO PLAY', null, () => app.openHelp());
 
-  const toggle = (label: string, key: 'sound' | 'music'): void => {
+  const toggle = (label: string, key: 'sound' | 'music' | 'aids'): void => {
     const el = h('button', { class: 'btn', type: 'button' });
     const refresh = (): void => {
       el.textContent = `${label}: ${app.settings()[key] ? 'ON' : 'OFF'}`;
@@ -47,6 +47,7 @@ export function createTitleScreen(app: AppApi): Screen {
   };
   toggle('SOUND', 'sound');
   toggle('MUSIC', 'music');
+  toggle('DRIVING AIDS', 'aids');
 
   const el = h(
     'div',
@@ -99,6 +100,7 @@ export function createHelpScreen(app: AppApi): Screen {
           row([key('R')], 'Put your car back on the road'),
           row([key('P'), key('ESC')], 'Pause'),
           row([key('M')], 'Sound on / off'),
+          row([key('F')], 'Show the frame rate'),
         ),
         h(
           'div',
@@ -109,6 +111,8 @@ export function createHelpScreen(app: AppApi): Screen {
             h('li', null, 'Your finishing position earns prize money and championship points.'),
             h('li', null, 'Wrecking rivals pays a bounty, and cash and ammo crates lie along the road.'),
             h('li', null, 'Spend your money in the garage on engine, tires, armor and better weapons - your rivals get stronger every race.'),
+            h('li', null, 'Speed without grip is hard to keep on the road: pair engine upgrades with tires. The garage CONTROL bar shows how well your car holds its line.'),
+            h('li', null, 'Driving aids (on by default, switch them in the menus) brake for you when you are about to overshoot a corner.'),
             h('li', null, 'Grass and snow slow you down. Walls hurt. Mines and bombs spin cars out.'),
             h('li', null, 'Most points after the last race is the champion.'),
           ),

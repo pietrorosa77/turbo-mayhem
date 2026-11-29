@@ -1,0 +1,262 @@
+import type { ViewRect } from './trackView';
+
+/**
+ * Cache for the static part of the world (ground, road, kerbs, barriers).
+ *
+ * Re-rasterising those large vector paths every frame is what made the game slow, so they are painted once
+ * into tiles of one texture atlas and drawn as plain image blits afterwards. Tiles are built on demand
+ * and, within a small per-frame time budget, ahead of the camera so the player never sees them appear.
+ *
+ * Every atlas slot holds INNER device pixels of world plus an APRON of real neighbouring content, so the
+ * blits can overlap by a pixel and never leave seams between tiles.
+ */
+const SLOT = 512;
+const APRON = 4;
+export const TILE_INNER = SLOT - 2 * APRON;
+// A 4096 x 4096 canvas is slow to draw from (browsers stop GPU-accelerating canvases that large), so the
+// atlas is split in two 4096 x 2048 canvases.
+const ATLAS_COLS = 8;
+const ATLAS_ROWS = 4;
+const PER_ATLAS = ATLAS_COLS * ATLAS_ROWS;
+const ATLAS_COUNT = 2;
+const CAPACITY = PER_ATLAS * ATLAS_COUNT;
+const MAX_VISIBLE = 40;
+const MIN_PPU = 0.75;
+
+export type TilePainter = (ctx: CanvasRenderingContext2D, view: ViewRect, ppu: number) => void;
+
+export interface TileLayout {
+  /** Device pixels per world unit stored in the tiles. */
+  ppu: number;
+  /** Side of a tile in world units. */
+  worldSize: number;
+}
+
+/**
+ * Tile resolution: as close as possible to `wanted` (quantised so small window resizes do not rebuild
+ * everything) while the tiles covering the largest possible view still fit the atlas with room to prefetch.
+ */
+export function chooseTileLayout(wanted: number, spanW: number, spanH: number): TileLayout {
+  let ppu = Math.max(MIN_PPU, Math.ceil(wanted * 8) / 8);
+  for (;;) {
+    const worldSize = TILE_INNER / ppu;
+    const tiles = (Math.ceil(spanW / worldSize) + 1) * (Math.ceil(spanH / worldSize) + 1);
+    if (tiles <= MAX_VISIBLE || ppu <= MIN_PPU) return { ppu, worldSize };
+    ppu = Math.max(MIN_PPU, ppu - 0.125);
+  }
+}
+
+export interface TileRequest {
+  /** Tile pixels per world unit the caller would like (the on-screen scale at the reference zoom). */
+  ppu: number;
+  /** World size of the largest view that can occur (most zoomed out). */
+  spanW: number;
+  spanH: number;
+  /** Where the camera is heading, in world units, used to prefetch ahead. */
+  lookX: number;
+  lookY: number;
+  /** Time the cache may spend building tiles ahead of need this frame. */
+  budgetMs: number;
+}
+
+interface Tile {
+  tx: number;
+  ty: number;
+  slot: number;
+  used: number;
+}
+
+const key = (tx: number, ty: number): number => (tx + 2048) * 4096 + (ty + 2048);
+
+export class TileCache {
+  private atlases: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }[] = [];
+  private unavailable = false;
+  private readonly tiles = new Map<number, Tile>();
+  private free: number[] = [];
+  private ppu = 0;
+  private worldSize = 1;
+  private tick = 0;
+  private readonly rect: ViewRect = { x0: 0, y0: 0, x1: 1, y1: 1 };
+  private wanted: { tx: number; ty: number; d: number }[] = [];
+
+  /** Tiles painted during the last draw call, and how many of those were built ahead of need (diagnostics). */
+  built = 0;
+  ahead = 0;
+
+  constructor(private readonly paint: TilePainter) {}
+
+  get size(): number {
+    return this.tiles.size;
+  }
+
+  dispose(): void {
+    for (const a of this.atlases) {
+      a.canvas.width = 0;
+      a.canvas.height = 0;
+    }
+    this.atlases = [];
+    this.tiles.clear();
+  }
+
+  private ready(): boolean {
+    if (this.atlases.length) return true;
+    if (this.unavailable) return false;
+    try {
+      for (let i = 0; i < ATLAS_COUNT; i++) {
+        const canvas = document.createElement('canvas');
+        canvas.width = ATLAS_COLS * SLOT;
+        canvas.height = ATLAS_ROWS * SLOT;
+        // Browsers may drop a canvas' pixels when the GPU resets; start over when that happens.
+        canvas.addEventListener('contextrestored', () => this.reset(this.ppu));
+        const ctx = canvas.getContext('2d', { alpha: false });
+        if (!ctx) throw new Error('no 2d context');
+        this.atlases.push({ canvas, ctx });
+      }
+    } catch {
+      this.dispose();
+      this.unavailable = true;
+    }
+    return this.atlases.length > 0;
+  }
+
+  private reset(ppu: number): void {
+    this.tiles.clear();
+    this.free = Array.from({ length: CAPACITY }, (_, i) => CAPACITY - 1 - i);
+    this.ppu = ppu;
+    this.worldSize = TILE_INNER / ppu;
+  }
+
+  /**
+   * Draws the cached tiles covering `view` into `ctx` (which must already have the world transform set).
+   * Returns false when caching is unavailable, so the caller can paint directly instead.
+   */
+  draw(ctx: CanvasRenderingContext2D, view: ViewRect, req: TileRequest): boolean {
+    if (!this.ready()) return false;
+    const layout = chooseTileLayout(req.ppu, req.spanW, req.spanH);
+    if (layout.ppu !== this.ppu) this.reset(layout.ppu);
+    this.tick++;
+    this.built = 0;
+    this.ahead = 0;
+
+    const ws = this.worldSize;
+    const tx0 = Math.floor(view.x0 / ws);
+    const tx1 = Math.floor(view.x1 / ws);
+    const ty0 = Math.floor(view.y0 / ws);
+    const ty1 = Math.floor(view.y1 / ws);
+
+    // Mark what is on screen first so building one tile can never evict another visible one.
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const t = this.tiles.get(key(tx, ty));
+        if (t) t.used = this.tick;
+      }
+    }
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const tile = this.tiles.get(key(tx, ty)) ?? this.create(tx, ty, this.tick);
+        if (tile) this.blit(ctx, tile);
+      }
+    }
+
+    this.prefetch(view, req);
+    return true;
+  }
+
+  /** Slot for a new tile: a free one, else the least recently used tile that is not needed right now. */
+  private takeSlot(before: number): number {
+    const slot = this.free.pop();
+    if (slot !== undefined) return slot;
+    let victim: Tile | null = null;
+    for (const t of this.tiles.values()) {
+      if (t.used < before && (!victim || t.used < victim.used)) victim = t;
+    }
+    if (!victim) return -1;
+    this.tiles.delete(key(victim.tx, victim.ty));
+    return victim.slot;
+  }
+
+  private create(tx: number, ty: number, stamp: number): Tile | null {
+    // Visible tiles may evict anything not seen this frame; prefetching only evicts tiles that went stale.
+    const slot = this.takeSlot(stamp === this.tick ? this.tick : this.tick - 30);
+    if (slot < 0) return null;
+    const tile: Tile = { tx, ty, slot, used: stamp };
+    this.tiles.set(key(tx, ty), tile);
+    this.build(tile);
+    return tile;
+  }
+
+  private build(t: Tile): void {
+    const atlas = this.atlases[(t.slot / PER_ATLAS) | 0]!;
+    const a = atlas.ctx;
+    const ppu = this.ppu;
+    const ws = this.worldSize;
+    const wx = t.tx * ws;
+    const wy = t.ty * ws;
+    const local = t.slot % PER_ATLAS;
+    const sx = (local % ATLAS_COLS) * SLOT;
+    const sy = Math.floor(local / ATLAS_COLS) * SLOT;
+    const pad = APRON / ppu;
+    this.rect.x0 = wx - pad;
+    this.rect.y0 = wy - pad;
+    this.rect.x1 = wx + ws + pad;
+    this.rect.y1 = wy + ws + pad;
+    a.save();
+    a.beginPath();
+    a.rect(sx, sy, SLOT, SLOT);
+    a.clip();
+    a.setTransform(ppu, 0, 0, ppu, sx + APRON - wx * ppu, sy + APRON - wy * ppu);
+    this.paint(a, this.rect, ppu);
+    a.restore();
+    this.built++;
+  }
+
+  private blit(ctx: CanvasRenderingContext2D, t: Tile): void {
+    const ws = this.worldSize;
+    const e = 1 / this.ppu;
+    const local = t.slot % PER_ATLAS;
+    const sx = (local % ATLAS_COLS) * SLOT + APRON - 1;
+    const sy = Math.floor(local / ATLAS_COLS) * SLOT + APRON - 1;
+    ctx.drawImage(this.atlases[(t.slot / PER_ATLAS) | 0]!.canvas, sx, sy, TILE_INNER + 2, TILE_INNER + 2, t.tx * ws - e, t.ty * ws - e, ws + 2 * e, ws + 2 * e);
+  }
+
+  /**
+   * Builds the tiles the camera is about to need, nearest first, while the frame budget lasts. The region is the
+   * largest view that can occur (so zooming out never exposes unbuilt tiles) pushed ahead in the direction of travel.
+   */
+  private prefetch(view: ViewRect, req: TileRequest): void {
+    const start = performance.now();
+    const ws = this.worldSize;
+    const cx = (view.x0 + view.x1) / 2;
+    const cy = (view.y0 + view.y1) / 2;
+    const hw = req.spanW / 2;
+    const hh = req.spanH / 2;
+    const x0 = Math.floor((cx - hw + Math.min(0, req.lookX)) / ws);
+    const x1 = Math.floor((cx + hw + Math.max(0, req.lookX)) / ws);
+    const y0 = Math.floor((cy - hh + Math.min(0, req.lookY)) / ws);
+    const y1 = Math.floor((cy + hh + Math.max(0, req.lookY)) / ws);
+    const ax = cx + req.lookX * 0.5;
+    const ay = cy + req.lookY * 0.5;
+
+    const wanted = this.wanted;
+    wanted.length = 0;
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const t = this.tiles.get(key(tx, ty));
+        if (t) {
+          t.used = Math.max(t.used, this.tick - 0.5);
+          continue;
+        }
+        const dx = (tx + 0.5) * ws - ax;
+        const dy = (ty + 0.5) * ws - ay;
+        wanted.push({ tx, ty, d: dx * dx + dy * dy });
+      }
+    }
+    if (!wanted.length) return;
+    wanted.sort((a, b) => a.d - b.d);
+    for (const w of wanted) {
+      if (performance.now() - start >= req.budgetMs) break;
+      if (!this.create(w.tx, w.ty, this.tick - 0.5)) break;
+      this.ahead++;
+    }
+  }
+}

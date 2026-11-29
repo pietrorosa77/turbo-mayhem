@@ -1,6 +1,7 @@
 import { THEMES, type Theme } from '../game/data';
 import { Track, TrackPoint, type SceneryItem } from '../game/track';
 import { getSceneryArt, makeNoiseTile, rgba } from './sprites';
+import { TileCache, type TileRequest } from './tileCache';
 
 export interface ViewRect {
   x0: number;
@@ -31,6 +32,7 @@ export class TrackView {
   private patterns: { ground: CanvasPattern; shoulder: CanvasPattern; road: CanvasPattern } | null = null;
   private readonly cells = new Map<number, SceneryItem[]>();
   private readonly startPoint = new TrackPoint();
+  private readonly tileCache = new TileCache((ctx, view, ppu) => this.draw(ctx, view, ppu));
 
   constructor(track: Track) {
     this.track = track;
@@ -125,6 +127,16 @@ export class TrackView {
     return this.patterns;
   }
 
+  /** Static layers taken from the tile cache, which is far cheaper than repainting the vector track each frame. */
+  drawCached(ctx: CanvasRenderingContext2D, view: ViewRect, scale: number, req: TileRequest): void {
+    if (!this.tileCache.draw(ctx, view, req)) this.draw(ctx, view, scale);
+  }
+
+  dispose(): void {
+    this.tileCache.dispose();
+  }
+
+  /** Paints the static layers directly (ground, road, kerbs, barriers, flat scenery). Used to build tiles. */
   draw(ctx: CanvasRenderingContext2D, view: ViewRect, scale: number): void {
     const t = this.theme;
     const pat = this.ensurePatterns(ctx);

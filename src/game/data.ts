@@ -150,8 +150,9 @@ export const UPGRADE_ORDER: UpgradeId[] = ['engine', 'tires', 'armor'];
 
 /** Gain per upgrade level, shared by the physics and the shop text. */
 export const UPGRADE_EFFECTS = {
-  engine: { speed: 0.045, accel: 0.08 },
-  tires: { grip: 0.06, steer: 0.03, offroad: 0.06 },
+  // Engines add acceleration more than top speed, so a quick car does not outrun its grip as easily.
+  engine: { speed: 0.035, accel: 0.09 },
+  tires: { grip: 0.07, steer: 0.03, offroad: 0.06 },
   armor: { hp: 0.18, reduction: 0.035 },
 } as const;
 

@@ -1,13 +1,12 @@
 import { clamp, closestSegmentPoints, makeSegmentClosest } from '../core/math';
 import type { Car } from './car';
 import type { Track, TrackLocation } from './track';
+import { TUNING } from './tuning';
 
 const scratch = makeSegmentClosest();
 
 const CAR_RESTITUTION = 0.35;
 const CAR_FRICTION = 0.3;
-const WALL_RESTITUTION = 0.3;
-const WALL_FRICTION = 0.35;
 
 export interface Contact {
   x: number;
@@ -145,7 +144,7 @@ function wallEnd(car: Car, sign: number, track: Track, loc: TrackLocation, out: 
   const I = car.spec.inertia;
   const raN = rax * ny - ray * nx;
   const kN = invM + (raN * raN) / I;
-  const j = (-(1 + WALL_RESTITUTION) * vn) / kN;
+  const j = (-(1 + TUNING.wallRestitution) * vn) / kN;
   car.vx += nx * j * invM;
   car.vy += ny * j * invM;
   car.w += (raN * j) / I;
@@ -155,7 +154,7 @@ function wallEnd(car: Car, sign: number, track: Track, loc: TrackLocation, out: 
   const vt = vcx * tx + vcy * ty;
   const raT = rax * ty - ray * tx;
   const kT = invM + (raT * raT) / I;
-  const maxF = WALL_FRICTION * j;
+  const maxF = TUNING.wallFriction * j;
   const jt = clamp(-vt / kT, -maxF, maxF);
   car.vx += tx * jt * invM;
   car.vy += ty * jt * invM;

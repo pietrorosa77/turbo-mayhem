@@ -10,6 +10,7 @@ import {
   type WeaponStats,
 } from './data';
 import { TrackLocation } from './track';
+import { TUNING } from './tuning';
 
 export interface CarSpec {
   modelId: CarModelId;
@@ -43,10 +44,10 @@ export function buildSpec(modelId: CarModelId, up: UpgradeLevels): CarSpec {
     half: Math.max(0, (m.length - radius * 2) / 2),
     mass: m.mass,
     inertia: (m.mass * (m.length * m.length + m.width * m.width)) / 12,
-    topSpeed: m.topSpeed * (1 + fx.engine.speed * up.engine),
+    topSpeed: m.topSpeed * TUNING.speed * (1 + fx.engine.speed * up.engine),
     accel: m.accel * (1 + fx.engine.accel * up.engine),
     brake: m.brake * (1 + 0.03 * up.tires),
-    grip: m.grip * (1 + fx.tires.grip * up.tires),
+    grip: m.grip * TUNING.grip * (1 + fx.tires.grip * up.tires),
     steer: m.steer * (1 + fx.tires.steer * up.tires),
     maxHp: m.hp * (1 + fx.armor.hp * up.armor),
     damageReduction: Math.min(0.5, fx.armor.reduction * up.armor),

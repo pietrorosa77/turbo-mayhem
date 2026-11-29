@@ -31,6 +31,8 @@ export interface HudState {
   skipHint: boolean;
   wrongWay: boolean;
   stuckHint: boolean;
+  /** The driving aid is braking for the player right now. */
+  autoBrake: boolean;
   time: number;
 }
 
@@ -89,6 +91,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
   drawPosition(ctx, k, s);
   drawMinimap(ctx, W, k, s);
   drawSpeedometer(ctx, H, k, focus);
+  if (s.autoBrake) drawAutoBrake(ctx, H, k);
   drawWeapons(ctx, W, H, k, focus, s.time);
   drawCash(ctx, W, k, focus, race);
   drawFeed(ctx, W, k, s.feed);
@@ -201,6 +204,19 @@ function drawLeaderboard(ctx: CanvasRenderingContext2D, x: number, y: number, w:
     if (car.state === 'wrecked') text(ctx, '✖', x + w - 12 * k, ry + 14 * k, 12 * k, '#ff6b6b', 'right', '700', false);
     else if (car.finished) text(ctx, '🏁', x + w - 10 * k, ry + 14 * k, 12 * k, '#ffffff', 'right', '700', false);
   });
+}
+
+/** Small pill above the speedometer so the player knows the car is braking by itself. */
+function drawAutoBrake(ctx: CanvasRenderingContext2D, H: number, k: number): void {
+  const w = 150 * k;
+  const h = 26 * k;
+  const x = 16 * k;
+  const y = H - 96 * k - 16 * k - h - 8 * k;
+  ctx.fillStyle = 'rgba(255,170,40,0.92)';
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, h / 2);
+  ctx.fill();
+  text(ctx, 'AUTO-BRAKE', x + w / 2, y + h * 0.7, 13 * k, '#2a1700', 'center', '900');
 }
 
 function drawSpeedometer(ctx: CanvasRenderingContext2D, H: number, k: number, car: Car): void {

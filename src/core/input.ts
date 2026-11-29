@@ -1,7 +1,7 @@
 export type Action =
   | 'up' | 'down' | 'left' | 'right'
   | 'front' | 'rear' | 'mine'
-  | 'pause' | 'confirm' | 'back' | 'reset' | 'mute';
+  | 'pause' | 'confirm' | 'back' | 'reset' | 'mute' | 'fps';
 
 const CODE_MAP: Record<string, Action> = {
   ArrowUp: 'up',
@@ -18,6 +18,7 @@ const CODE_MAP: Record<string, Action> = {
   Backspace: 'back',
   KeyR: 'reset',
   KeyM: 'mute',
+  KeyF: 'fps',
 };
 
 /** Letters are matched by character on Latin layouts so the fire keys still work on Dvorak/AZERTY/QWERTZ. */
@@ -28,6 +29,7 @@ const KEY_MAP: Record<string, Action> = {
   p: 'pause',
   r: 'reset',
   m: 'mute',
+  f: 'fps',
 };
 
 const PREVENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'Backspace']);

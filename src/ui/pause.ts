@@ -24,18 +24,22 @@ export function createPauseScreen(app: AppApi): Screen {
   add('RESTART RACE', () => app.restartRace());
   add('CONTROLS', () => app.openHelp());
 
-  const soundBtn = h('button', { class: 'btn', type: 'button' });
-  const refreshSound = (): void => {
-    soundBtn.textContent = `SOUND: ${app.settings().sound ? 'ON' : 'OFF'}`;
+  const toggle = (label: string, key: 'sound' | 'aids'): void => {
+    const btn = h('button', { class: 'btn', type: 'button' });
+    const refresh = (): void => {
+      btn.textContent = `${label}: ${app.settings()[key] ? 'ON' : 'OFF'}`;
+    };
+    const flip = (): void => {
+      app.setSettings({ [key]: !app.settings()[key] });
+      app.sfx('select');
+      refresh();
+    };
+    refresh();
+    list.append(btn);
+    menu.add({ el: btn, onActivate: flip, onLeft: flip, onRight: flip });
   };
-  const flip = (): void => {
-    app.setSettings({ sound: !app.settings().sound });
-    app.sfx('select');
-    refreshSound();
-  };
-  refreshSound();
-  list.append(soundBtn);
-  menu.add({ el: soundBtn, onActivate: flip, onLeft: flip, onRight: flip });
+  toggle('SOUND', 'sound');
+  toggle('DRIVING AIDS', 'aids');
 
   add('QUIT TO MENU', () => app.toTitle(), 'back');
 

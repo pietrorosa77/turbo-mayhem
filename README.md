@@ -38,6 +38,7 @@ Requires Node 18 or newer to build. Any modern desktop browser can play.
 | **R** | Put your car back on the road if you are stuck |
 | **P** / **Esc** | Pause |
 | **M** | Sound on / off |
+| **F** | Show the frame rate (FPS) |
 | **Enter** | Confirm in menus, or skip to the results after you cross the finish line |
 
 Menus are fully keyboard driven (↑ ↓ to select, ← → to change a value, Enter to confirm) and also respond to the mouse. In the garage, **Z** and **X** mount the highlighted weapon on the front or rear.
@@ -50,12 +51,14 @@ Menus are fully keyboard driven (↑ ↓ to select, ← → to change a value, E
 
 **Garage.** Between races you spend money on:
 
-- **Engine**: top speed and acceleration
+- **Engine**: acceleration and top speed
 - **Tires**: grip and less slowdown off the tarmac
 - **Armor**: hit points and damage reduction
 - **Weapons**: buy new ones and upgrade damage and ammunition (5 levels each)
 
-Rivals get stronger every round, so you have to keep investing.
+Rivals get stronger every round, so you have to keep investing. Speed without grip is hard to keep on the road, so pair engine upgrades with tires; the **CONTROL** bar in the garage shows how well your car holds its line.
+
+**Driving aids.** Tracks change every race, so you cannot learn the corners. With driving aids on (the default) the car brakes for you, and an **AUTO-BRAKE** light shows on the HUD, when you are about to take a corner much too fast. Turn them on or off from the title or pause menu.
 
 **Weapons.** Each car has a front slot (Z), a rear slot (X) and a mine slot (C).
 
@@ -90,7 +93,9 @@ Extra dev-only pages served by `npm run dev`:
 
 - `/gallery.html`: grid of generated tracks. Query parameters: `seed`, `count`, `style` (`grid`, `blob`, `wavy`).
 
-The simulation (`src/game`) has no DOM dependencies, so full 15-car races run headless in the tests. They cover track generation, car physics, weapons, lap counting, the championship economy and an entire short season.
+The simulation (`src/game`) has no DOM dependencies, so full 15-car races run headless in the tests. They cover track generation, car physics, weapons, lap counting, the championship economy and an entire short season. A keyboard-like bot (`tests/handling.test.ts`) checks that every car stays controllable; the handling constants live in `src/game/tuning.ts`.
+
+**Performance.** The track is painted once into cached texture tiles (`src/render/tileCache.ts`) and drawn as image blits, which keeps the game at 60 fps on large and high-DPI windows. Press **F** in the game for a frame-rate readout. If a machine still cannot keep up, the render resolution is lowered automatically (never below 60% of native).
 
 ### Project layout
 
@@ -116,7 +121,7 @@ tests/                vitest suites
 
 ### Tuning
 
-- Car handling and weapon balance: `src/game/data.ts` and the constants at the top of `src/game/car.ts`.
+- Car handling: `src/game/tuning.ts` (grip, speed, walls, driving aid), plus the models in `src/game/data.ts` and the constants at the top of `src/game/car.ts`. Weapon balance: `src/game/data.ts`.
 - Opponent strength and aggression: `DIFFICULTIES` in `src/game/data.ts`, plus the weights at the top of `src/game/ai.ts`.
 - Prize money and points: `PRIZE_BASE` and `POINTS_TABLE` in `src/game/data.ts`.
 - Track shapes: `src/game/trackgen.ts` (width, minimum corner radius and clearance constants at the top).

@@ -1,4 +1,5 @@
 import type { Action } from '../core/input';
+import { clamp } from '../core/math';
 import { buildSpec } from '../game/car';
 import {
   buyOrUpgradeWeapon,
@@ -72,6 +73,7 @@ export function createGarageScreen(app: AppApi, track: Track): Screen {
   const preview = h('img', { class: 'car-preview small', alt: 'Your car' });
   const carName = h('h3', { class: 'car-name' });
   const statsEl = h('div', { class: 'stats' });
+  const tipEl = h('p', { class: 'setup-tip' });
   const loadoutEl = h('div', { class: 'loadout' });
 
   const statRow = (label: string, value: string, ratio: number): HTMLElement =>
@@ -79,6 +81,8 @@ export function createGarageScreen(app: AppApi, track: Track): Screen {
 
   refreshers.push(() => {
     const spec = buildSpec(player.modelId, player.upgrades);
+    // How tightly the car can still turn at top speed; speed without grip is what makes cars hard to keep on the road.
+    const control = Math.round(clamp(((spec.grip * 0.92) / spec.topSpeed - 1) / 1.2 * 9 + 1, 1, 10) * 10) / 10;
     preview.src = carPreviewUrl(player.modelId, player.color, 1, 360);
     carName.textContent = `${CAR_MODELS[player.modelId].name}`;
     clear(statsEl);
@@ -86,8 +90,11 @@ export function createGarageScreen(app: AppApi, track: Track): Screen {
       statRow('TOP SPEED', `${Math.round(spec.topSpeed * 0.45)} km/h`, spec.topSpeed / 800),
       statRow('ACCELERATION', `${Math.round(spec.accel)}`, spec.accel / 900),
       statRow('GRIP', `${Math.round(spec.grip)}`, spec.grip / 1700),
+      statRow('CONTROL', control.toFixed(1), control / 10),
       statRow('ARMOR', `${Math.round(spec.maxHp)} HP`, spec.maxHp / 400),
     );
+    tipEl.textContent = control < 5.5 ? 'Fast but hard to keep on the road. Tires add grip, which is what keeps a quick car under control.' : '';
+    tipEl.style.display = control < 5.5 ? '' : 'none';
     clear(loadoutEl);
     const chip = (key: string, label: string, id: WeaponId): HTMLElement =>
       h('div', { class: 'chip' }, h('kbd', null, key), h('span', null, label), h('img', { src: weaponIconUrl(id, 40), alt: '' }), h('b', null, `${WEAPONS[id].name} L${player.weapons[id]}`));
@@ -287,7 +294,7 @@ const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 
       h(
         'div',
         { class: 'garage-body' },
-        h('aside', { class: 'car-panel' }, preview, carName, statsEl, loadoutEl, raceCard),
+        h('aside', { class: 'car-panel' }, preview, carName, statsEl, tipEl, loadoutEl, raceCard),
         h('section', { class: 'shop' }, list),
       ),
       h('div', { class: 'footer' }, toastEl, h('p', { class: 'hint' }, '↑ ↓ select  ·  ENTER buy / upgrade  ·  Z mount front  ·  X mount rear')),

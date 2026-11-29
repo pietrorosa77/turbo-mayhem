@@ -11,6 +11,13 @@ import { TrackView, type ViewRect } from './trackView';
 
 const BASE_VIEW_HEIGHT = 720;
 const MAX_STEPS_PER_FRAME = 8;
+/** Camera zoom when standing still and at top speed: zooming out as you speed up shows the corners sooner. */
+const ZOOM_NEAR = 1.0;
+const ZOOM_FAR = 0.6;
+/** How far ahead of the car the camera looks, in seconds of travel. */
+const CAMERA_LEAD = 0.4;
+/** The track tiles are stored at the on-screen scale of a typical zoom, so they are rarely magnified. */
+const TILE_ZOOM = 0.85;
 
 interface Camera {
   x: number;
@@ -61,6 +68,7 @@ export class RaceView {
   dispose(): void {
     this.race.onEvent = null;
     this.audio?.silenceLoops();
+    this.trackView.dispose();
   }
 
   get focus(): Car {
@@ -132,10 +140,10 @@ export class RaceView {
   private updateCamera(dt: number): void {
     const f = this.focus;
     const p = this.interpolated(f);
-    const lead = 0.28;
+    const lead = CAMERA_LEAD;
     const tx = p.x + f.vx * lead;
     const ty = p.y + f.vy * lead;
-    const zoomTarget = lerp(1.0, 0.74, clamp(f.speed / 650, 0, 1));
+    const zoomTarget = lerp(ZOOM_NEAR, ZOOM_FAR, clamp(f.speed / 560, 0, 1));
     if (!this.cam.ready) this.snapCamera();
     const k = 1 - Math.exp(-6 * dt);
     this.cam.x += (tx - this.cam.x) * k;
@@ -307,7 +315,8 @@ export class RaceView {
     const race = this.race;
     const theme = THEMES[race.track.theme];
     const cam = this.cam;
-    const scale = (H / BASE_VIEW_HEIGHT) * cam.zoom;
+    const base = H / BASE_VIEW_HEIGHT;
+    const scale = base * cam.zoom;
     const halfW = W / 2 / scale;
     const halfH = H / 2 / scale;
     const view: ViewRect = { x0: cam.x - halfW, y0: cam.y - halfH, x1: cam.x + halfW, y1: cam.y + halfH };
@@ -324,7 +333,15 @@ export class RaceView {
     ctx.scale(scale, scale);
     ctx.translate(-cam.x, -cam.y);
 
-    this.trackView.draw(ctx, view, scale);
+    const f = this.focus;
+    this.trackView.drawCached(ctx, view, scale, {
+      ppu: base * TILE_ZOOM,
+      spanW: W / (base * ZOOM_FAR),
+      spanH: H / (base * ZOOM_FAR),
+      lookX: f.vx * 1.2,
+      lookY: f.vy * 1.2,
+      budgetMs: race.phase === 'countdown' ? 10 : 2.5,
+    });
     this.fx.drawSkids(ctx, view);
     this.drawPickups(ctx, view);
     this.drawGroundWeapons(ctx, view);
@@ -347,6 +364,7 @@ export class RaceView {
         skipHint: !!race.humanCar?.finished && race.phase === 'running',
         wrongWay: this.wrongTimer > 0.8,
         stuckHint: this.stuckTimer > 3,
+        autoBrake: race.assisting > 0 && f === race.humanCar,
         time: this.time,
       });
     }
