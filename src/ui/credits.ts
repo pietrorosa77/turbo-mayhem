@@ -1,6 +1,7 @@
 import type { Action } from '../core/input';
 import { CAR_COLORS, CAR_MODEL_ORDER } from '../game/data';
 import { carPreviewUrl } from '../render/sprites';
+import { rollAdvance, rollMove, rollStart, type RollSize } from './creditsRoll';
 import { h } from './dom';
 import { Menu } from './menu';
 import type { AppApi, Screen } from './types';
@@ -21,8 +22,8 @@ const INSPIRATIONS = [
 const NUDGE = 150;
 
 /**
- * The credits: a roll that scrolls by itself. The mouse over it holds it, the wheel and the arrows move it, and
- * people who asked for reduced motion get a plain page to scroll instead.
+ * The credits: a roll that scrolls by itself, starting with the logo already in view. The wheel, the arrows and a
+ * drag move it by hand, and people who asked for reduced motion get a plain page to scroll instead.
  */
 export function createCreditsScreen(app: AppApi): Screen {
   const menu = new Menu((k) => app.sfx(k));
@@ -75,67 +76,74 @@ export function createCreditsScreen(app: AppApi): Screen {
   /* ------------------------------------------------------------------ roll */
 
   const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const size = (): RollSize => ({ view: view.clientHeight, roll: roll.offsetHeight });
   let y = 0;
   let last = 0;
   let frame = 0;
-  let held = false;
+  let started = false;
+  let drag: { id: number; y: number } | null = null;
 
   const place = (): void => {
     roll.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`;
   };
-  /** The roll runs from just below the window to just above it, then starts over. */
-  const clampY = (): void => {
-    const top = view.clientHeight;
-    const bottom = -roll.offsetHeight;
-    if (y < bottom) y = top;
-    else if (y > top) y = top;
-  };
   const tick = (now: number): void => {
     frame = requestAnimationFrame(tick);
+    const s = size();
+    // The window is measured once the screen is on the page.
+    if (s.view === 0) return;
+    if (!started) {
+      started = true;
+      y = rollStart(s);
+      last = now;
+    }
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (!held) y -= Math.max(34, view.clientHeight * 0.058) * dt;
-    clampY();
+    if (!drag) y = rollAdvance(y, dt, s);
+    place();
+  };
+  const move = (delta: number): void => {
+    if (calm) {
+      view.scrollBy({ top: -delta });
+      return;
+    }
+    y = rollMove(y, delta, size());
     place();
   };
 
   if (calm) {
     view.classList.add('plain');
   } else {
-    view.addEventListener('pointerenter', () => (held = true));
-    view.addEventListener('pointerleave', () => (held = false));
+    // The roll never waits for the mouse: a pointer resting on the page when the credits open must not stop it.
     view.addEventListener(
       'wheel',
       (e) => {
-        y -= e.deltaY;
-        clampY();
-        place();
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.clientHeight : 1;
+        move(-e.deltaY * unit);
       },
       { passive: true },
     );
-    // The roll needs the window's size, so it starts once the screen is on the page.
-    frame = requestAnimationFrame((now) => {
-      y = view.clientHeight;
-      last = now;
-      tick(now);
+    view.addEventListener('pointerdown', (e) => {
+      drag = { id: e.pointerId, y: e.clientY };
+      view.setPointerCapture(e.pointerId);
     });
+    view.addEventListener('pointermove', (e) => {
+      if (drag?.id !== e.pointerId) return;
+      move(e.clientY - drag.y);
+      drag.y = e.clientY;
+    });
+    const drop = (e: PointerEvent): void => {
+      if (drag?.id === e.pointerId) drag = null;
+    };
+    view.addEventListener('pointerup', drop);
+    view.addEventListener('pointercancel', drop);
+    frame = requestAnimationFrame(tick);
   }
-
-  const nudge = (dir: number): void => {
-    if (calm) {
-      view.scrollBy({ top: dir * NUDGE });
-      return;
-    }
-    y -= dir * NUDGE;
-    clampY();
-    place();
-  };
 
   const el = h(
     'div',
     { class: 'screen credits' },
     view,
-    h('div', { class: 'credits-foot' }, back, h('p', { class: 'hint' }, calm ? 'ESC to go back' : 'ESC to go back  ·  ↑ ↓ or the wheel to move  ·  the mouse over the credits holds them')),
+    h('div', { class: 'credits-foot' }, back, h('p', { class: 'hint' }, calm ? 'ESC to go back' : 'ESC to go back  ·  ↑ ↓, the wheel or a drag to move')),
   );
 
   return {
@@ -147,10 +155,10 @@ export function createCreditsScreen(app: AppApi): Screen {
           close();
           return true;
         case 'up':
-          nudge(-1);
+          move(NUDGE);
           return true;
         case 'down':
-          nudge(1);
+          move(-NUDGE);
           return true;
         default:
           return menu.handle(action);

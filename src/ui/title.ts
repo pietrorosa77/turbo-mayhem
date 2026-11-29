@@ -28,6 +28,7 @@ export function createTitleScreen(app: AppApi): Screen {
     addButton('CONTINUE', done ? 'Season complete' : `Race ${saved.round + 1} of ${saved.totalRaces}  ·  ${who}`, () => app.continueGame());
   }
   addButton('NEW CHAMPIONSHIP', null, () => app.openSetup());
+  addButton('MULTIPLAYER', '2 to 4 players  ·  split screen', () => app.openSetup(2));
   addButton('HOW TO PLAY', null, () => app.openHelp());
   addButton('CONTROLS', null, () => app.openControls());
 
@@ -186,7 +187,7 @@ export function createHelpScreen(app: AppApi): Screen {
           h('h3', null, 'THE CHAMPIONSHIP'),
           h('ul', { class: 'rules' },
             h('li', null, 'Every season is a series of races against computer drivers - 14 of them on your own. Each race has a brand new track.'),
-            h('li', null, 'Up to 4 players can share the screen: pick PLAYERS when you start a championship. Players 2 to 4 have their own keys (see CONTROLS) or a game pad, and each one has a garage and a wallet of their own.'),
+            h('li', null, 'Up to 4 players can share the screen: choose MULTIPLAYER on the title screen. Players 2 to 4 have their own keys (see CONTROLS) or a game pad, and each one has a garage and a wallet of their own.'),
             h('li', null, 'Your finishing position earns prize money and championship points.'),
             h('li', null, 'Wrecking rivals pays a bounty. Cash, ammo and repair crates lie along the road.'),
             h('li', null, 'Grab the violet TIRE for ALL-TERRAIN TIRES: for 12 seconds grass, sand and snow slow you down no more than the road.'),

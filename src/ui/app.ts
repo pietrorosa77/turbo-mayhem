@@ -387,9 +387,9 @@ export class App implements AppApi {
     this.screen = below;
   }
 
-  openSetup(): void {
+  openSetup(players = 1): void {
     this.backdrop(true);
-    this.mount(createSetupScreen(this));
+    this.mount(createSetupScreen(this, players));
   }
 
   /* ------------------------------------------------------------------ flow */

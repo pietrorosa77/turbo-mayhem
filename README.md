@@ -27,7 +27,7 @@ No assets, no external services and no runtime dependencies: all graphics and so
 - **Combat**: machine guns, lasers, homing missiles, bombs and mines, fired forwards and backwards.
 - **Garage**: spend money on engine, tires, armor and weapons between races. Rivals get stronger every round.
 - **Power-ups on the road**: cash, ammo, repairs and the **all-terrain tires** that make grass, sand and snow as grippy as the road for a few seconds.
-- **1 to 4 players on one screen** (split screen), with keyboard or game pads. The computer fills the rest of the 15-car field.
+- **1 to 4 players on one screen** (split screen), with keyboard or game pads: choose **MULTIPLAYER** on the title screen. The computer fills the rest of the 15-car field.
 - **Your own keys**: every action of every player can be rebound; game pads are supported too.
 - **Six cars** with their own engine sound, **four original songs** and all effects synthesised live, plus an optional menu song of your own.
 - **Fast**: the track is painted once into cached tiles; 60 fps on large and high-DPI windows, with an automatic resolution fallback.
@@ -124,7 +124,17 @@ The **CONTROLS** screen lists the actions of one player at a time (pick the play
 
 ## Playing with friends: split screen for up to four
 
-Choose **PLAYERS** (1 to 4) when you start a **new championship**. Then, for each player, pick a car, a colour and a driver name (the colours of two players can never be the same).
+### How to start
+
+1. On the title screen choose **MULTIPLAYER**. (**NEW CHAMPIONSHIP** opens the same screen with one player selected; MULTIPLAYER simply starts with two.)
+2. On the **PLAYERS** row use **← →** to choose 2, 3 or 4 players.
+3. Use the **PLAYER** row to pick whose car you are setting up, then choose a car, a colour and a driver name for each player (the colours of two players can never be the same).
+4. Press **START CHAMPIONSHIP**. The players visit the garage one after the other: **DONE** hands over to the next player, and the last player presses **START RACE**.
+5. Everybody drives with their own keys (see [Players 2, 3 and 4](#players-2-3-and-4)) or with a game pad (see [Game pads](#game-pads)).
+
+To carry on a saved championship, use **CONTINUE**: the title screen shows how many players it has. Starting a new championship replaces the saved one.
+
+### How it plays
 
 | Players | Screen |
 | --- | --- |
@@ -191,7 +201,7 @@ Computer drivers pick them up too.
 
 **Saving.** Your championship is saved in the browser (local storage) after every shop purchase and race. Use **Continue** on the title screen to resume. The save also remembers how many people play.
 
-**Credits.** The **CREDITS** button on the title screen rolls the credits.
+**Credits.** The **CREDITS** button on the title screen rolls the credits. They start by themselves; the wheel, the arrow keys, a game pad stick or a mouse drag move them, and **Esc** goes back.
 
 ### Cheats
 
@@ -260,7 +270,7 @@ flowchart LR
 ```mermaid
 stateDiagram-v2
     [*] --> Title
-    Title --> Setup: NEW CHAMPIONSHIP
+    Title --> Setup: NEW CHAMPIONSHIP or MULTIPLAYER
     Title --> Garage: CONTINUE
     Setup --> Garage: START, 1 to 4 players
     Garage --> Garage: DONE, the next player's garage
@@ -448,6 +458,7 @@ src/
     pause.ts          pause menu
     controls.ts       key and pad settings
     credits.ts        the credits roll
+    creditsRoll.ts    how the roll moves: where it starts, its speed, wrapping, moving it by hand (pure, tested)
     menu.ts, selector.ts, dom.ts   keyboard menu, value selector, tiny DOM helper
   dev/gallery.ts      the track gallery page
 tests/                vitest suites (see below)
@@ -466,6 +477,7 @@ The simulation has no DOM dependencies, so full 15-car races run headless. `npm 
 | `powerup` | The all-terrain tires: no slowdown, the 12 seconds, pickup, respawn, wrecks and the computer drivers |
 | `keymap`, `input`, `gamepad` | The binding rules (swaps across players, legacy upgrades), the key listener, pad mapping, dead zones, key repeat and assignment |
 | `layout`, `tilecache` | The split-screen geometry and the shared tile cache |
+| `credits` | The credits roll: it starts with the logo in view, keeps moving, starts over after the last line, and cannot be moved out of sight by hand |
 | `engine`, `music`, `customsong`, `governor` | Synthesised audio, the songs' patterns and keys, the own-song checks, the resolution fallback |
 
 ### Performance

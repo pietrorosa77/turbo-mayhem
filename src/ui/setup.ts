@@ -23,8 +23,8 @@ interface Pick {
 
 const wrap = (v: number, dir: number, n: number): number => (((v + dir) % n) + n) % n;
 
-export function createSetupScreen(app: AppApi): Screen {
-  let count = 1;
+export function createSetupScreen(app: AppApi, players = 1): Screen {
+  let count = Math.min(MAX_PLAYERS, Math.max(1, Math.round(players)));
   /** The player whose car, color and name are on screen. */
   let who = 0;
   let diff = 1;

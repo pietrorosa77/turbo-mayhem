@@ -29,7 +29,8 @@ export interface AppApi {
   champ(): Championship;
   save(): void;
   continueGame(): void;
-  openSetup(): void;
+  /** The screen for starting a championship, with that many people already chosen to play (1 to 4). */
+  openSetup(players?: number): void;
   startChampionship(opts: NewChampionshipOptions): void;
   openHelp(): void;
   /** The screen where the players pick their keys and game pads. */

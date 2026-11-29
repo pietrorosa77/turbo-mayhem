@@ -189,7 +189,7 @@ export function createFinaleScreen(app: AppApi): Screen {
     el: again,
     onActivate: () => {
       app.sfx('select');
-      app.openSetup();
+      app.openSetup(champ.players.length);
     },
   });
   menu.add({
