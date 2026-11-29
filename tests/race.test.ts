@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Car } from '../src/game/car';
-import { buildTrack, createChampionship, createRace, lapsFor } from '../src/game/championship';
+import { buildTrack, createRace, lapsFor } from '../src/game/championship';
 import { FIELD_SIZE, SIM_DT } from '../src/game/data';
 import type { Race } from '../src/game/race';
 import { TrackPoint } from '../src/game/track';
+import { season } from './helpers/champ';
 
-function newRace(seed: number, round = 0): Race {
-  const champ = createChampionship({ name: 'Tester', modelId: 'cruiser', color: '#e63946', difficulty: 'normal', totalRaces: 6, seed });
+function newRace(seed: number, round = 0, players = 1): Race {
+  const champ = season({ seed, players });
   champ.round = round;
   return createRace(champ, buildTrack(champ));
 }
@@ -16,7 +17,7 @@ function advance(race: Race, seconds: number): void {
 }
 
 function runToEnd(race: Race, maxSeconds = 400): void {
-  race.humanCar!.autopilot = true;
+  for (const human of race.humans) human.car.autopilot = true;
   while (race.phase !== 'over' && race.time < maxSeconds) race.step(SIM_DT);
 }
 
@@ -218,5 +219,104 @@ describe('race simulation', () => {
     race.step(SIM_DT);
     expect(ahead.finishPos).toBe(1);
     expect(behind.finishPos).toBe(2);
+  });
+});
+
+describe('a race with several people', () => {
+  it('gives every player a car of their own, in player order, among the computer drivers', () => {
+    for (const count of [1, 2, 3, 4]) {
+      const race = newRace(31, 0, count);
+      expect(race.cars).toHaveLength(FIELD_SIZE);
+      expect(race.humans).toHaveLength(count);
+      race.humans.forEach((human, player) => {
+        expect(human.player).toBe(player);
+        expect(human.car).toBe(race.cars[player]);
+        expect(human.car.human).toBe(true);
+        expect(race.humanOf(human.car)).toBe(human);
+      });
+      expect(race.cars.filter((c) => c.human)).toHaveLength(count);
+      expect(race.humanOf(race.cars[count]!)).toBeUndefined();
+    }
+  });
+
+  it('drives each car from its own keys', () => {
+    const race = newRace(31, 0, 3);
+    while (race.phase === 'countdown') race.step(SIM_DT);
+    race.humans[0]!.keys.up = true;
+    race.humans[2]!.keys.up = true;
+    race.humans[2]!.keys.stick = 0.4;
+    advance(race, 2.5);
+    const [a, b, c] = race.humans.map((h) => h.car) as [Car, Car, Car];
+    expect(a.speed).toBeGreaterThan(150);
+    expect(c.speed).toBeGreaterThan(150);
+    expect(b.speed).toBeLessThan(5);
+    // The analog stick steers, the others go straight on.
+    expect(c.input.steer).toBeGreaterThan(0);
+    expect(a.input.steer).toBe(0);
+  });
+
+  it("keeps each player's steering wheel separate", () => {
+    const race = newRace(31, 0, 2);
+    while (race.phase === 'countdown') race.step(SIM_DT);
+    const [first, second] = race.humans as [(typeof race.humans)[number], (typeof race.humans)[number]];
+    first.keys.left = true;
+    advance(race, 0.3);
+    expect(first.steer).toBeLessThan(0);
+    expect(second.steer).toBe(0);
+    first.keys.left = false;
+    second.keys.right = true;
+    advance(race, 0.3);
+    expect(second.steer).toBeGreaterThan(0);
+  });
+
+  it('only ends once every human has finished, and then lets the others cross the line', () => {
+    const race = newRace(31, 0, 2);
+    const [first, second] = race.humans as [(typeof race.humans)[number], (typeof race.humans)[number]];
+    first.car.autopilot = true;
+    while (race.phase !== 'over' && race.time < 400 && !first.car.finished) race.step(SIM_DT);
+    expect(first.car.finished).toBe(true);
+    // The second player has not moved: however long the first one waits, the race goes on.
+    advance(race, 30);
+    expect(race.phase).toBe('running');
+    race.skip();
+    advance(race, 1);
+    expect(race.phase).toBe('running');
+
+    second.car.autopilot = true;
+    while (race.phase !== 'over' && race.time < 800) race.step(SIM_DT);
+    expect(race.phase).toBe('over');
+    expect(second.car.finished).toBe(true);
+  });
+
+  it('ends a race of computer drivers only when they have all finished', () => {
+    const champ = season({ seed: 9 });
+    const race = createRace(champ, buildTrack(champ), { attract: true });
+    expect(race.humans).toHaveLength(0);
+    while (race.phase !== 'over' && race.time < 400) race.step(SIM_DT);
+    expect(race.phase).toBe('over');
+    expect(race.cars.filter((c) => c.finished).length).toBeGreaterThanOrEqual(8);
+  });
+
+  it('finds the human closest in the race to a given point', () => {
+    const race = newRace(31, 0, 3);
+    race.humans[0]!.car.progress = 1000;
+    race.humans[1]!.car.progress = 5000;
+    race.humans[2]!.car.progress = 9000;
+    expect(race.nearestHuman(1100)?.index).toBe(0);
+    expect(race.nearestHuman(4000)?.index).toBe(1);
+    expect(race.nearestHuman(20000)?.index).toBe(2);
+    expect(race.nearestHuman(-500)?.index).toBe(0);
+    const bots = createRace(season({ seed: 2 }), buildTrack(season({ seed: 2 })), { attract: true });
+    expect(bots.nearestHuman(0)).toBeNull();
+  });
+
+  it('runs a full race with four people, who finish in distinct places', () => {
+    const race = newRace(12, 1, 4);
+    runToEnd(race);
+    expect(race.phase).toBe('over');
+    const results = race.results();
+    expect(results.map((r) => r.position)).toEqual(Array.from({ length: FIELD_SIZE }, (_, i) => i + 1));
+    for (const human of race.humans) expect(human.car.finished).toBe(true);
+    expect(new Set(race.humans.map((h) => h.car.finishPos)).size).toBe(4);
   });
 });

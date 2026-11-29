@@ -141,7 +141,7 @@ export class Effects {
         break;
       }
       case 'pickup': {
-        const color = e.kind === 'cash' ? '#ffd23f' : e.kind === 'ammo' ? '#7ad7ff' : '#7dff9a';
+        const color = e.kind === 'cash' ? '#ffd23f' : e.kind === 'ammo' ? '#7ad7ff' : e.kind === 'tires' ? '#c9a0ff' : '#7dff9a';
         this.spawn('ring', e.x, e.y, 0, 0, 0.45, 8, 80, color, 0.9);
         for (let i = 0; i < 8; i++) {
           const a = (i / 8) * TAU;
@@ -182,7 +182,8 @@ export class Effects {
 
   /* -------------------------------------------------------------------- update */
 
-  update(dt: number, race: Race, view: ViewRect): void {
+  /** `views` are the world rectangles the players are looking at: weather is only made where somebody can see it. */
+  update(dt: number, race: Race, views: readonly ViewRect[]): void {
     this.time += dt;
     const theme = THEMES[race.track.theme];
 
@@ -197,7 +198,7 @@ export class Effects {
       }
     }
 
-    this.emitAmbient(dt, theme.ambient, view);
+    for (const view of views) this.emitAmbient(dt, theme.ambient, view);
 
     for (let i = this.count - 1; i >= 0; i--) {
       const p = this.pool[i]!;

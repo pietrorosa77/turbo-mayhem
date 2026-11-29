@@ -1,7 +1,8 @@
-import { buildTrack, createChampionship, playerSetup } from '../../src/game/championship';
+import { buildTrack, playerSetup } from '../../src/game/championship';
 import { SIM_DT, type CarModelId } from '../../src/game/data';
 import { Race } from '../../src/game/race';
 import { TrackPoint } from '../../src/game/track';
+import { season } from './champ';
 
 export interface Presses {
   /** Seconds the key is held, all starting 0.2 s into the run. */
@@ -26,10 +27,11 @@ export interface Reaction {
  * and measures how far the car turns. This is the sensitivity of the steering in one number.
  */
 export function pressKeys(model: CarModelId, speed: number, presses: Presses, seed = 321): Reaction {
-  const champ = createChampionship({ name: 'Bot', modelId: model, color: '#fff', difficulty: 'normal', totalRaces: 4, seed });
+  const champ = season({ players: [{ name: 'Bot', modelId: model, color: '#fff' }], totalRaces: 4, seed });
   const track = buildTrack(champ);
   const race = new Race({ track, laps: 5, setups: [playerSetup(champ)], grid: [0], seed: 1, difficulty: 'normal', assist: false });
-  const car = race.humanCar!;
+  const human = race.humans[0]!;
+  const car = human.car;
   while (race.phase === 'countdown') race.step(SIM_DT);
   let best = 40;
   let bestLen = 0;
@@ -62,7 +64,7 @@ export function pressKeys(model: CarModelId, speed: number, presses: Presses, se
   let t = 0;
   for (; t < observeUntil; t += SIM_DT) {
     const on = (dur: number): boolean => t >= startAt && t < startAt + dur;
-    Object.assign(race.keys, { up: !presses.coast && !on(presses.down), down: on(presses.down), left: on(presses.left), right: on(presses.right) });
+    Object.assign(human.keys, { up: !presses.coast && !on(presses.down), down: on(presses.down), left: on(presses.left), right: on(presses.right) });
     race.step(SIM_DT);
     if (walls > 0 || car.state !== 'racing') break;
     peakYaw = Math.max(peakYaw, Math.abs(car.w));

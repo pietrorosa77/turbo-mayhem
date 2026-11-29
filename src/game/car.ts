@@ -146,6 +146,8 @@ export class Car {
   spinDir = 1;
   flash = 0;
   boost = 0;
+  /** Seconds left of the all-terrain tires power-up: while it lasts, rough ground grips and drags like the road. */
+  terrain = 0;
   lastHitBy = -1;
 
   loc = new TrackLocation();
@@ -241,8 +243,10 @@ export class Car {
     const spec = this.spec;
     const onRoad = this.loc.dist <= this.loc.hw + 3;
     this.offroad = !onRoad;
-    const surfGrip = onRoad ? surf.roadGrip : surf.offroadGrip;
-    const extraDrag = onRoad ? 0 : surf.offroadDrag * spec.offroadFactor;
+    // All-terrain tires make every surface behave like the road. `offroad` stays true to the map, for the effects.
+    const firm = onRoad || this.terrain > 0;
+    const surfGrip = firm ? surf.roadGrip : surf.offroadGrip;
+    const extraDrag = firm ? 0 : surf.offroadDrag * spec.offroadFactor;
 
     this.cooldown.front = Math.max(0, this.cooldown.front - dt);
     this.cooldown.rear = Math.max(0, this.cooldown.rear - dt);
@@ -253,6 +257,7 @@ export class Car {
     this.invuln = Math.max(0, this.invuln - dt);
     this.flash = Math.max(0, this.flash - dt);
     this.boost = Math.max(0, this.boost - dt);
+    this.terrain = Math.max(0, this.terrain - dt);
     if (this.spin > 0) this.spin = Math.max(0, this.spin - dt);
 
     const wrecked = this.state === 'wrecked';

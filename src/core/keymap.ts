@@ -3,13 +3,55 @@
  *
  * A key is identified by a "token": the typed letter for a-z (so the key labelled Z is Z on Dvorak or AZERTY too),
  * otherwise the physical key name from KeyboardEvent.code ("ArrowUp", "Space", "Digit5", "Numpad4"...).
+ *
+ * Up to four players can share the keyboard. Every player has the eight driving actions; players 2-4 name theirs with
+ * their number on the end (accel2, front3...), and pausing, muting and the frame rate belong to everybody. All of
+ * them live in one list, so a key can only ever do one thing, whoever it belongs to.
  */
+import { MAX_PLAYERS } from '../game/data';
 
-export type BindAction = 'accel' | 'brake' | 'steerL' | 'steerR' | 'front' | 'rear' | 'mine' | 'reset' | 'pause' | 'mute' | 'fps';
+export const DRIVE_ACTIONS = ['accel', 'brake', 'steerL', 'steerR', 'front', 'rear', 'mine', 'reset'] as const;
+export type DriveAction = (typeof DRIVE_ACTIONS)[number];
 
-export const BIND_ACTIONS: readonly BindAction[] = ['accel', 'brake', 'steerL', 'steerR', 'front', 'rear', 'mine', 'reset', 'pause', 'mute', 'fps'];
+export const SYSTEM_ACTIONS = ['pause', 'mute', 'fps'] as const;
+export type SystemAction = (typeof SYSTEM_ACTIONS)[number];
 
-export const BIND_LABELS: Readonly<Record<BindAction, string>> = {
+export type BindAction = DriveAction | SystemAction | `${DriveAction}${2 | 3 | 4}`;
+
+/** The binding for a driving action of a player (0 is the first player). */
+export function slotAction(player: number, action: DriveAction): BindAction {
+  return (player <= 0 ? action : `${action}${player + 1}`) as BindAction;
+}
+
+export interface ActionParts {
+  /** Which player the action is for, or -1 for the actions everybody shares. */
+  player: number;
+  action: DriveAction | SystemAction;
+}
+
+const PARTS = new Map<BindAction, ActionParts>();
+for (let player = 0; player < MAX_PLAYERS; player++) {
+  for (const action of DRIVE_ACTIONS) PARTS.set(slotAction(player, action), { player, action });
+}
+for (const action of SYSTEM_ACTIONS) PARTS.set(action, { player: -1, action });
+
+export function partsOf(id: BindAction): ActionParts {
+  return PARTS.get(id)!;
+}
+
+/** Player 1's actions and the shared ones first (the order the settings were saved in), then players 2-4. */
+export const BIND_ACTIONS: readonly BindAction[] = [
+  ...DRIVE_ACTIONS,
+  ...SYSTEM_ACTIONS,
+  ...Array.from({ length: MAX_PLAYERS - 1 }, (_, i) => playerActions(i + 1)).flat(),
+];
+
+/** The driving actions of one player, in the order they are listed on screen. */
+export function playerActions(player: number): BindAction[] {
+  return DRIVE_ACTIONS.map((action) => slotAction(player, action));
+}
+
+export const BIND_LABELS: Readonly<Record<DriveAction | SystemAction, string>> = {
   accel: 'ACCELERATE',
   brake: 'BRAKE / REVERSE',
   steerL: 'STEER LEFT',
@@ -23,11 +65,21 @@ export const BIND_LABELS: Readonly<Record<BindAction, string>> = {
   fps: 'SHOW FRAME RATE',
 };
 
+/** What an action is called in messages. Player 1 (and the shared actions) need no number. */
+export function actionLabel(id: BindAction): string {
+  const { player, action } = partsOf(id);
+  return player > 0 ? `P${player + 1} ${BIND_LABELS[action]}` : BIND_LABELS[action];
+}
+
 /** Every action always has at least one key and at most this many. */
 export const MAX_KEYS_PER_ACTION = 2;
 
 export type KeyBindings = { readonly [A in BindAction]: readonly string[] };
 
+/**
+ * Player 1: arrows and Z X C. Player 2: W A S D with Q E V. Player 3: I J K L with U O and the comma. Player 4: the
+ * numpad. Everyone gets a different corner of the keyboard (and a game pad is better still for three or four).
+ */
 export const DEFAULT_BINDINGS: KeyBindings = {
   accel: ['ArrowUp'],
   brake: ['ArrowDown'],
@@ -40,6 +92,30 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   pause: ['p'],
   mute: ['m'],
   fps: ['f'],
+  accel2: ['w'],
+  brake2: ['s'],
+  steerL2: ['a'],
+  steerR2: ['d'],
+  front2: ['q'],
+  rear2: ['e'],
+  mine2: ['v'],
+  reset2: ['t'],
+  accel3: ['i'],
+  brake3: ['k'],
+  steerL3: ['j'],
+  steerR3: ['l'],
+  front3: ['u'],
+  rear3: ['o'],
+  mine3: ['Comma'],
+  reset3: ['Period'],
+  accel4: ['Numpad8'],
+  brake4: ['Numpad5'],
+  steerL4: ['Numpad4'],
+  steerR4: ['Numpad6'],
+  front4: ['Numpad7'],
+  rear4: ['Numpad9'],
+  mine4: ['Numpad0'],
+  reset4: ['NumpadDecimal'],
 };
 
 type Draft = Record<BindAction, string[]>;
@@ -170,12 +246,12 @@ export function bindKey(map: KeyBindings, action: BindAction, position: number, 
     const index = theirs.indexOf(token);
     if (replaced !== undefined) {
       theirs[index] = replaced;
-      note = `${BIND_LABELS[owner]} now uses ${keyLabel(replaced)}`;
+      note = `${actionLabel(owner)} now uses ${keyLabel(replaced)}`;
     } else if (theirs.length > 1) {
       theirs.splice(index, 1);
-      note = `${keyLabel(token)} taken from ${BIND_LABELS[owner]}`;
+      note = `${keyLabel(token)} taken from ${actionLabel(owner)}`;
     } else {
-      return refuse(`${keyLabel(token)} is the only key for ${BIND_LABELS[owner]}`);
+      return refuse(`${keyLabel(token)} is the only key for ${actionLabel(owner)}`);
     }
   }
 
@@ -188,26 +264,67 @@ export function bindKey(map: KeyBindings, action: BindAction, position: number, 
 export function clearKey(map: KeyBindings, action: BindAction, position: number): BindResult {
   const keys = map[action];
   if (position >= keys.length) return refuse('There is no key there');
-  if (keys.length === 1) return refuse(`${BIND_LABELS[action]} needs a key - pick another one instead`);
+  if (keys.length === 1) return refuse(`${actionLabel(action)} needs a key - pick another one instead`);
   const draft = draftOf(map);
   draft[action] = keys.filter((_, i) => i !== position);
   return { ok: true, bindings: draft, note: null };
 }
 
-/** Checks bindings that came from storage. Anything off at all gives the defaults back, never a half-broken setup. */
+/** The actions that existed before there were four players: those of player 1 and the shared ones. */
+const LEGACY_ACTIONS: readonly BindAction[] = [...DRIVE_ACTIONS, ...SYSTEM_ACTIONS];
+
+/** The keys of one action as stored, or null when they are not one or two usable keys. */
+function storedKeys(source: Record<string, unknown>, action: BindAction): string[] | null {
+  const keys = source[action];
+  if (!Array.isArray(keys) || keys.length < 1 || keys.length > MAX_KEYS_PER_ACTION) return null;
+  return keys.every((k) => typeof k === 'string' && isBindable(k)) ? (keys as string[]) : null;
+}
+
+/**
+ * Keys saved by the version with a single player. They keep working for player 1, and the other players get their
+ * default keys, trading places with anything of player 1's that is in the way.
+ */
+function upgradeLegacy(source: Record<string, unknown>): KeyBindings {
+  const seen = new Set<string>();
+  for (const action of LEGACY_ACTIONS) {
+    const keys = storedKeys(source, action);
+    if (!keys) return defaultBindings();
+    for (const key of keys) {
+      if (seen.has(key)) return defaultBindings();
+      seen.add(key);
+    }
+  }
+  let map = defaultBindings();
+  for (const action of LEGACY_ACTIONS) {
+    storedKeys(source, action)!.forEach((key, position) => {
+      const result = bindKey(map, action, position, key);
+      if (result.ok) map = result.bindings;
+    });
+  }
+  return map;
+}
+
+/**
+ * Checks bindings that came from storage. Anything off at all gives the defaults back, never a half-broken setup.
+ * Bindings saved before there were four players are upgraded rather than thrown away.
+ */
 export function sanitizeBindings(value: unknown): KeyBindings {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return defaultBindings();
   const source = value as Record<string, unknown>;
+  const extra = BIND_ACTIONS.filter((action) => !LEGACY_ACTIONS.includes(action));
+  // Saved before there were four players: only the actions of player 1 and the shared ones.
+  if (extra.every((action) => !Object.hasOwn(source, action))) return upgradeLegacy(source);
+
   const seen = new Set<string>();
   const out = {} as Draft;
   for (const action of BIND_ACTIONS) {
-    const keys = source[action];
-    if (!Array.isArray(keys) || keys.length < 1 || keys.length > MAX_KEYS_PER_ACTION) return defaultBindings();
+    const keys = storedKeys(source, action);
+    if (!keys) return defaultBindings();
     for (const key of keys) {
-      if (typeof key !== 'string' || !isBindable(key) || seen.has(key)) return defaultBindings();
+      if (seen.has(key)) return defaultBindings();
       seen.add(key);
     }
-    out[action] = [...(keys as string[])];
+    out[action] = [...keys];
   }
   return out;
 }

@@ -2,7 +2,7 @@ import { clamp, moveToward } from '../core/math';
 import { Rng, hashInts } from '../core/rng';
 import { AIDriver } from './ai';
 import { Car, buildSpec, maxTurnRate, type CarSetup, type Surface } from './car';
-import { DIFFICULTIES, KILL_BOUNTY, SIM_DT, THEMES, type Difficulty, type SlotId, type WeaponId } from './data';
+import { ALL_TERRAIN_TIME, DIFFICULTIES, KILL_BOUNTY, SIM_DT, THEMES, type Difficulty, type SlotId, type WeaponId } from './data';
 import { collideCars, collideWalls, makeContact } from './physics';
 import { cornerSpeedLimit } from './planning';
 import { Track, TrackLocation, TrackPoint } from './track';
@@ -10,7 +10,7 @@ import { TUNING } from './tuning';
 import { damageCar, fireWeapon, updateProjectiles } from './weapons';
 
 export type RacePhase = 'countdown' | 'running' | 'over';
-export type PickupKind = 'ammo' | 'cash' | 'repair';
+export type PickupKind = 'ammo' | 'cash' | 'repair' | 'tires';
 export type HitSource = WeaponId | 'ram' | 'wall';
 
 export interface Projectile {
@@ -76,6 +76,25 @@ export interface HumanKeys {
   front: boolean;
   rear: boolean;
   mine: boolean;
+  /** Analog steering from a game pad stick (-1 full left, 1 full right), or null to steer with the left and right keys. */
+  stick: number | null;
+}
+
+export function emptyKeys(): HumanKeys {
+  return { up: false, down: false, left: false, right: false, front: false, rear: false, mine: false, stick: null };
+}
+
+/** One person at the controls of a car. */
+export interface HumanDriver {
+  readonly car: Car;
+  /** Which player this is: 0 for the first, in the order of the cars. */
+  readonly player: number;
+  /** What the player is pressing right now. Whoever owns the input device writes it every frame. */
+  readonly keys: HumanKeys;
+  /** Where the steering wheel is, from -1 (full left) to 1: it eases towards what the keys ask for. */
+  steer: number;
+  /** Seconds left that the driving aid is visibly braking for this player (drives the HUD indicator). */
+  assisting: number;
 }
 
 export interface RaceConfig {
@@ -108,6 +127,9 @@ export const COUNTDOWN_TIME = 4;
 const FINISH_GRACE = 9;
 const MAX_RACE_TIME = 900;
 const WRECK_TIME = 2.0;
+/** Seconds before a pickup somebody took is back on the road. The tires stay away longer: they are worth more. */
+const PICKUP_RESPAWN = 14;
+const TIRES_RESPAWN = 24;
 
 export class Race {
   readonly track: Track;
@@ -118,10 +140,8 @@ export class Race {
   readonly aiSpeed: number;
   readonly catchUp: number;
   readonly rng: Rng;
-  /** Whether the human's driving aid is on. It can be switched during a race. */
+  /** Whether the humans' driving aid is on. It can be switched during a race. */
   assist: boolean;
-  /** Seconds left that the aid is visibly braking for the human (drives the HUD indicator). */
-  assisting = 0;
 
   projectiles: Projectile[] = [];
   beams: Beam[] = [];
@@ -130,13 +150,13 @@ export class Race {
   phase: RacePhase = 'countdown';
   countdown = COUNTDOWN_TIME;
   time = 0;
-  humanCar: Car | null = null;
-  keys: HumanKeys = { up: false, down: false, left: false, right: false, front: false, rear: false, mine: false };
+  /** The people playing, in player order. Empty for a race between computer drivers only. */
+  readonly humans: HumanDriver[] = [];
   onEvent: ((e: RaceEvent) => void) | null = null;
   finishedCount = 0;
   nextProjectileId = 1;
 
-  private humanSteer = 0;
+  private readonly humanAt: (HumanDriver | undefined)[] = [];
   private drivers: AIDriver[] = [];
   private finishGrace = 0;
   private skipRequested = false;
@@ -160,7 +180,11 @@ export class Race {
     for (const setup of setups) {
       const car = new Car(setup, buildSpec(setup.modelId, setup.upgrades));
       this.cars.push(car);
-      if (setup.human) this.humanCar = car;
+      if (setup.human) {
+        const human: HumanDriver = { car, player: this.humans.length, keys: emptyKeys(), steer: 0, assisting: 0 };
+        this.humans.push(human);
+        this.humanAt[car.index] = human;
+      }
     }
 
     cfg.grid.forEach((carIndex, slotIndex) => {
@@ -182,7 +206,26 @@ export class Race {
     if (this.onEvent) this.onEvent(e);
   }
 
-  /** Jump to the results once the human has finished. */
+  /** The person driving `car`, or undefined for a computer driver. */
+  humanOf(car: Car): HumanDriver | undefined {
+    return this.humanAt[car.index];
+  }
+
+  /** The human whose position on the track is closest to `progress` (the computer drivers adapt to them), or null. */
+  nearestHuman(progress: number): Car | null {
+    let best: Car | null = null;
+    let bestGap = Infinity;
+    for (const { car } of this.humans) {
+      const gap = Math.abs(car.progress - progress);
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = car;
+      }
+    }
+    return best;
+  }
+
+  /** Jump to the results once every human has finished. */
   skip(): void {
     this.skipRequested = true;
   }
@@ -228,30 +271,32 @@ export class Race {
 
   private readInputs(dt: number): void {
     for (const car of this.cars) {
-      if (car.human && !car.autopilot) this.readHuman(car, dt);
+      const human = this.humanAt[car.index];
+      if (human && !car.autopilot) this.readHuman(human, dt);
       else this.drivers[car.index]!.update(dt);
     }
   }
 
-  private readHuman(car: Car, dt: number): void {
-    const k = this.keys;
-    const target = (k.right ? 1 : 0) - (k.left ? 1 : 0);
-    const turningFurther = target !== 0 && (this.humanSteer === 0 || Math.sign(target) === Math.sign(this.humanSteer));
+  private readHuman(human: HumanDriver, dt: number): void {
+    const { car, keys: k } = human;
+    const target = k.stick ?? (k.right ? 1 : 0) - (k.left ? 1 : 0);
+    const turningFurther = target !== 0 && (human.steer === 0 || Math.sign(target) === Math.sign(human.steer));
     const rate = target === 0 ? TUNING.steerReturn : turningFurther ? TUNING.steerRise : TUNING.steerReverse;
-    this.humanSteer = moveToward(this.humanSteer, target, rate * dt);
+    human.steer = moveToward(human.steer, target, rate * dt);
     // A curve rather than a straight line: a quick tap nudges the car, only a held key reaches full lock.
-    car.input.steer = Math.sign(this.humanSteer) * Math.pow(Math.abs(this.humanSteer), TUNING.steerExpo);
+    car.input.steer = Math.sign(human.steer) * Math.pow(Math.abs(human.steer), TUNING.steerExpo);
     car.input.throttle = k.up ? 1 : 0;
     car.input.brake = k.down ? 1 : 0;
     car.input.front = k.front;
     car.input.rear = k.rear;
     car.input.mine = k.mine;
-    this.assisting = Math.max(0, this.assisting - SIM_DT);
-    if (this.assist && !k.down && car.state === 'racing') this.autoBrake(car);
+    human.assisting = Math.max(0, human.assisting - SIM_DT);
+    if (this.assist && !k.down && car.state === 'racing') this.autoBrake(human);
   }
 
-  /** Brakes for the player when the car is clearly too fast for the corner ahead, like a driving aid in a racing game. */
-  private autoBrake(car: Car): void {
+  /** Brakes for a player when the car is clearly too fast for the corner ahead, like a driving aid in a racing game. */
+  private autoBrake(human: HumanDriver): void {
+    const car = human.car;
     const spec = car.spec;
     const grip = spec.grip * this.surface.roadGrip;
     const limit = cornerSpeedLimit(
@@ -269,7 +314,7 @@ export class Race {
     if (over <= 0) return;
     car.input.throttle = 0;
     car.input.brake = clamp(over / 45 + 0.25, 0.25, 1);
-    this.assisting = 0.25;
+    human.assisting = 0.25;
   }
 
   private collide(dt: number): void {
@@ -369,14 +414,14 @@ export class Race {
   private makePickups(seed: number): void {
     const track = this.track;
     const rng = new Rng(hashInts(seed, 0x91c));
-    const kinds: PickupKind[] = ['ammo', 'cash', 'repair', 'cash', 'ammo', 'cash'];
+    const kinds: PickupKind[] = ['ammo', 'cash', 'repair', 'cash', 'tires', 'ammo', 'cash'];
     let s = 750 + rng.range(0, 300);
     let k = rng.int(0, kinds.length - 1);
     while (s < track.length - 900) {
       const kind = kinds[k % kinds.length]!;
       k++;
       const count = rng.int(1, 3);
-      const value = kind === 'cash' ? rng.pick([100, 150, 250]) : 0;
+      const value = kind === 'cash' ? rng.pick([100, 150, 250]) : kind === 'tires' ? ALL_TERRAIN_TIME : 0;
       for (let i = 0; i < count; i++) {
         track.pointAt(s, this.tmpPt);
         const lateral = (i - (count - 1) / 2) * 56;
@@ -406,9 +451,11 @@ export class Race {
         const dy = car.y - p.y;
         if (dx * dx + dy * dy > 36 * 36) continue;
         p.active = false;
-        p.respawn = 14;
+        p.respawn = p.kind === 'tires' ? TIRES_RESPAWN : PICKUP_RESPAWN;
         if (p.kind === 'ammo') car.refillAmmo(0.5);
         else if (p.kind === 'repair') car.hp = Math.min(car.spec.maxHp, car.hp + car.spec.maxHp * 0.35);
+        // A second pair of tires starts the time over; it does not add to what is left.
+        else if (p.kind === 'tires') car.terrain = ALL_TERRAIN_TIME;
         else car.cash += p.value;
         this.emit({ type: 'pickup', car: car.index, kind: p.kind, x: p.x, y: p.y, value: p.value });
         break;
@@ -429,6 +476,8 @@ export class Race {
     car.wreckTimer = WRECK_TIME;
     car.hp = 0;
     car.wrecks++;
+    // The tires go up in the explosion with everything else.
+    car.terrain = 0;
     car.input.front = false;
     car.input.rear = false;
     car.input.mine = false;
@@ -471,11 +520,11 @@ export class Race {
     for (let i = 0; i < order.length; i++) order[i]!.position = i + 1;
   }
 
+  /** Ends once every human has finished and the rest of the field has had a moment to follow (or the players skip). */
   private checkEnd(dt: number): void {
-    const human = this.humanCar;
     const allDone = this.cars.every((c) => c.finished);
-    if (human) {
-      if (human.finished) {
+    if (this.humans.length) {
+      if (this.humans.every((h) => h.car.finished)) {
         this.finishGrace += dt;
         if (allDone || this.finishGrace > FINISH_GRACE || this.skipRequested) this.phase = 'over';
       }

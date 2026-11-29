@@ -1,4 +1,6 @@
 export const FIELD_SIZE = 15;
+/** Local players sharing one screen. They take the first places of the field; computer drivers fill the rest. */
+export const MAX_PLAYERS = 4;
 export const SIM_HZ = 120;
 export const SIM_DT = 1 / SIM_HZ;
 
@@ -399,6 +401,8 @@ export const POINTS_TABLE = [25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 export const KILL_BOUNTY = 150;
 export const FASTEST_LAP_BONUS = 300;
 export const START_MONEY = 1500;
+/** Seconds the all-terrain tires power-up lasts: for that long the ground slows a car down nowhere. */
+export const ALL_TERRAIN_TIME = 12;
 /** What the "pietro" cheat gives. Any balance at or above INFINITE_MONEY_SHOWN is displayed as infinity. */
 export const INFINITE_MONEY = 1e15;
 export const INFINITE_MONEY_SHOWN = 1e12;

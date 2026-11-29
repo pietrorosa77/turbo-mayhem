@@ -2,11 +2,35 @@
 
 A top-down arcade **combat racing championship** that runs in the browser, in the spirit of *Super Cars II*, *Micro Machines* and *All Terrain Racing*.
 
-Pick a car, race **14 computer drivers**, shoot, mine and bomb your way through the pack, spend your winnings on upgrades and win the season. **Every race is on a freshly generated track.**
+Pick a car, race the computer drivers, shoot, mine and bomb your way through the pack, spend your winnings on upgrades and win the season. **Every race is on a freshly generated track**, and up to **four people can play on one screen**.
 
 No assets, no external services and no runtime dependencies: all graphics and sounds are drawn and synthesised in code.
 
 **Play online: <https://pietrorosa77.github.io/turbo-mayhem/>**
+
+## Contents
+
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Controls](#controls)
+- [Playing with friends: split screen for up to four](#playing-with-friends-split-screen-for-up-to-four)
+- [How the game works](#how-the-game-works)
+- [Cheats](#cheats)
+- [How the program is built](#how-the-program-is-built) (diagrams)
+- [Development](#development)
+- [Credits](#credits)
+
+## Features
+
+- **Championship mode**: a season of 4 to 10 races, 15 cars on the grid, points for the final standings and prize money for every finishing position.
+- **A new track every race**: procedurally generated circuits in five themes (grass, desert, ice, lava and neon city).
+- **Combat**: machine guns, lasers, homing missiles, bombs and mines, fired forwards and backwards.
+- **Garage**: spend money on engine, tires, armor and weapons between races. Rivals get stronger every round.
+- **Power-ups on the road**: cash, ammo, repairs and the **all-terrain tires** that make grass, sand and snow as grippy as the road for a few seconds.
+- **1 to 4 players on one screen** (split screen), with keyboard or game pads. The computer fills the rest of the 15-car field.
+- **Your own keys**: every action of every player can be rebound; game pads are supported too.
+- **Six cars** with their own engine sound, **four original songs** and all effects synthesised live, plus an optional menu song of your own.
+- **Fast**: the track is painted once into cached tiles; 60 fps on large and high-DPI windows, with an automatic resolution fallback.
 
 ## Quick start
 
@@ -29,6 +53,8 @@ Requires Node 18 or newer to build. Any modern desktop browser can play.
 
 These are the default keys. **Every one of them can be changed**: choose **CONTROLS** on the title screen or in the pause menu (see [Your own keys](#your-own-keys)).
 
+### Player 1 (and everybody, for the shared keys)
+
 | Key | Action |
 | --- | --- |
 | **↑** | Accelerate |
@@ -38,43 +64,88 @@ These are the default keys. **Every one of them can be changed**: choose **CONTR
 | **X** | Fire the **rear** weapon (rear gun, laser, bombs) |
 | **C** | Drop a **mine** behind you |
 | **R** | Put your car back on the road if you are stuck |
-| **P** / **Esc** | Pause |
+| **P** / **Esc** | Pause (anybody can) |
 | **M** | Sound on / off |
 | **F** | Show the frame rate (FPS) |
-| **Enter** | Confirm in menus, or skip to the results after you cross the finish line |
+| **Enter** | Confirm in menus, or skip to the results after everybody has crossed the finish line |
 
-Menus are fully keyboard driven (↑ ↓ to select, ← → to change a value, Enter to confirm) and also respond to the mouse. In the garage, your front and rear weapon keys (**Z** and **X** by default) mount the highlighted weapon on the front or rear.
+Menus are fully keyboard driven (↑ ↓ to select, ← → to change a value, Enter to confirm) and also respond to the mouse and to a game pad. In the garage, your front and rear weapon keys mount the highlighted weapon on the front or rear.
 
 **Steering.** The wheel eases in and out instead of snapping to full lock: a short tap nudges the car a few degrees, holding the key turns it further, and the car turns more gently the faster it goes. Tires add grip and steering, so a car with better tires can turn harder before it slides.
 
+### Players 2, 3 and 4
+
+Everybody gets a different corner of the keyboard:
+
+| Action | Player 2 | Player 3 | Player 4 |
+| --- | --- | --- | --- |
+| Accelerate | **W** | **I** | **Numpad 8** |
+| Brake / reverse | **S** | **K** | **Numpad 5** |
+| Steer left | **A** | **J** | **Numpad 4** |
+| Steer right | **D** | **L** | **Numpad 6** |
+| Front weapon | **Q** | **U** | **Numpad 7** |
+| Rear weapon | **E** | **O** | **Numpad 9** |
+| Drop mine | **V** | **,** | **Numpad 0** |
+| Reset car | **T** | **.** | **Numpad .** |
+
+Pause, sound and the frame rate are shared and stay on **P**, **M** and **F**.
+
+> Keyboards cannot register every combination of keys at once ("ghosting"), and three or four people on one keyboard is a squeeze. **A game pad each is the comfortable way to play with three or four.**
+
+### Game pads
+
+Any pad with the standard layout (Xbox, PlayStation, Switch Pro and most others) works. Open **CONTROLS**, choose the player, select the **DEVICE** row, press **Enter** and then any button on the pad you want that player to use (or use **← →** to pick a pad by number; **Backspace** goes back to the keyboard). A pad drives one car, and the player's keys keep working too.
+
+| Pad | Action |
+| --- | --- |
+| **RT** | Accelerate |
+| **LT** | Brake, then reverse |
+| **Left stick** or **d-pad** | Steer (the stick is analog) |
+| **X** | Front weapon |
+| **Y** | Rear weapon |
+| **B** | Drop a mine |
+| **Back / View** | Reset car |
+| **Start / Menu** | Pause |
+| **A** | Confirm in menus (and skip to the results once everybody has finished) |
+| **B** | Back in menus (it drops a mine in a race) |
+
+Any connected pad can also move around the menus, even before it has been given to a player. Browsers only show a pad after a button has been pressed on it.
+
 ### Your own keys
 
-The **CONTROLS** screen lists every action with room for **two keys** each (for example both the arrows and **W A S D**):
+The **CONTROLS** screen lists the actions of one player at a time (pick the player in the first row), with room for **two keys** each (for example both the arrows and **W A S D**):
 
 - **↑ ↓** pick an action, **← →** pick its first or second key, **Enter** (or a click) then press the new key. **Esc** cancels.
 - **Backspace** removes the selected key; an action always keeps at least one key.
-- A key can do one thing only. Pressing a key that is already used swaps the two actions' keys (or takes it from an action that has a spare one). **Reset to defaults** puts everything back.
+- A key can do one thing only, **even across players**. Pressing a key that is already used swaps the two actions' keys (or takes it from an action that has a spare one). **Reset all to defaults** puts everything back.
 - Keys you cannot use: **Esc**, **Enter**, **Backspace** and **Tab** (menus), **Ctrl**, **Alt**, the Windows/Command key and the **F1-F12** keys (browser and system), and the lock keys. Shift, Space, digits, the numpad and the punctuation keys are fine.
-- The menus always work with the arrow keys, Enter and Esc, and also with your own driving keys, so you can never lock yourself out.
-- Letters follow the character printed on the key, so Dvorak, AZERTY and QWERTZ players just press the key they mean. Your choice is saved in the browser. The HUD, garage and help screen show your keys.
+- The menus always work with the arrow keys, Enter and Esc, and also with every player's driving keys, so you can never lock yourself out.
+- Letters follow the character printed on the key, so Dvorak, AZERTY and QWERTZ players just press the key they mean (numpad keys are matched by position, so Num Lock does not matter). Your choices are saved in the browser. The HUD, garage and help screen show your keys, or your pad's buttons.
 
-### Cheats
+## Playing with friends: split screen for up to four
 
-Type one of these as the **driver name** when you start a new championship (capital letters do not matter):
+Choose **PLAYERS** (1 to 4) when you start a **new championship**. Then, for each player, pick a car, a colour and a driver name (the colours of two players can never be the same).
 
-| Name | Effect |
+| Players | Screen |
 | --- | --- |
-| `pietro` | Unlimited money (shown as `$∞`): buy everything in the garage |
-| `champion` | A fully upgraded car: engine, tires and armor at the top level, every weapon at the top level, missiles on the front and bombs on the rear |
+| 1 | The whole window |
+| 2 | Two halves: side by side on a wide window, one above the other on a tall one |
+| 3 | Three quarters of a 2x2 grid; the fourth quarter shows the shared minimap and standings |
+| 4 | A 2x2 grid |
 
-They also apply when you continue an older save with that driver name. The names live in `src/game/cheats.ts`; delete a line there to remove a cheat.
+- **The field is always 15 cars.** With three players there are 12 computer drivers, and they adjust their pace to the nearest human, so nobody is left alone at the back.
+- **Everybody has their own camera, HUD, minimap, cash and garage.** Before every race the players visit the garage one after the other (the title of the screen says whose turn it is), and the last one starts the race.
+- **The race ends when every human has finished**: the computer drivers still on the track get a few seconds to cross the line, and anyone can press Enter to skip ahead.
+- **After each race** the results show every human's prize money, bounties and points. At the end of the season each player gets a summary of their own, and the champion can be a person or a computer driver.
+- **Saved games** keep all the players. An older single-player save is upgraded automatically.
 
+Alone, the game plays as it always did. The `FPS` readout (press **F**) is handy on slower machines: four views cost more than one, and the game lowers its render resolution on its own when it cannot keep up.
 
 ## How the game works
 
-**Championship.** You choose a car, colour, driver name, difficulty (Rookie, Pro, Legend) and the length of the season (4 to 10 races). Each race is 3 to 5 laps against 14 rivals; the lap count adapts to the track length. Points (25-20-16-13-11-10-9-8-7-6-5-4-3-2-1) decide the champion.
+**Championship.** You choose a car, colour, driver name, difficulty (Rookie, Pro, Legend) and the length of the season (4 to 10 races). Each race is 3 to 5 laps against 15 minus the number of players computer drivers; the lap count adapts to the track length. Points (25-20-16-13-11-10-9-8-7-6-5-4-3-2-1) decide the champion.
 
-**Money.** Your finishing position pays prize money, which grows as the season goes on. You also earn cash from crates on the road, a bounty for every rival you wreck and a bonus for the fastest lap.
+**Money.** A finishing position pays prize money, which grows as the season goes on. You also earn cash from crates on the road, a bounty for every rival you wreck and a bonus for the fastest lap.
 
 **Garage.** Between races you spend money on:
 
@@ -87,7 +158,7 @@ Rivals get stronger every round, so you have to keep investing. Speed without gr
 
 **Driving aids.** Tracks change every race, so you cannot learn the corners. With driving aids on (the default) the car brakes for you, and an **AUTO-BRAKE** light shows on the HUD, when you are about to take a corner much too fast. Turn them on or off from the title or pause menu.
 
-**Weapons.** Each car has a front slot, a rear slot and a mine slot (keys **Z**, **X** and **C** by default).
+**Weapons.** Each car has a front slot, a rear slot and a mine slot.
 
 | Weapon | Mounts | Notes |
 | --- | --- | --- |
@@ -99,15 +170,215 @@ Rivals get stronger every round, so you have to keep investing. Speed without gr
 
 Ammo is refilled between races and by ammo crates during a race. A wrecked car explodes, loses a few seconds and re-enters the track on the road.
 
+**Power-ups.** Groups of pickups lie along every track, and they come back after a while:
+
+| Pickup | Effect |
+| --- | --- |
+| Cash crate | Money, added to your winnings |
+| Ammo crate | Refills the weapons |
+| Repair | Gives armor back |
+| **All-terrain tires** (the violet tire) | For **12 seconds** the car drives with the same grip and speed everywhere: grass, sand, snow and ice no longer slow it down. A violet ring shows who has them, and a timer shows how long is left. Taking a second pair starts the 12 seconds over. They are lost if the car is wrecked and take twice as long as the other pickups to come back |
+
+Computer drivers pick them up too.
+
 **Tracks.** Each race uses a procedurally generated circuit (technical grid-style layouts with hairpins and switchbacks, flowing curves, rounded polygons) in one of five themes: *Green Valley*, *Dusty Canyon*, *Frostbite Valley* (icy road), *Ember Ridge* and *Neon City*. Themes change surface grip, off-road drag, barriers, scenery and weather. The circuits are wide and roomy (`TRACK_SCALE` in `src/game/trackgen.ts` makes every track and its road bigger or smaller; the lap count follows, so a race stays about as long).
 
-**Cars.** Six models with different strengths (all-rounder, light and fast, heavy bruiser, off-road rally car, supercar, armoured monster truck). Each has its own engine sound: a four-cylinder hum, a high-revving scream, a lumpy V8, a turbo whistle, a smooth V12 and a deep monster rumble. Engines rev through the gears, dip at every gear change, and you can rev yours on the grid before the lights go out; rivals close to you are heard too.
+**Cars.** Six models with different strengths (all-rounder, light and fast, heavy bruiser, off-road rally car, supercar, armoured monster truck). Each has its own engine sound: a four-cylinder hum, a high-revving scream, a lumpy V8, a turbo whistle, a smooth V12 and a deep monster rumble. Engines rev through the gears, dip at every gear change, and you can rev yours on the grid before the lights go out; rivals close to you are heard too. In a split screen every player's engine is heard, panned to the side of the screen their view is on.
 
 **Music.** Four original songs are written as data and played by the built-in synthesizer: a slow-burn theme for the menus and three race songs (*Redline*, *Neon Drive* and *Heat*), picked by the kind of track. Each race song's intro ends as the lights go out. Press **M** to mute the sound, or switch the music off on the title screen.
 
 **Your own menu song.** The title screen has a **MENU SONG** row: press **Enter** and choose an audio file from your computer (MP3, M4A, OGG, WAV or FLAC) to play it in the menus instead of the built-in theme. The file is read by your browser and kept in its local storage (IndexedDB); it is never uploaded and is not part of the game. **← →** switch between your song and the built-in theme, **Backspace** removes it. Race music is always the built-in songs. Please do not commit music files to this repository: it is public, and the game has no need of them.
 
-**Saving.** Your championship is saved in the browser (local storage) after every shop purchase and race. Use **Continue** on the title screen to resume.
+**Saving.** Your championship is saved in the browser (local storage) after every shop purchase and race. Use **Continue** on the title screen to resume. The save also remembers how many people play.
+
+**Credits.** The **CREDITS** button on the title screen rolls the credits.
+
+### Cheats
+
+Type one of these as a **driver name** when you start a new championship (capital letters do not matter). With several players, every player whose name matches gets the cheat:
+
+| Name | Effect |
+| --- | --- |
+| `pietro` | Unlimited money (shown as `$∞`): buy everything in the garage |
+| `champion` | A fully upgraded car: engine, tires and armor at the top level, every weapon at the top level, missiles on the front and bombs on the rear |
+
+They also apply when you continue an older save with that driver name. The names live in `src/game/cheats.ts`; delete a line there to remove a cheat.
+
+## How the program is built
+
+The game is a TypeScript program built with Vite. It has **no runtime dependencies**: the browser's own Canvas 2D, Web Audio, Gamepad and storage APIs do all the work. The code is split into four folders, and the dependencies between them only go one way:
+
+- **`src/game`** is the simulation. It knows nothing about the browser (it only borrows the pure helpers `math.ts` and `rng.ts` from `core`), so whole 15-car races run in the unit tests.
+- **`src/core`** wraps the browser: keys, pads, sound, saving.
+- **`src/render`** draws a `Race` on a canvas. It reads the simulation and never changes it.
+- **`src/ui`** holds the menus and the `App` controller that ties everything together.
+
+### The layers
+
+```mermaid
+flowchart TB
+    UI["<b>src/ui</b><br/>the App controller and the screens:<br/>title, setup, garage, results, pause, controls, credits"]
+    REN["<b>src/render</b><br/>RaceView, split-screen layout, tile cache,<br/>sprites, HUD, effects"]
+    CORE["<b>src/core</b><br/>keys and pads, audio, saving, resolution governor"]
+    GAME["<b>src/game</b><br/>championship, Race, cars, physics, weapons,<br/>AI, track generator, game data"]
+    WEB["<b>The browser</b><br/>keyboard, gamepads, Canvas 2D, DOM,<br/>Web Audio, localStorage, IndexedDB"]
+
+    UI --> REN
+    UI --> CORE
+    UI --> GAME
+    REN --> GAME
+    REN --> CORE
+    CORE --> GAME
+    CORE --> WEB
+    REN --> WEB
+    UI --> WEB
+```
+
+### What exists while the game runs
+
+```mermaid
+flowchart LR
+    MAIN["main.ts"] --> APP["App (ui/app.ts)"]
+    APP --> INPUT["Input: keyboard"]
+    APP --> PADS["PadInput: game pads"]
+    APP --> AUDIO["AudioEngine: sound and music"]
+    APP --> GOVR["QualityGovernor: render resolution"]
+    APP --> CFG["Settings: keys, pads, sound, music, aids"]
+    APP --> SCREEN["the current Screen, plus overlays"]
+    APP --> CHAMP["Championship: players, drivers, points, history"]
+    APP --> VIEW["RaceView: draws the race for every human"]
+    CHAMP -- "createRace" --> RACE["Race: cars, humans, pickups, projectiles, results"]
+    VIEW -- "reads" --> RACE
+    VIEW --> VPS["a viewport per human: camera, HUD state, messages"]
+    VIEW --> TV["TrackView and TileCache"]
+    VIEW --> FX["Effects: particles"]
+    RACE --> CARS["15 Cars: the humans are driven by HumanDriver, the others by AIDriver"]
+```
+
+### The screens and the flow of a season
+
+```mermaid
+stateDiagram-v2
+    [*] --> Title
+    Title --> Setup: NEW CHAMPIONSHIP
+    Title --> Garage: CONTINUE
+    Setup --> Garage: START, 1 to 4 players
+    Garage --> Garage: DONE, the next player's garage
+    Garage --> Race: START RACE, last player
+    Garage --> Title: MAIN MENU
+    Race --> Paused: P, Esc or pad Start
+    Paused --> Race: resume or restart
+    Paused --> Title: quit to menu
+    Race --> Results: every human has finished
+    Results --> Garage: next race
+    Results --> Finale: season over
+    Finale --> Setup: NEW CHAMPIONSHIP
+    Finale --> Title: MAIN MENU
+    note right of Title: HOW TO PLAY, CONTROLS and CREDITS open on top of the title screen, and CONTROLS on top of the pause menu
+```
+
+The menus are mounted on top of an *attract mode*: a computer-only race that runs on the canvas behind them. Help, Controls and Credits are overlays: the screen under them is hidden, not destroyed. A race that nobody finishes ends after 15 minutes.
+
+### What happens in a frame
+
+`App.frame` runs once per display refresh. The simulation advances in fixed steps of 1/120 s (at most 8 per frame), so the physics behave the same on a 60 Hz and a 144 Hz screen.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser (requestAnimationFrame)
+    participant A as App.frame
+    participant P as PadInput
+    participant V as RaceView
+    participant S as Race (simulation)
+    participant C as Canvas and tile cache
+
+    B->>A: frame(now)
+    A->>P: poll(now)
+    P-->>A: button presses (menus, pause, reset)
+    A->>A: feedKeys: keys and pad of each player into HumanKeys
+    A->>V: update(dt)
+    loop fixed steps of 1/120 s
+        V->>S: step()
+        S-->>V: events (shots, hits, wrecks, pickups, laps)
+    end
+    V->>V: cameras, messages, engine and effect sounds, particles
+    A->>V: render(ctx, W, H)
+    V->>C: one viewport per human (shared tile cache)
+    V->>C: HUD of each viewport, shared minimap and standings
+    A->>A: checkRaceEnd: results screen when the race is over
+```
+
+One simulation step (`Race.step`) does this, in order:
+
+```mermaid
+flowchart TB
+    A["readInputs: humans from HumanKeys, computer from AIDriver"] --> B["Car.integrate: tire model, surface, all-terrain tires"]
+    B --> C["collide: car vs car, car vs wall"]
+    C --> D["updateTracking: progress, laps, finish"]
+    D --> E["handleWeapons: guns, lasers, missiles, bombs, mines"]
+    E --> F["projectiles and beams"]
+    F --> G["updatePickups: cash, ammo, repair, tires"]
+    G --> H["updateWrecks: explosions and respawns"]
+    H --> I["sortOrder: race positions"]
+    I --> J["checkEnd: every human finished?"]
+```
+
+### From a key press (or a pad) to a car
+
+Every key is bound to at most one of 35 actions (eight driving actions for each of four players, plus pause, sound and frame rate for everybody). A key press therefore always says *what* was meant and *who* pressed it.
+
+```mermaid
+flowchart TB
+    KB["Keyboard"] --> INP["Input (core/input.ts)"]
+    KEYS["Settings.keys: 35 actions, two keys each (core/keymap.ts)"] --> INP
+    GPI["Gamepads"] --> PI["PadInput (core/gamepad.ts)"]
+    PADS["Settings.pads: which pad each player uses"] --> PI
+
+    INP -- "press: action and player" --> ACT["App.onAction"]
+    PI -- "press: action and player (-1 for an unassigned pad)" --> ACT
+    INP -- "isDown(player, action)" --> FEED["App.feedKeys"]
+    PI -- "stateOf(player): triggers, buttons, stick" --> FEED
+
+    ACT -- "menus" --> SCR["Screen.onAction(action, player)"]
+    ACT -- "pause, reset, skip" --> RV["RaceView"]
+    FEED --> HK["HumanKeys of each player: up, down, left, right, front, rear, mine, stick"]
+    HK --> RACE["Race: HumanDriver steering and pedals"]
+    RACE --> CAR["Car.input and physics"]
+```
+
+In menus, any player's driving keys (and any pad) move the selection, so the menus are always reachable. While racing, the same keys drive the cars.
+
+### How a split screen is drawn
+
+```mermaid
+flowchart TB
+    LAY["splitLayout(players, W, H): one rectangle per human, plus a spare cell for three players"] --> CLIP
+    CLIP["For each human: clip to their rectangle and set their camera and zoom (viewScale)"] --> WORLD
+    WORLD["Draw the world: cached track tiles, pickups, cars, projectiles, effects"] --> HUD
+    HUD["Draw that player's HUD: position, lap, speed, armor, weapons, power-up timer"] --> NEXT{"Another human?"}
+    NEXT -- "yes" --> CLIP
+    NEXT -- "no" --> SPARE["With three players: shared minimap and standings in the spare cell"]
+    TILES[("TileCache: the tiles are painted once and shared by every viewport")] -.-> WORLD
+```
+
+The expensive part of a frame, the road and the ground, is painted once into tiles of a texture atlas and then only copied (blitted). All the viewports of a frame share the same tiles; the cache is told which viewport starts a new frame so that the second view does not throw away the first view's tiles.
+
+### Saving and loading
+
+```mermaid
+flowchart TB
+    RACE["Race finished"] --> REC["recordRace: points for all, prize money for each human"]
+    SHOP["Garage purchase"] --> SAVE
+    REC --> SAVE["saveChampionship: localStorage key turbo-mayhem-save"]
+    LOAD["CONTINUE on the title screen"] --> CHK{"loadChampionship: valid?"}
+    CHK -- "version 2" --> OK["apply cheats for the player names and continue"]
+    CHK -- "version 1 (one player)" --> UP["upgradeSave: the player becomes players[0]"]
+    UP --> OK
+    CHK -- "broken" --> DROP["discard the save: no CONTINUE button"]
+    SET["Settings (keys, pads, sound, aids): key turbo-mayhem-settings"] --> LOAD2["loadSettings: invalid or old values fall back to defaults; old key lists are upgraded"]
+```
+
+The championship (`Championship`) holds `players[]` (the humans, who always take the first cars of the field), `drivers[]` (the computer drivers), the points of all 15 cars and the history of the season. Everything in it is plain JSON.
 
 ## Development
 
@@ -123,12 +394,9 @@ Every push to `main` runs the tests, builds the game and publishes `dist/` to Gi
 Extra dev-only pages served by `npm run dev`:
 
 - `/gallery.html`: grid of generated tracks. Query parameters: `seed`, `count`, `style` (`grid`, `blob`, `wavy`).
+- In the dev server the running game is available in the browser console as `__app`, which is handy for jumping to a screen or fast-forwarding a race.
 
-The simulation (`src/game`) has no DOM dependencies, so full 15-car races run headless in the tests. They cover track generation, car physics, weapons, lap counting, the championship economy and an entire short season. A keyboard-like bot (`tests/helpers/bot.ts`, used by `tests/handling.test.ts`) checks that every car stays controllable, and `tests/steering.test.ts` checks how far a tap or a hold of a steering key turns the car; the handling constants live in `src/game/tuning.ts`. The key binding rules (`src/core/keymap.ts`) and the keyboard listener are tested without a browser too.
-
-**Performance.** The track is painted once into cached texture tiles (`src/render/tileCache.ts`) and drawn as image blits, which keeps the game at 60 fps on large and high-DPI windows. Press **F** in the game for a frame-rate readout. If a machine still cannot keep up, the render resolution is lowered automatically (never below 60% of native).
-
-**Audio.** Everything you hear is synthesised with the Web Audio API; there are no audio files. Engines (`src/core/engineSound.ts`) are looping buffers of exhaust pulses and body resonances rendered once per car, cross-faded and pitched while driving. Songs (`src/core/musicData.ts`) are chord progressions and 16-step patterns that compile into per-step events, and `src/core/musicPlayer.ts` plays them with a drum kit, bass, pads, guitars, plucked arpeggios and a lead through a shared reverb, delay and sidechain-style ducking. Add or change a song in `musicData.ts`; the tests check that every pattern is the right length and every melody stays in key.
+Add `?fps` to the address (or press **F** in the game) to see the frame rate.
 
 ### Project layout
 
@@ -136,27 +404,103 @@ The simulation (`src/game`) has no DOM dependencies, so full 15-car races run he
 src/
   main.ts             entry point
   style.css           menus and UI
-  core/               input and key bindings, synthesised audio (engines, music, the player's own menu song), seeded RNG, math, local storage
+  core/
+    keymap.ts         the 35 bindable actions, default keys, rebinding rules (pure data, no DOM)
+    input.ts          keyboard listener: key to (action, player), held keys, capture for rebinding
+    gamepad.ts        game pads: standard layout to actions, presses with key repeat, pad per player
+    controls.ts       what each player's controls are called on screen (keys or pad buttons)
+    storage.ts        settings and saved championships (versioned, validated, upgraded)
+    audio.ts          Web Audio mixer: engines, effects, music, spatial sound
+    engineSound.ts    engine loops and the gearbox model
+    musicData.ts      the songs, written as data
+    musicPlayer.ts    the synthesizer that plays them
+    customSong.ts     the player's own menu song (IndexedDB)
+    governor.ts       lowers the render resolution when the machine cannot keep up
+    math.ts, rng.ts   helpers and the seeded random generator
   game/
     data.ts           cars, weapons, upgrades, themes, prizes, difficulty (tune the game here)
     trackgen.ts       procedural track generator and validation
     track.ts          track model: nearest-point queries, surfaces, start grid
-    car.ts            car stats and arcade physics (slip-angle tyre model)
+    car.ts            car stats and arcade physics (slip-angle tire model, all-terrain tires)
     physics.ts        capsule car-vs-car and car-vs-wall collisions
     weapons.ts        guns, lasers, missiles, bombs, mines, explosions, damage
-    ai.ts             computer driver (racing line, braking planner, avoidance, weapons)
-    race.ts           race simulation: countdown, laps, pickups, wrecks, results
-    championship.ts   season state, opponents, shop rules, results and standings
+    ai.ts             computer driver (racing line, braking planner, avoidance, weapons, catch-up)
+    planning.ts       corner speed limits for the braking planner and the driving aid
+    tuning.ts         handling constants
+    race.ts           race simulation: countdown, laps, pickups, wrecks, humans, results
+    championship.ts   season state, players and opponents, shop rules, results and standings
     cheats.ts         secret driver names (unlimited money, maxed car)
-  render/             track, cars, particles, HUD and minimap (Canvas 2D)
-  ui/                 title, setup, garage, results, pause screens and the app controller
-tests/                vitest suites
+  render/
+    raceView.ts       one camera and HUD per human, sound mixing, drawing the world
+    layout.ts         where the split-screen views go on the window (pure geometry)
+    trackView.ts      draws the track and its scenery
+    tileCache.ts      the cached track tiles (texture atlases)
+    hud.ts            position, lap, speed, armor, weapons, minimap, standings, power-up badge
+    effects.ts        particles: smoke, fire, sparks, debris, weather
+    sprites.ts        cars, weapons, icons and scenery, drawn in code
+    preview.ts        track thumbnails for the garage
+  ui/
+    app.ts            the App: frame loop, screens, input, garage chain, race and season flow
+    title.ts          title screen and the help overlay
+    setup.ts          new championship (players, cars, colours, names, difficulty, season)
+    garage.ts         the garage of one player
+    results.ts        race results and the end-of-season screen
+    pause.ts          pause menu
+    controls.ts       key and pad settings
+    credits.ts        the credits roll
+    menu.ts, selector.ts, dom.ts   keyboard menu, value selector, tiny DOM helper
+  dev/gallery.ts      the track gallery page
+tests/                vitest suites (see below)
 ```
+
+### Tests
+
+The simulation has no DOM dependencies, so full 15-car races run headless. `npm test` covers:
+
+| Suite | What it checks |
+| --- | --- |
+| `trackgen`, `physics`, `weapons` | Valid tracks, collisions, every weapon, bounties and respawns |
+| `race` | Complete races, determinism, laps, the start lights, races with several humans (4 people, ending when every human has finished) |
+| `championship`, `season`, `cheats` | The economy, saving and loading, upgrading old saves, whole short seasons (one and three people), the cheat names |
+| `handling`, `steering` | A keyboard-like bot (`tests/helpers/bot.ts`) laps every car; how far a tap or a hold turns the car. The constants live in `src/game/tuning.ts` |
+| `powerup` | The all-terrain tires: no slowdown, the 12 seconds, pickup, respawn, wrecks and the computer drivers |
+| `keymap`, `input`, `gamepad` | The binding rules (swaps across players, legacy upgrades), the key listener, pad mapping, dead zones, key repeat and assignment |
+| `layout`, `tilecache` | The split-screen geometry and the shared tile cache |
+| `engine`, `music`, `customsong`, `governor` | Synthesised audio, the songs' patterns and keys, the own-song checks, the resolution fallback |
+
+### Performance
+
+The track is painted once into cached texture tiles (`src/render/tileCache.ts`) and drawn as image blits, which keeps the game at 60 fps on large and high-DPI windows. Press **F** in the game for a frame-rate readout. If a machine still cannot keep up, the render resolution is lowered automatically (never below 60% of native).
+
+In a split screen all views share the same tiles, so adding players costs mostly cars and effects, not track painting. With three or four players the cache gets a third texture atlas and each view loads fewer tiles around it.
+
+### Audio
+
+Everything you hear is synthesised with the Web Audio API; there are no audio files. Engines (`src/core/engineSound.ts`) are looping buffers of exhaust pulses and body resonances rendered once per car, cross-faded and pitched while driving. Songs (`src/core/musicData.ts`) are chord progressions and 16-step patterns that compile into per-step events, and `src/core/musicPlayer.ts` plays them with a drum kit, bass, pads, guitars, plucked arpeggios and a lead through a shared reverb, delay and sidechain-style ducking. Add or change a song in `musicData.ts`; the tests check that every pattern is the right length and every melody stays in key.
 
 ### Tuning
 
 - Car handling: `src/game/tuning.ts` (grip, speed, steering ramp and turn limits, walls, driving aid), plus the models in `src/game/data.ts` and the constants at the top of `src/game/car.ts`. Weapon balance: `src/game/data.ts`.
+- All-terrain tires: `ALL_TERRAIN_TIME` in `src/game/data.ts` (how long they last), `TIRES_RESPAWN` in `src/game/race.ts` (how long before the tire comes back) and the `kinds` list in `Race.makePickups` (how often it appears).
 - Engine sounds: `ENGINE_PROFILES` in `src/core/engineSound.ts` (cylinders, revs, gears, lumpiness, resonances, turbo whistle). Music: the songs and `THEME_SONG` in `src/core/musicData.ts`, the instrument voices and mix levels in `src/core/musicPlayer.ts`, the overall music level in `MUSIC_LEVEL` in `src/core/audio.ts`.
 - Opponent strength and aggression: `DIFFICULTIES` in `src/game/data.ts`, plus the weights at the top of `src/game/ai.ts`.
 - Prize money and points: `PRIZE_BASE` and `POINTS_TABLE` in `src/game/data.ts`.
 - Track shapes: `src/game/trackgen.ts` (`TRACK_SCALE`, width, minimum corner radius and clearance constants at the top).
+- Default keys: `DEFAULT_BINDINGS` in `src/core/keymap.ts`. Pad layout: `src/core/gamepad.ts`.
+- Players: `MAX_PLAYERS` and `FIELD_SIZE` in `src/game/data.ts`.
+
+### Troubleshooting
+
+- **No sound at first.** Browsers keep a page silent until it has been clicked or a key pressed (a pad button counts only in some browsers). Press any key.
+- **The game stutters.** Close other heavy tabs, make sure the browser uses hardware acceleration, and press **F** to see the frame rate. With four players on a very large window the resolution fallback lowers the picture quality to keep the speed up.
+- **A key does nothing with several people on one keyboard.** The keyboard cannot report that many keys at once. Give the players game pads, or choose other keys in **CONTROLS**.
+- **A pad is not found.** Press a button on it while the page is open. Only pads with the standard layout are used.
+- **Start from scratch.** Clear the site's data in the browser (this removes the saved championship, the settings and your own menu song).
+
+## Credits
+
+**Turbo Mayhem** is by **Pietro Rosa**: code, graphics and sound.
+
+With thanks to *Super Cars II*, *Micro Machines* and *All Terrain Racing* for the inspiration.
+
+This is an independent fan project made for fun. Those games belong to their owners and have no connection with this one. The in-game credits roll (title screen, **CREDITS**) lives in `src/ui/credits.ts`.

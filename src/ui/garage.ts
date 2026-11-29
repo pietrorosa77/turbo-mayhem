@@ -1,5 +1,4 @@
 import type { Action } from '../core/input';
-import { bindingLabel } from '../core/keymap';
 import { clamp } from '../core/math';
 import { buildSpec } from '../game/car';
 import {
@@ -48,15 +47,20 @@ function effectText(id: UpgradeId, level: number): string {
   }
 }
 
-export function createGarageScreen(app: AppApi, track: Track): Screen {
+/**
+ * The garage of one player. With several players each visits in turn (`index` is who), and the last one starts the race.
+ */
+export function createGarageScreen(app: AppApi, track: Track, index = 0): Screen {
   const champ = app.champ();
-  const player = champ.player;
+  const player = champ.players[index]!;
+  const many = champ.players.length > 1;
+  const last = index === champ.players.length - 1;
   const menu = new Menu((k) => app.sfx(k));
   const refreshers: (() => void)[] = [];
   const refreshAll = (): void => refreshers.forEach((fn) => fn());
   const weaponRows = new Map<number, WeaponId>();
-  /** What the player's front, rear and mine keys are called. */
-  const keyOf = (action: 'front' | 'rear' | 'mine'): string => bindingLabel(app.settings().keys, action);
+  /** What this player's front, rear and mine controls are called. */
+  const keyOf = (action: 'front' | 'rear' | 'mine'): string => app.controlLabels(index)[action];
 
   const toastEl = h('div', { class: 'toast' });
   let toastTimer = 0;
@@ -105,7 +109,7 @@ export function createGarageScreen(app: AppApi, track: Track): Screen {
     moneyEl.textContent = money(player.money);
   });
 
-const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 });
+  const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 });
   drawTrackPreview(mapCanvas, track);
   const raceCard = h(
     'div',
@@ -120,13 +124,18 @@ const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 
 
   const list = h('div', { class: 'shop-list' });
 
-  const startBtn = h('button', { class: 'btn big primary', type: 'button' }, h('span', { class: 'btn-label' }, 'START RACE'), h('span', { class: 'btn-sub' }, `${track.name} ▶`));
+  const startBtn = h(
+    'button',
+    { class: 'btn big primary', type: 'button' },
+    h('span', { class: 'btn-label' }, last ? 'START RACE' : 'DONE'),
+    h('span', { class: 'btn-sub' }, last ? `${track.name} ▶` : `${champ.players[index + 1]!.name} is next ▶`),
+  );
   list.append(startBtn);
   menu.add({
     el: startBtn,
     onActivate: () => {
       app.sfx('select');
-      app.startRace();
+      app.garageDone(index);
     },
   });
 
@@ -152,7 +161,7 @@ const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 
         if (cost === null) {
           app.sfx('error');
           toast(`${def.name} is already at the maximum level`);
-        } else if (buyUpgrade(champ, id)) {
+        } else if (buyUpgrade(player, id)) {
           app.sfx('buy');
           app.save();
           toast(`${def.name} upgraded to level ${player.upgrades[id]}`);
@@ -223,7 +232,7 @@ const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 
           return;
         }
         const wasOwned = player.weapons[id] > 0;
-        if (!buyOrUpgradeWeapon(champ, id)) {
+        if (!buyOrUpgradeWeapon(player, id)) {
           app.sfx('error');
           toast(`You need ${money(offer.cost - player.money)} more`);
           return;
@@ -232,10 +241,10 @@ const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 
         let message = wasOwned ? `${def.name} upgraded to level ${player.weapons[id]}` : `${def.name} purchased`;
         if (!wasOwned) {
           if (canMount(player, 'front', id) && player.front === 'gun') {
-            equipWeapon(champ, 'front', id);
+            equipWeapon(player, 'front', id);
             message += ` and mounted on FRONT (${keyOf('front')})`;
           } else if (canMount(player, 'rear', id) && player.rear === 'gun') {
-            equipWeapon(champ, 'rear', id);
+            equipWeapon(player, 'rear', id);
             message += ` and mounted on REAR (${keyOf('rear')})`;
           }
         }
@@ -274,7 +283,7 @@ const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 
   });
 
   function mount(slot: SlotId, id: WeaponId): void {
-    if (equipWeapon(champ, slot, id)) {
+    if (equipWeapon(player, slot, id)) {
       app.sfx('select');
       app.save();
       toast(`${WEAPONS[id].name} mounted on ${slot === 'front' ? `FRONT (${keyOf('front')})` : `REAR (${keyOf('rear')})`}`);
@@ -293,7 +302,17 @@ const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 
     h(
       'div',
       { class: 'panel full' },
-      h('div', { class: 'garage-head' }, h('h2', null, 'GARAGE'), h('div', { class: 'head-right' }, h('span', { class: 'label' }, 'CASH'), moneyEl)),
+      h(
+        'div',
+        { class: 'garage-head' },
+        h(
+          'h2',
+          null,
+          'GARAGE',
+          many ? h('span', { class: 'garage-player' }, h('span', { class: 'swatch', style: `background:${player.color}` }), `P${index + 1} · ${player.name}`) : null,
+        ),
+        h('div', { class: 'head-right' }, h('span', { class: 'label' }, 'CASH'), moneyEl),
+      ),
       h(
         'div',
         { class: 'garage-body' },

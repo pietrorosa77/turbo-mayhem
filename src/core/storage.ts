@@ -4,6 +4,7 @@ import {
   CAR_MODELS,
   DIFFICULTIES,
   FIELD_SIZE,
+  MAX_PLAYERS,
   MAX_UPGRADE_LEVEL,
   MAX_WEAPON_LEVEL,
   THEMES,
@@ -16,6 +17,9 @@ import { defaultBindings, sanitizeBindings, type KeyBindings } from './keymap';
 const SAVE_KEY = 'turbo-mayhem-save';
 const SETTINGS_KEY = 'turbo-mayhem-settings';
 
+/** Game pads are numbered 0-3 in the order the browser reports them. */
+export const MAX_PADS = 4;
+
 export interface Settings {
   sound: boolean;
   music: boolean;
@@ -25,11 +29,21 @@ export interface Settings {
   menuSong: 'original' | 'custom';
   /** Name of that file (the file itself lives in IndexedDB), empty when there is none. */
   customSongName: string;
-  /** The keys chosen for each action. */
+  /** The keys chosen for each action, for every player. */
   keys: KeyBindings;
+  /** The game pad each player uses (0-3), or null to play on the keyboard. One entry per player. */
+  pads: (number | null)[];
 }
 
-export const DEFAULT_SETTINGS: Settings = { sound: true, music: true, aids: true, menuSong: 'original', customSongName: '', keys: defaultBindings() };
+export const DEFAULT_SETTINGS: Settings = {
+  sound: true,
+  music: true,
+  aids: true,
+  menuSong: 'original',
+  customSongName: '',
+  keys: defaultBindings(),
+  pads: Array.from({ length: MAX_PLAYERS }, () => null),
+};
 
 function read<T>(key: string): T | null {
   try {
@@ -63,6 +77,7 @@ function isPlayer(p: unknown): boolean {
     isStr(p.name) &&
     isStr(p.color) &&
     isNum(p.money) &&
+    isNum(p.earnings) &&
     isKeyOf(CAR_MODELS, p.modelId) &&
     UPGRADE_ORDER.every((id) => isLevel(upgrades[id], MAX_UPGRADE_LEVEL)) &&
     WEAPON_ORDER.every((id) => isLevel(weapons[id], MAX_WEAPON_LEVEL)) &&
@@ -83,15 +98,20 @@ function isDriver(d: unknown): boolean {
 
 const OUTCOME_FIELDS = ['position', 'points', 'prize', 'cash', 'fastestBonus', 'total', 'kills'];
 
-function isRaceSummary(r: unknown): boolean {
-  if (!isObj(r) || !isObj(r.outcome) || !Array.isArray(r.positions)) return false;
-  const outcome = r.outcome;
+function isOutcome(o: unknown): boolean {
+  return isObj(o) && OUTCOME_FIELDS.every((k) => isNum(o[k]));
+}
+
+/** `humans` is how many people played, so the race holds one result for each of them. */
+function isRaceSummary(r: unknown, humans: number): boolean {
+  if (!isObj(r) || !Array.isArray(r.outcomes) || !Array.isArray(r.positions)) return false;
   return (
     isNum(r.round) &&
     isNum(r.laps) &&
     isStr(r.trackName) &&
     isKeyOf(THEMES, r.theme) &&
-    OUTCOME_FIELDS.every((k) => isNum(outcome[k])) &&
+    r.outcomes.length === humans &&
+    r.outcomes.every(isOutcome) &&
     r.positions.every((p) => isObj(p) && isNum(p.car) && isNum(p.position) && isNum(p.points))
   );
 }
@@ -100,10 +120,11 @@ function isRaceSummary(r: unknown): boolean {
 export function isChampionship(value: unknown): value is Championship {
   if (!isObj(value)) return false;
   const c = value;
+  if (!Array.isArray(c.players) || c.players.length < 1 || c.players.length > MAX_PLAYERS) return false;
+  const humans = c.players.length;
   return (
     c.version === SAVE_VERSION &&
     isNum(c.seed) &&
-    isNum(c.totalEarnings) &&
     isKeyOf(DIFFICULTIES, c.difficulty) &&
     isNum(c.totalRaces) &&
     Number.isInteger(c.totalRaces) &&
@@ -112,23 +133,41 @@ export function isChampionship(value: unknown): value is Championship {
     Number.isInteger(c.round) &&
     c.round >= 0 &&
     c.round <= c.totalRaces &&
-    isPlayer(c.player) &&
+    c.players.every(isPlayer) &&
     Array.isArray(c.drivers) &&
-    c.drivers.length === FIELD_SIZE - 1 &&
+    c.drivers.length === FIELD_SIZE - humans &&
     c.drivers.every(isDriver) &&
     Array.isArray(c.points) &&
     c.points.length === FIELD_SIZE &&
     c.points.every(isNum) &&
     Array.isArray(c.history) &&
-    c.history.every(isRaceSummary)
+    c.history.every((r) => isRaceSummary(r, humans))
   );
 }
 
+/** A season saved when there was only one player: that player becomes a season of one. */
+function upgradeSave(data: unknown): unknown {
+  if (!isObj(data) || data.version !== 1 || !isObj(data.player)) return data;
+  const { player, totalEarnings, history, ...rest } = data;
+  return {
+    ...rest,
+    version: SAVE_VERSION,
+    players: [{ ...player, earnings: isNum(totalEarnings) ? totalEarnings : 0 }],
+    history: Array.isArray(history)
+      ? history.map((race: unknown) => {
+          if (!isObj(race) || !('outcome' in race)) return race;
+          const { outcome, ...others } = race;
+          return { ...others, outcomes: [outcome] };
+        })
+      : history,
+  };
+}
+
 export function loadChampionship(): Championship | null {
-  const data = read<unknown>(SAVE_KEY);
+  const data = upgradeSave(read<unknown>(SAVE_KEY));
   if (!isChampionship(data)) return null;
   // Secret driver names work on old saves too.
-  applyCheat(data.player, false);
+  for (const player of data.players) applyCheat(player, false);
   return data;
 }
 
@@ -144,6 +183,20 @@ export function clearChampionship(): void {
   }
 }
 
+/** One entry per player: a game pad number nobody else uses, or null for the keyboard. */
+export function sanitizePads(value: unknown): (number | null)[] {
+  const pads: (number | null)[] = Array.from({ length: MAX_PLAYERS }, () => null);
+  if (!Array.isArray(value)) return pads;
+  const used = new Set<number>();
+  for (let i = 0; i < MAX_PLAYERS; i++) {
+    const pad: unknown = value[i];
+    if (typeof pad !== 'number' || !Number.isInteger(pad) || pad < 0 || pad >= MAX_PADS || used.has(pad)) continue;
+    used.add(pad);
+    pads[i] = pad;
+  }
+  return pads;
+}
+
 export function loadSettings(): Settings {
   const saved = read<Partial<Settings>>(SETTINGS_KEY) ?? {};
   const settings: Settings = { ...DEFAULT_SETTINGS, ...saved };
@@ -152,6 +205,7 @@ export function loadSettings(): Settings {
   if (typeof settings.customSongName !== 'string') settings.customSongName = '';
   if (settings.menuSong === 'custom' && !settings.customSongName) settings.menuSong = 'original';
   settings.keys = sanitizeBindings(saved.keys);
+  settings.pads = sanitizePads(saved.pads);
   return settings;
 }
 

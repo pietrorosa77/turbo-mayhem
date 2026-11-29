@@ -24,11 +24,8 @@ export function createTitleScreen(app: AppApi): Screen {
 
   if (saved) {
     const done = saved.round >= saved.totalRaces;
-    addButton(
-      'CONTINUE',
-      done ? 'Season complete' : `Race ${saved.round + 1} of ${saved.totalRaces}  ·  ${money(saved.player.money)}`,
-      () => app.continueGame(),
-    );
+    const who = saved.players.length > 1 ? `${saved.players.length} players` : money(saved.players[0]!.money);
+    addButton('CONTINUE', done ? 'Season complete' : `Race ${saved.round + 1} of ${saved.totalRaces}  ·  ${who}`, () => app.continueGame());
   }
   addButton('NEW CHAMPIONSHIP', null, () => app.openSetup());
   addButton('HOW TO PLAY', null, () => app.openHelp());
@@ -103,6 +100,16 @@ export function createTitleScreen(app: AppApi): Screen {
     onRight: switchSong,
   });
 
+  const creditsEl = h('button', { class: 'btn', type: 'button' }, 'CREDITS');
+  list.append(creditsEl);
+  menu.add({
+    el: creditsEl,
+    onActivate: () => {
+      app.sfx('select');
+      app.openCredits();
+    },
+  });
+
   const el = h(
     'div',
     { class: 'screen title' },
@@ -171,16 +178,18 @@ export function createHelpScreen(app: AppApi): Screen {
           row([...keysOf('pause'), key('ESC')], 'Pause'),
           row(keysOf('mute'), 'Sound on / off'),
           row(keysOf('fps'), 'Show the frame rate'),
-          h('p', { class: 'help-note' }, 'These are the keys you have chosen. Change them any time in CONTROLS.'),
+          h('p', { class: 'help-note' }, 'These are the keys of player 1, as you have chosen them. Players 2 to 4 and game pads: see CONTROLS.'),
         ),
         h(
           'div',
           null,
           h('h3', null, 'THE CHAMPIONSHIP'),
           h('ul', { class: 'rules' },
-            h('li', null, 'Every season is a series of races against 14 computer drivers. Each race has a brand new track.'),
+            h('li', null, 'Every season is a series of races against computer drivers - 14 of them on your own. Each race has a brand new track.'),
+            h('li', null, 'Up to 4 players can share the screen: pick PLAYERS when you start a championship. Players 2 to 4 have their own keys (see CONTROLS) or a game pad, and each one has a garage and a wallet of their own.'),
             h('li', null, 'Your finishing position earns prize money and championship points.'),
-            h('li', null, 'Wrecking rivals pays a bounty, and cash and ammo crates lie along the road.'),
+            h('li', null, 'Wrecking rivals pays a bounty. Cash, ammo and repair crates lie along the road.'),
+            h('li', null, 'Grab the violet TIRE for ALL-TERRAIN TIRES: for 12 seconds grass, sand and snow slow you down no more than the road.'),
             h('li', null, 'Spend your money in the garage on engine, tires, armor and better weapons - your rivals get stronger every race.'),
             h('li', null, 'Speed without grip is hard to keep on the road: pair engine upgrades with tires. The garage CONTROL bar shows how well your car holds its line.'),
             h('li', null, 'Driving aids (on by default, switch them in the menus) brake for you when you are about to overshoot a corner.'),

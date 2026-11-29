@@ -1,16 +1,16 @@
 import type { AudioEngine, EngineFeed } from '../core/audio';
-import { bindingLabel, type BindAction, type KeyBindings } from '../core/keymap';
 import { clamp, lerp, wrapAngle } from '../core/math';
 import type { Car } from '../game/car';
-import { CAR_MODELS, KILL_BOUNTY, SIM_DT, THEMES } from '../game/data';
-import type { Pickup, Projectile, Race, RaceEvent } from '../game/race';
+import { ALL_TERRAIN_TIME, CAR_MODELS, KILL_BOUNTY, SIM_DT, THEMES } from '../game/data';
+import type { HumanDriver, Pickup, Projectile, Race, RaceEvent } from '../game/race';
 import { TrackPoint } from '../game/track';
 import { Effects } from './effects';
-import { drawHud, formatTime, type Banner, type FeedItem, type HudKeys } from './hud';
+import { TIRE_COLOR, drawHud, drawSpare, formatTime, type Banner, type FeedItem, type HudKeys, type HudMode } from './hud';
+import { splitLayout, viewScale, type Rect } from './layout';
 import { drawCarSprite } from './sprites';
+import { tilesPerView } from './tileCache';
 import { TrackView, type ViewRect } from './trackView';
 
-const BASE_VIEW_HEIGHT = 720;
 const MAX_STEPS_PER_FRAME = 8;
 /** Camera zoom when standing still and at top speed: zooming out as you speed up shows the corners sooner. */
 const ZOOM_NEAR = 1.0;
@@ -23,6 +23,8 @@ const TILE_ZOOM = 0.85;
 const ENGINE_RANGE = 900;
 const RIVAL_ENGINES = 3;
 const RIVAL_ENGINE_GAIN = 0.55;
+/** Colour of the dividing lines between the views of a shared screen. */
+const DIVIDER = '#05070d';
 
 interface Camera {
   x: number;
@@ -32,11 +34,27 @@ interface Camera {
   ready: boolean;
 }
 
+/** One player's picture of the race: a camera and the messages meant for that player. */
+interface Viewport {
+  /** The car it follows. Without any human playing, this is the leader and changes every few seconds. */
+  car: Car;
+  human: HumanDriver | null;
+  cam: Camera;
+  feed: FeedItem[];
+  /** A message for this player alone (wrecked, finished); it takes the place of the countdown. */
+  banner: Banner | null;
+  wrongTimer: number;
+  stuckTimer: number;
+  resetCooldown: number;
+  /** The part of the world this view showed last frame: what the weather and the tile cache work from. */
+  view: ViewRect;
+}
+
 export interface RaceViewOptions {
   audio: AudioEngine | null;
   hud: boolean;
-  /** The player's keys, asked for again each frame so a change made while paused shows up straight away. */
-  keys: () => KeyBindings;
+  /** What each player's controls are called on screen, asked for again each frame so a change shows up straight away. */
+  keys: (player: number) => HudKeys;
 }
 
 export class RaceView {
@@ -47,22 +65,21 @@ export class RaceView {
 
   private readonly audio: AudioEngine | null;
   private readonly showHud: boolean;
-  private readonly getKeys: () => KeyBindings;
-  private hudKeys: { from: KeyBindings; labels: HudKeys } | null = null;
-  private readonly cam: Camera = { x: 0, y: 0, zoom: 1, shake: 0, ready: false };
+  private readonly getKeys: (player: number) => HudKeys;
+  /** One viewport per human, or a single one following the leader when only the computer drives. */
+  private readonly views: Viewport[];
+  /** The world rectangle of each viewport, in the same order (given to the weather effects). */
+  private readonly worldViews: ViewRect[];
+  private readonly atlases: number;
   private accumulator = 0;
   private alpha = 0;
   private time = 0;
-  private feed: FeedItem[] = [];
+  /** The countdown banner, which everybody sees. */
   private banner: Banner | null = null;
   private hintTimer = 0;
-  private wrongTimer = 0;
-  private stuckTimer = 0;
-  private resetCooldown = 0;
-  private lastView: ViewRect = { x0: 0, y0: 0, x1: 1, y1: 1 };
-  private readonly pt = new TrackPoint();
-  private follow: Car | null = null;
   private followAge = 0;
+  private readonly pt = new TrackPoint();
+  private readonly drawOrder: Car[];
   private readonly engineFeeds: EngineFeed[] = [];
   private readonly feedPool: EngineFeed[] = [];
   private readonly nearbyRivals: { car: Car; d2: number }[] = [];
@@ -72,10 +89,25 @@ export class RaceView {
     this.audio = opts.audio;
     this.showHud = opts.hud;
     this.getKeys = opts.keys;
-    this.trackView = new TrackView(race.track);
+    const makeView = (car: Car, human: HumanDriver | null): Viewport => ({
+      car,
+      human,
+      cam: { x: 0, y: 0, zoom: 1, shake: 0, ready: false },
+      feed: [],
+      banner: null,
+      wrongTimer: 0,
+      stuckTimer: 0,
+      resetCooldown: 0,
+      view: { x0: 0, y0: 0, x1: 1, y1: 1 },
+    });
+    this.views = race.humans.length ? race.humans.map((h) => makeView(h.car, h)) : [makeView(race.order[0] ?? race.cars[0]!, null)];
+    this.worldViews = this.views.map((vp) => vp.view);
+    this.drawOrder = [...race.cars];
+    // Three or four views at once need more tile storage than one.
+    this.atlases = this.views.length >= 3 ? 3 : 2;
+    this.trackView = new TrackView(race.track, this.atlases);
     race.onEvent = (e) => this.onEvent(e);
-    this.follow = race.humanCar ?? race.order[0] ?? race.cars[0]!;
-    this.snapCamera();
+    for (const vp of this.views) this.snapCamera(vp);
   }
 
   dispose(): void {
@@ -84,28 +116,30 @@ export class RaceView {
     this.trackView.dispose();
   }
 
-  get focus(): Car {
-    return this.race.humanCar ?? this.follow ?? this.race.cars[0]!;
-  }
-
   /** Without a human driver the camera tracks the leader, switching only now and then. */
   private updateFollow(dt: number): void {
-    if (this.race.humanCar) return;
+    const vp = this.views[0]!;
+    if (vp.human) return;
     this.followAge += dt;
-    const cur = this.follow;
-    if (!cur || cur.state === 'wrecked' || this.followAge > 9) {
-      this.follow = this.race.order.find((c) => c.state === 'racing') ?? this.race.order[0] ?? null;
+    if (vp.car.state === 'wrecked' || this.followAge > 9) {
+      vp.car = this.race.order.find((c) => c.state === 'racing') ?? this.race.order[0] ?? vp.car;
       this.followAge = 0;
     }
   }
 
-  /** Respawn the human car on the road (the reset key). */
-  requestReset(): void {
-    const car = this.race.humanCar;
-    if (!car || this.race.phase !== 'running' || car.state !== 'racing' || this.resetCooldown > 0) return;
+  /** The view of the human driving `car`, if there is one. */
+  private viewFor(carIndex: number): Viewport | undefined {
+    return this.views.find((vp) => vp.human?.car.index === carIndex);
+  }
+
+  /** Respawn a player's car on the road (the reset key). */
+  requestReset(player: number): void {
+    const vp = this.views[player];
+    const car = vp?.human?.car;
+    if (!vp || !car || this.race.phase !== 'running' || car.state !== 'racing' || vp.resetCooldown > 0) return;
     this.race.respawn(car, false);
-    this.resetCooldown = 4;
-    this.snapCamera();
+    vp.resetCooldown = 4;
+    this.snapCamera(vp);
   }
 
   /* ------------------------------------------------------------------ update */
@@ -114,7 +148,7 @@ export class RaceView {
     if (this.paused) return;
     const dt = Math.min(frameDt, 0.1);
     this.time += dt;
-    this.resetCooldown = Math.max(0, this.resetCooldown - dt);
+    for (const vp of this.views) vp.resetCooldown = Math.max(0, vp.resetCooldown - dt);
 
     this.accumulator += dt;
     let steps = 0;
@@ -127,11 +161,11 @@ export class RaceView {
     this.alpha = this.accumulator / SIM_DT;
 
     this.updateFollow(dt);
-    this.updateCamera(dt);
-    this.fx.update(dt, this.race, this.lastView);
+    for (const vp of this.views) this.updateCamera(vp, dt);
+    this.fx.update(dt, this.race, this.worldViews);
     this.updateMessages(dt);
     this.updateAudio(dt);
-    this.updateDriverState(dt);
+    for (const vp of this.views) this.updateDriverState(vp, dt);
   }
 
   private interpolated(car: Car): { x: number; y: number; a: number } {
@@ -142,32 +176,43 @@ export class RaceView {
     };
   }
 
-  private snapCamera(): void {
-    const f = this.focus;
-    this.cam.x = f.x;
-    this.cam.y = f.y;
-    this.cam.zoom = 1;
-    this.cam.ready = true;
+  private snapCamera(vp: Viewport): void {
+    const f = vp.car;
+    vp.cam.x = f.x;
+    vp.cam.y = f.y;
+    vp.cam.zoom = 1;
+    vp.cam.ready = true;
   }
 
-  private updateCamera(dt: number): void {
-    const f = this.focus;
+  private updateCamera(vp: Viewport, dt: number): void {
+    const f = vp.car;
+    const cam = vp.cam;
     const p = this.interpolated(f);
-    const lead = CAMERA_LEAD;
-    const tx = p.x + f.vx * lead;
-    const ty = p.y + f.vy * lead;
+    // In a small or narrow view the camera may not look further ahead than it can show.
+    const halfW = (vp.view.x1 - vp.view.x0) / 2;
+    const halfH = (vp.view.y1 - vp.view.y0) / 2;
+    const limitX = halfW > 50 ? halfW * 0.4 : Infinity;
+    const limitY = halfH > 50 ? halfH * 0.4 : Infinity;
+    const tx = p.x + clamp(f.vx * CAMERA_LEAD, -limitX, limitX);
+    const ty = p.y + clamp(f.vy * CAMERA_LEAD, -limitY, limitY);
     const zoomTarget = lerp(ZOOM_NEAR, ZOOM_FAR, clamp(f.speed / 560, 0, 1));
-    if (!this.cam.ready) this.snapCamera();
+    if (!cam.ready) this.snapCamera(vp);
     const k = 1 - Math.exp(-6 * dt);
-    this.cam.x += (tx - this.cam.x) * k;
-    this.cam.y += (ty - this.cam.y) * k;
-    this.cam.zoom += (zoomTarget - this.cam.zoom) * (1 - Math.exp(-2.2 * dt));
-    this.cam.shake *= Math.exp(-9 * dt);
+    cam.x += (tx - cam.x) * k;
+    cam.y += (ty - cam.y) * k;
+    cam.zoom += (zoomTarget - cam.zoom) * (1 - Math.exp(-2.2 * dt));
+    cam.shake *= Math.exp(-9 * dt);
   }
 
   private updateMessages(dt: number): void {
-    for (const item of this.feed) item.ttl -= dt;
-    this.feed = this.feed.filter((f) => f.ttl > 0);
+    for (const vp of this.views) {
+      for (const item of vp.feed) item.ttl -= dt;
+      vp.feed = vp.feed.filter((f) => f.ttl > 0);
+      if (vp.banner) {
+        vp.banner.age += dt;
+        if (vp.banner.age > vp.banner.ttl) vp.banner = null;
+      }
+    }
     if (this.banner) {
       this.banner.age += dt;
       if (this.banner.age > this.banner.ttl) this.banner = null;
@@ -179,42 +224,70 @@ export class RaceView {
     const a = this.audio;
     if (!a) return;
     const race = this.race;
-    const f = this.focus;
     const grid = race.phase === 'countdown';
     const feeds = this.engineFeeds;
     feeds.length = 0;
 
-    // On the grid the human can rev the engine before the lights go out.
-    if (f.state === 'racing' && (race.phase === 'running' || grid)) {
-      const throttle = grid && f === race.humanCar ? (race.keys.up ? 1 : 0) : f.input.throttle;
-      feeds.push(this.engineFeed(0, f, f.speed / f.spec.topSpeed, throttle, 1, 0, true));
-    }
+    // Everybody's engine is heard, a little quieter the more of them there are; on the grid the humans can rev
+    // theirs before the lights go out. With two or more players each one is panned to their side of the screen.
+    const n = this.views.length;
+    const gain = n <= 1 ? 1 : n === 2 ? 0.8 : 0.65;
+    let slot = 0;
+    this.views.forEach((vp, i) => {
+      const f = vp.car;
+      if (f.state !== 'racing' || !(race.phase === 'running' || grid)) return;
+      const throttle = grid && vp.human ? (vp.human.keys.up ? 1 : 0) : f.input.throttle;
+      const pan = n <= 1 ? 0 : i % 2 === 0 ? -0.45 : 0.45;
+      feeds.push(this.engineFeed(slot++, f, f.speed / f.spec.topSpeed, throttle, gain, pan, true));
+    });
 
-    // The closest rivals, kept in an insertion-sorted list of at most RIVAL_ENGINES.
+    // The closest rivals to any of the players, kept in an insertion-sorted list of a few.
     const near = this.nearbyRivals;
     near.length = 0;
+    const maxRivals = n <= 1 ? RIVAL_ENGINES : 2;
     if (race.phase !== 'over' && feeds.length) {
       for (const car of race.cars) {
-        if (car === f || car.state !== 'racing') continue;
-        const dx = car.x - f.x;
-        const dy = car.y - f.y;
-        const d2 = dx * dx + dy * dy;
+        if (car.state !== 'racing' || this.views.some((vp) => vp.car === car)) continue;
+        let d2 = Infinity;
+        for (const vp of this.views) {
+          const dx = car.x - vp.car.x;
+          const dy = car.y - vp.car.y;
+          d2 = Math.min(d2, dx * dx + dy * dy);
+        }
         if (d2 > ENGINE_RANGE * ENGINE_RANGE) continue;
         let at = near.length;
         while (at > 0 && near[at - 1]!.d2 > d2) at--;
-        if (at >= RIVAL_ENGINES) continue;
+        if (at >= maxRivals) continue;
         near.splice(at, 0, { car, d2 });
-        if (near.length > RIVAL_ENGINES) near.pop();
+        if (near.length > maxRivals) near.pop();
       }
-      near.forEach(({ car, d2 }, i) => {
+      near.forEach(({ car, d2 }) => {
         const fall = Math.pow(1 - Math.sqrt(d2) / ENGINE_RANGE, 1.6) * RIVAL_ENGINE_GAIN;
-        feeds.push(this.engineFeed(i + 1, car, car.speed / car.spec.topSpeed, car.input.throttle, fall, (car.x - f.x) / 700, false));
+        const pan = (car.x - this.nearestListener(car.x, car.y).x) / 700;
+        feeds.push(this.engineFeed(slot++, car, car.speed / car.spec.topSpeed, car.input.throttle, fall, pan, false));
       });
     }
 
     a.setEngines(feeds, dt);
-    const racing = race.phase === 'running' && f.state === 'racing';
-    a.setSkid(racing ? f.skid * Math.min(1, f.speed / 200) : 0);
+    let skid = 0;
+    if (race.phase === 'running') {
+      for (const vp of this.views) if (vp.car.state === 'racing') skid = Math.max(skid, vp.car.skid * Math.min(1, vp.car.speed / 200));
+    }
+    a.setSkid(skid);
+  }
+
+  /** The car of the viewport closest to a point: the ears that hear what happens there. */
+  private nearestListener(x: number, y: number): Car {
+    let best = this.views[0]!.car;
+    let bestD = Infinity;
+    for (const vp of this.views) {
+      const d = (vp.car.x - x) ** 2 + (vp.car.y - y) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = vp.car;
+      }
+    }
+    return best;
   }
 
   /** Reuses a few feed objects so the audio update does not allocate every frame. */
@@ -230,44 +303,47 @@ export class RaceView {
     return feed;
   }
 
-  private updateDriverState(dt: number): void {
-    const f = this.focus;
+  private updateDriverState(vp: Viewport, dt: number): void {
+    const f = vp.car;
     const race = this.race;
     if (race.phase !== 'running' || f.state !== 'racing' || f.finished) {
-      this.wrongTimer = 0;
-      this.stuckTimer = 0;
+      vp.wrongTimer = 0;
+      vp.stuckTimer = 0;
       return;
     }
     race.track.pointAt(f.loc.s, this.pt);
     const heading = Math.atan2(f.vy, f.vx);
     const wrong = f.speed > 100 && Math.abs(wrapAngle(heading - this.pt.angle)) > 2.2;
-    this.wrongTimer = wrong ? this.wrongTimer + dt : Math.max(0, this.wrongTimer - dt * 2);
-    this.stuckTimer = f.speed < 25 ? this.stuckTimer + dt : 0;
+    vp.wrongTimer = wrong ? vp.wrongTimer + dt : Math.max(0, vp.wrongTimer - dt * 2);
+    vp.stuckTimer = f.speed < 25 ? vp.stuckTimer + dt : 0;
   }
 
   /* ------------------------------------------------------------------ events */
 
+  /** How loud something at (x, y) is for the view of `car`: 1 right next to it, 0 far away. */
+  private loudness(car: Car, x: number, y: number): number {
+    return Math.pow(clamp(1 - Math.hypot(x - car.x, y - car.y) / 1200, 0, 1), 1.4);
+  }
+
+  /** What the players hear of something at (x, y): as loud as for the nearest of them, from the side it is on. */
   private spatial(x: number, y: number): { volume: number; pan: number } {
-    const f = this.focus;
-    const dx = x - f.x;
-    const dy = y - f.y;
-    const d = Math.hypot(dx, dy);
-    return { volume: Math.pow(clamp(1 - d / 1200, 0, 1), 1.4), pan: clamp(dx / 800, -1, 1) };
+    const f = this.nearestListener(x, y);
+    return { volume: this.loudness(f, x, y), pan: clamp((x - f.x) / 800, -1, 1) };
   }
 
-  private shake(amount: number): void {
-    this.cam.shake = Math.min(14, this.cam.shake + amount);
+  private shake(vp: Viewport, amount: number): void {
+    vp.cam.shake = Math.min(14, vp.cam.shake + amount);
   }
 
-  private say(text: string, color = '#ffffff', ttl = 3.6): void {
-    this.feed.push({ text, color, ttl });
-    if (this.feed.length > 6) this.feed.shift();
+  private say(vp: Viewport, text: string, color = '#ffffff', ttl = 3.6): void {
+    vp.feed.push({ text, color, ttl });
+    if (vp.feed.length > 6) vp.feed.shift();
   }
 
   private onEvent(e: RaceEvent): void {
     this.fx.handle(e);
     const a = this.audio;
-    const human = this.race.humanCar;
+    const cars = this.race.cars;
     switch (e.type) {
       case 'countdown':
         a?.play('beep');
@@ -281,7 +357,7 @@ export class RaceView {
       case 'shot': {
         if (!a) break;
         const s = this.spatial(e.x, e.y);
-        const own = human && e.car === human.index;
+        const own = this.race.humanOf(cars[e.car]!) !== undefined;
         const vol = own ? 1 : s.volume * 0.8;
         if (e.weapon === 'gun') a.play('gun', { volume: vol * 0.8, pan: s.pan });
         else if (e.weapon === 'laser') a.play('laser', { volume: vol, pan: s.pan });
@@ -293,14 +369,16 @@ export class RaceView {
       case 'explosion': {
         const s = this.spatial(e.x, e.y);
         a?.play(e.radius > 100 ? 'bigExplosion' : 'explosion', { volume: s.volume, pan: s.pan });
-        this.shake(clamp((e.radius / 110) * s.volume * 9, 0, 9));
+        // Every view shakes by how close the blast was to it.
+        for (const vp of this.views) this.shake(vp, clamp((e.radius / 110) * this.loudness(vp.car, e.x, e.y) * 9, 0, 9));
         break;
       }
       case 'hit': {
         const s = this.spatial(e.x, e.y);
-        if (human && e.car === human.index) {
+        const vp = this.viewFor(e.car);
+        if (vp) {
           a?.play('hit', { volume: 0.9, pan: s.pan });
-          this.shake(2.5);
+          this.shake(vp, 2.5);
         } else {
           a?.play('hit', { volume: s.volume * 0.5, pan: s.pan });
         }
@@ -310,55 +388,65 @@ export class RaceView {
         const s = this.spatial(e.x, e.y);
         const strength = clamp(e.strength / 400, 0.2, 1);
         a?.play(e.wall ? 'wall' : 'bump', { volume: s.volume * strength, pan: s.pan });
-        if (human && e.car === human.index) this.shake(clamp(e.strength / 70, 0, 8));
+        const vp = this.viewFor(e.car);
+        if (vp) this.shake(vp, clamp(e.strength / 70, 0, 8));
         break;
       }
       case 'wreck': {
-        const car = this.race.cars[e.car]!;
-        const killer = e.by >= 0 ? this.race.cars[e.by] : undefined;
+        const car = cars[e.car]!;
+        const killer = e.by >= 0 ? cars[e.by] : undefined;
         const s = this.spatial(e.x, e.y);
         a?.play('wreck', { volume: s.volume, pan: s.pan });
-        if (human && car === human) {
-          this.banner = { text: 'WRECKED!', sub: killer ? `by ${killer.name}` : undefined, color: '#ff5d5d', age: 0, ttl: 1.7, pop: true };
-          this.shake(9);
-        } else if (human && killer === human) {
-          this.say(`You wrecked ${car.name}  +$${KILL_BOUNTY}`, '#ffd23f');
-        } else if (killer) {
-          this.say(`${killer.name} wrecked ${car.name}`, 'rgba(255,255,255,0.8)', 2.6);
-        } else {
-          this.say(`${car.name} crashed out`, 'rgba(255,255,255,0.7)', 2.4);
+        for (const vp of this.views) {
+          const mine = vp.human?.car;
+          if (mine && car === mine) {
+            vp.banner = { text: 'WRECKED!', sub: killer ? `by ${killer.name}` : undefined, color: '#ff5d5d', age: 0, ttl: 1.7, pop: true };
+            this.shake(vp, 9);
+          } else if (mine && killer === mine) {
+            this.say(vp, `You wrecked ${car.name}  +$${KILL_BOUNTY}`, '#ffd23f');
+          } else if (killer) {
+            this.say(vp, `${killer.name} wrecked ${car.name}`, 'rgba(255,255,255,0.8)', 2.6);
+          } else {
+            this.say(vp, `${car.name} crashed out`, 'rgba(255,255,255,0.7)', 2.4);
+          }
         }
         break;
       }
       case 'pickup': {
-        if (!human || e.car !== human.index) break;
+        const vp = this.viewFor(e.car);
+        if (!vp) break;
         if (e.kind === 'cash') {
           a?.play('cash');
-          this.say(`+$${e.value}`, '#ffd23f', 2);
+          this.say(vp, `+$${e.value}`, '#ffd23f', 2);
         } else if (e.kind === 'ammo') {
           a?.play('ammo');
-          this.say('AMMO', '#7ad7ff', 2);
+          this.say(vp, 'AMMO', '#7ad7ff', 2);
+        } else if (e.kind === 'tires') {
+          a?.play('repair');
+          this.say(vp, `ALL-TERRAIN TIRES  ${e.value}s`, TIRE_COLOR, 2.6);
         } else {
           a?.play('repair');
-          this.say('REPAIRED', '#7dff9a', 2);
+          this.say(vp, 'REPAIRED', '#7dff9a', 2);
         }
         break;
       }
       case 'lap': {
-        if (!human || e.car !== human.index) break;
+        const vp = this.viewFor(e.car);
+        if (!vp) break;
         a?.play('lap');
         const left = this.race.laps - e.lap;
-        this.say(`${left > 0 ? `LAP ${e.lap + 1}` : 'FINAL'}  ${formatTime(e.time)}${e.best ? '  BEST!' : ''}`, e.best ? '#9fe3ff' : '#ffffff', 3.2);
+        this.say(vp, `${left > 0 ? `LAP ${e.lap + 1}` : 'FINAL'}  ${formatTime(e.time)}${e.best ? '  BEST!' : ''}`, e.best ? '#9fe3ff' : '#ffffff', 3.2);
         break;
       }
       case 'finish': {
-        if (!human || e.car !== human.index) break;
+        const vp = this.viewFor(e.car);
+        if (!vp) break;
         a?.play('finish');
-        this.banner = { text: 'FINISH!', sub: `You took position ${e.position} at the line`, color: '#ffd23f', age: 0, ttl: 3.2, pop: true };
+        vp.banner = { text: 'FINISH!', sub: `You took position ${e.position} at the line`, color: '#ffd23f', age: 0, ttl: 3.2, pop: true };
         break;
       }
       case 'spin': {
-        const car = this.race.cars[e.car]!;
+        const car = cars[e.car]!;
         const s = this.spatial(car.x, car.y);
         a?.play('spin', { volume: s.volume * 0.7, pan: s.pan });
         break;
@@ -372,35 +460,101 @@ export class RaceView {
 
   render(ctx: CanvasRenderingContext2D, W: number, H: number): void {
     const race = this.race;
+    const n = this.views.length;
+    const layout = splitLayout(n, W, H);
+    if (n > 1) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = DIVIDER;
+      ctx.fillRect(0, 0, W, H);
+    }
+    // Cars are drawn in the same order in every view: wrecks underneath, the players' cars on top.
+    this.drawOrder.sort(
+      (a, b) => (a.state === 'wrecked' ? 0 : 1) - (b.state === 'wrecked' ? 0 : 1) || (a.human ? 1 : 0) - (b.human ? 1 : 0),
+    );
+    const humans = race.humans.map((h) => h.car);
+    const mode: HudMode = n <= 1 ? 'solo' : layout.spare ? 'spare' : 'split';
+    // All the views ask the tile cache for the same layout, so none of them makes it rebuild what another one needs.
+    const first = layout.views[0]!;
+    const tileBase = viewScale(first.w, first.h, n);
+    const tiles = {
+      ppu: tileBase * TILE_ZOOM,
+      spanW: first.w / (tileBase * ZOOM_FAR),
+      spanH: first.h / (tileBase * ZOOM_FAR),
+      maxTiles: tilesPerView(n, this.atlases),
+    };
+
+    layout.views.forEach((rect, i) => {
+      const vp = this.views[i]!;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, rect.x, rect.y);
+      if (n > 1) {
+        ctx.beginPath();
+        ctx.rect(0, 0, rect.w, rect.h);
+        ctx.clip();
+      }
+      this.renderWorld(ctx, vp, rect, viewScale(rect.w, rect.h, n), tiles, i === 0);
+      if (this.showHud) this.renderHud(ctx, vp, rect, mode, humans);
+      ctx.restore();
+    });
+
+    const spare = layout.spare;
+    if (spare && this.showHud) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, spare.x, spare.y);
+      ctx.beginPath();
+      ctx.rect(0, 0, spare.w, spare.h);
+      ctx.clip();
+      drawSpare(ctx, spare.w, spare.h, race, this.trackView, humans);
+      ctx.restore();
+    }
+  }
+
+  /** The world as one player sees it, drawn into the rectangle at the origin of the current transform. */
+  private renderWorld(
+    ctx: CanvasRenderingContext2D,
+    vp: Viewport,
+    rect: Rect,
+    base: number,
+    tiles: { ppu: number; spanW: number; spanH: number; maxTiles: number },
+    firstView: boolean,
+  ): void {
+    const race = this.race;
     const theme = THEMES[race.track.theme];
-    const cam = this.cam;
-    const base = H / BASE_VIEW_HEIGHT;
+    const cam = vp.cam;
+    const { w, h } = rect;
     const scale = base * cam.zoom;
-    const halfW = W / 2 / scale;
-    const halfH = H / 2 / scale;
-    const view: ViewRect = { x0: cam.x - halfW, y0: cam.y - halfH, x1: cam.x + halfW, y1: cam.y + halfH };
-    this.lastView = view;
+    const halfW = w / 2 / scale;
+    const halfH = h / 2 / scale;
+    const view = vp.view;
+    view.x0 = cam.x - halfW;
+    view.y0 = cam.y - halfH;
+    view.x1 = cam.x + halfW;
+    view.y1 = cam.y + halfH;
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = theme.ground;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(0, 0, w, h);
 
-    const sx = (Math.random() - 0.5) * 2 * cam.shake * (H / 900);
-    const sy = (Math.random() - 0.5) * 2 * cam.shake * (H / 900);
+    const sx = (Math.random() - 0.5) * 2 * cam.shake * (h / 900);
+    const sy = (Math.random() - 0.5) * 2 * cam.shake * (h / 900);
     ctx.save();
-    ctx.translate(W / 2 + sx, H / 2 + sy);
+    ctx.translate(w / 2 + sx, h / 2 + sy);
     ctx.scale(scale, scale);
     ctx.translate(-cam.x, -cam.y);
 
-    const f = this.focus;
-    this.trackView.drawCached(ctx, view, scale, {
-      ppu: base * TILE_ZOOM,
-      spanW: W / (base * ZOOM_FAR),
-      spanH: H / (base * ZOOM_FAR),
-      lookX: f.vx * 1.2,
-      lookY: f.vy * 1.2,
-      budgetMs: race.phase === 'countdown' ? 10 : 2.5,
-    });
+    const f = vp.car;
+    this.trackView.drawCached(
+      ctx,
+      view,
+      scale,
+      {
+        ...tiles,
+        lookX: f.vx * 1.2,
+        lookY: f.vy * 1.2,
+        // The views share the time the cache may spend building tiles ahead.
+        budgetMs: (race.phase === 'countdown' ? 10 : 2.5) / this.views.length,
+      },
+      firstView,
+    );
     this.fx.drawSkids(ctx, view);
     this.drawPickups(ctx, view);
     this.drawGroundWeapons(ctx, view);
@@ -410,46 +564,31 @@ export class RaceView {
     this.fx.drawParticles(ctx, view);
     this.trackView.drawTop(ctx, view);
     ctx.restore();
-
-    if (this.showHud) {
-      const f = this.focus;
-      drawHud(ctx, W, H, {
-        race,
-        focus: f,
-        trackView: this.trackView,
-        feed: this.feed,
-        banner: this.banner,
-        showHints: this.hintTimer > 0 || race.phase === 'countdown',
-        skipHint: !!race.humanCar?.finished && race.phase === 'running',
-        wrongWay: this.wrongTimer > 0.8,
-        stuckHint: this.stuckTimer > 3,
-        autoBrake: race.assisting > 0 && f === race.humanCar,
-        keys: this.keyLabels(),
-        time: this.time,
-      });
-    }
   }
 
-  /** What to print on the HUD for each key. Rebuilt only when the player has changed their keys. */
-  private keyLabels(): HudKeys {
-    const bindings = this.getKeys();
-    if (this.hudKeys?.from !== bindings) {
-      const label = (action: BindAction): string => bindingLabel(bindings, action);
-      this.hudKeys = {
-        from: bindings,
-        labels: {
-          accel: label('accel'),
-          brake: label('brake'),
-          left: label('steerL'),
-          right: label('steerR'),
-          front: label('front'),
-          rear: label('rear'),
-          mine: label('mine'),
-          reset: label('reset'),
-        },
-      };
-    }
-    return this.hudKeys.labels;
+  private renderHud(ctx: CanvasRenderingContext2D, vp: Viewport, rect: Rect, mode: HudMode, humans: Car[]): void {
+    const race = this.race;
+    const f = vp.car;
+    const human = vp.human;
+    const allFinished = humans.length > 0 && humans.every((c) => c.finished);
+    drawHud(ctx, rect.w, rect.h, {
+      race,
+      focus: f,
+      humans,
+      trackView: this.trackView,
+      feed: vp.feed,
+      banner: vp.banner ?? this.banner,
+      mode,
+      tag: mode === 'solo' || !human ? null : `P${human.player + 1}  ${f.name.toUpperCase()}`,
+      showHints: this.hintTimer > 0 || race.phase === 'countdown',
+      skipHint: allFinished && race.phase === 'running',
+      waiting: mode !== 'solo' && f.finished && !allFinished && race.phase === 'running',
+      wrongWay: vp.wrongTimer > 0.8,
+      stuckHint: vp.stuckTimer > 3,
+      autoBrake: !!human && human.assisting > 0,
+      keys: this.getKeys(human ? human.player : 0),
+      time: this.time,
+    });
   }
 
   private visible(view: ViewRect, x: number, y: number, m: number): boolean {
@@ -464,7 +603,7 @@ export class RaceView {
   }
 
   private drawPickup(ctx: CanvasRenderingContext2D, p: Pickup): void {
-    const color = p.kind === 'cash' ? '#ffd23f' : p.kind === 'ammo' ? '#4cc3ff' : '#4cff8a';
+    const color = p.kind === 'cash' ? '#ffd23f' : p.kind === 'ammo' ? '#4cc3ff' : p.kind === 'tires' ? TIRE_COLOR : '#4cff8a';
     const bob = Math.sin(this.time * 4 + p.x * 0.01) * 2;
     ctx.save();
     ctx.translate(p.x, p.y + bob);
@@ -490,6 +629,8 @@ export class RaceView {
       ctx.stroke();
       ctx.fillStyle = '#0b2b3d';
       for (const x of [-6, 0, 6]) ctx.fillRect(x - 1.6, -7, 3.2, 14);
+    } else if (p.kind === 'tires') {
+      this.drawTire(ctx);
     } else {
       ctx.beginPath();
       ctx.arc(0, 0, 13, 0, Math.PI * 2);
@@ -502,6 +643,45 @@ export class RaceView {
       ctx.fillText(p.kind === 'cash' ? '$' : '+', 0, 1);
     }
     ctx.restore();
+  }
+
+  /** The tire power-up, seen from above and turning slowly: black rubber with a tread, a steel rim and four bolts. */
+  private drawTire(ctx: CanvasRenderingContext2D): void {
+    const TAU = Math.PI * 2;
+    ctx.rotate(this.time * 1.6);
+    ctx.fillStyle = '#16161b';
+    ctx.beginPath();
+    ctx.arc(0, 0, 15.5, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    // A dashed ring is the row of tread blocks.
+    ctx.strokeStyle = '#4a4a55';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([3.4, 3.4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 13, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = TIRE_COLOR;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 9.2, 0, TAU);
+    ctx.stroke();
+    ctx.fillStyle = '#c3c8d4';
+    ctx.beginPath();
+    ctx.arc(0, 0, 6.6, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#16161b';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.4, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#5b606d';
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + Math.PI / 4;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 4.4, Math.sin(a) * 4.4, 0.95, 0, TAU);
+      ctx.fill();
+    }
   }
 
   private drawGroundWeapons(ctx: CanvasRenderingContext2D, view: ViewRect): void {
@@ -575,17 +755,16 @@ export class RaceView {
   }
 
   private drawCars(ctx: CanvasRenderingContext2D, view: ViewRect): void {
-    const human = this.race.humanCar;
-    const cars = [...this.race.cars].sort(
-      (a, b) => (a.state === 'wrecked' ? 0 : 1) - (b.state === 'wrecked' ? 0 : 1) || (a === human ? 1 : 0) - (b === human ? 1 : 0),
-    );
-    for (const car of cars) {
+    for (const car of this.drawOrder) {
       const p = this.interpolated(car);
       if (!this.visible(view, p.x, p.y, 80)) continue;
       this.drawCar(ctx, car, p.x, p.y, p.a);
     }
-    if (human) {
+    // A bobbing arrow over each human car at the start, with the player's number when several people play.
+    const many = this.race.humans.length > 1;
+    for (const { car: human, player } of this.race.humans) {
       const p = this.interpolated(human);
+      if (!this.visible(view, p.x, p.y, 80)) continue;
       const showMarker = this.race.phase === 'countdown' || this.race.time < 5 || human.invuln > 0.3;
       if (showMarker && human.state === 'racing') {
         const bob = Math.sin(this.time * 6) * 3;
@@ -601,6 +780,16 @@ export class RaceView {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        if (many) {
+          ctx.font = '900 15px "Segoe UI", Arial, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'alphabetic';
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = 3.5;
+          ctx.strokeText(`P${player + 1}`, 0, -13);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(`P${player + 1}`, 0, -13);
+        }
         ctx.restore();
       }
     }
@@ -609,6 +798,7 @@ export class RaceView {
   private drawCar(ctx: CanvasRenderingContext2D, car: Car, x: number, y: number, a: number): void {
     const L = car.spec.length;
     const W = car.spec.width;
+    if (car.terrain > 0 && car.state === 'racing') this.drawTerrainRing(ctx, car, x, y);
     ctx.save();
     ctx.translate(x + 3.5, y + 4.5);
     ctx.rotate(a);
@@ -635,6 +825,24 @@ export class RaceView {
       ctx.roundRect(-L / 2, -W / 2, L, W, 6);
       ctx.fill();
     }
+    ctx.restore();
+  }
+
+  /** While the all-terrain tires last, a turning ring of tread marks around the car (blinking as time runs out). */
+  private drawTerrainRing(ctx: CanvasRenderingContext2D, car: Car, x: number, y: number): void {
+    if (car.terrain < ALL_TERRAIN_TIME && car.terrain < 3 && Math.floor(this.time * 5) % 2 === 0) return;
+    const r = car.spec.length * 0.66;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(this.time * 2.2);
+    ctx.strokeStyle = TIRE_COLOR;
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'butt';
+    ctx.setLineDash([7, 7]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
   }
 

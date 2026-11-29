@@ -1,6 +1,7 @@
 import { clamp } from '../core/math';
+import type { ControlLabels } from '../core/controls';
 import type { Car } from '../game/car';
-import { FIELD_SIZE, WEAPONS } from '../game/data';
+import { ALL_TERRAIN_TIME, FIELD_SIZE, WEAPONS } from '../game/data';
 import type { Race } from '../game/race';
 import { drawWeaponIcon } from './sprites';
 import type { TrackView } from './trackView';
@@ -21,25 +22,30 @@ export interface Banner {
   pop?: boolean;
 }
 
-export interface HudKeys {
-  accel: string;
-  brake: string;
-  left: string;
-  right: string;
-  front: string;
-  rear: string;
-  mine: string;
-  reset: string;
-}
+export type HudKeys = ControlLabels;
+
+/**
+ * How much of the HUD fits: `solo` has everything, `split` is one of several views of a shared screen (a smaller
+ * minimap, no standings), and `spare` is a split view whose minimap and standings are shown in a free cell instead.
+ */
+export type HudMode = 'solo' | 'split' | 'spare';
 
 export interface HudState {
   race: Race;
+  /** The car this view belongs to. */
   focus: Car;
+  /** Every human car, marked on the minimap. */
+  humans: readonly Car[];
   trackView: TrackView;
   feed: FeedItem[];
   banner: Banner | null;
+  mode: HudMode;
+  /** Whose view this is, when the screen is shared: "P2" and the name, in the car's colour. */
+  tag: string | null;
   showHints: boolean;
   skipHint: boolean;
+  /** The player has finished and the others have not. */
+  waiting: boolean;
   wrongWay: boolean;
   stuckHint: boolean;
   /** The driving aid is braking for the player right now. */
@@ -100,21 +106,36 @@ function outlined(ctx: CanvasRenderingContext2D, s: string, x: number, y: number
   ctx.fillText(s, x, y);
 }
 
+/**
+ * Draws the HUD of one view into the rectangle at the origin of the current transform, W x H pixels big. The caller
+ * has already moved the origin to the view and clipped to it, so several views can share the screen.
+ */
 export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: HudState): void {
-  const k = clamp(Math.min(H / 900, W / 1280), 0.42, 1.6);
+  const k = hudScale(W, H);
   const { race, focus } = s;
   ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
 
   drawPosition(ctx, k, s);
-  drawMinimap(ctx, W, k, s);
+  if (s.tag) drawTag(ctx, k, s.tag, focus.color);
+  if (s.mode === 'solo') {
+    const pw = 206 * k;
+    const ph = 150 * k;
+    const x = W - pw - 16 * k;
+    drawMinimap(ctx, x, 16 * k, pw, ph, k, s.race, s.trackView, focus, s.humans);
+    drawLeaderboard(ctx, x, 16 * k + ph + 8 * k, pw, k, race, [focus], 5);
+  } else if (s.mode === 'split') {
+    const pw = 150 * k;
+    const ph = 110 * k;
+    drawMinimap(ctx, W - pw - 14 * k, 14 * k, pw, ph, k * 0.78, s.race, s.trackView, focus, s.humans);
+  }
   drawSpeedometer(ctx, H, k, focus);
-  if (s.autoBrake) drawAutoBrake(ctx, H, k);
+  drawBadges(ctx, H, k, s);
   drawWeapons(ctx, W, H, k, focus, s.time, s.keys);
   drawCash(ctx, W, k, focus, race);
   drawFeed(ctx, W, k, s.feed);
   if (s.showHints) drawHints(ctx, W, H, k, s.keys);
   if (s.skipHint) outlined(ctx, 'PRESS  ENTER  FOR  RESULTS', W / 2, H - 170 * k, 20 * k, '#ffe08a');
+  else if (s.waiting) outlined(ctx, 'FINISHED  -  WAITING  FOR  THE  OTHERS', W / 2, H - 170 * k, 17 * k, '#ffe08a');
   if (s.banner) drawBanner(ctx, W, H, k, s.banner);
   if (s.wrongWay && race.phase === 'running' && focus.state === 'racing') {
     const blink = Math.floor(s.time * 3) % 2 === 0;
@@ -124,6 +145,47 @@ export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
     outlined(ctx, `STUCK?  PRESS  ${s.keys.reset}  TO RESET`, W / 2, H * 0.36, 22 * k, '#ffe08a');
   }
   ctx.restore();
+}
+
+/** HUD size for a view of W x H pixels: the same layout, scaled to fit. */
+export function hudScale(W: number, H: number): number {
+  return clamp(Math.min(H / 900, W / 1280), 0.42, 1.6);
+}
+
+/**
+ * The minimap and the standings, in a cell of the screen that no player is using (three players on a 2x2 grid).
+ * Draws from the origin of the current transform, like the HUD of a view.
+ */
+export function drawSpare(ctx: CanvasRenderingContext2D, W: number, H: number, race: Race, trackView: TrackView, humans: readonly Car[]): void {
+  const k = clamp(Math.min(H / 900, W / 1280), 0.42, 1.6);
+  ctx.save();
+  const gap = 12 * k;
+  const pw = Math.min(W - gap * 2, 330 * k);
+  const x = (W - pw) / 2;
+  const rows = 8;
+  const rowH = 19 * k;
+  const boardH = (rows + humans.length) * rowH + 10 * k;
+  const ph = Math.max(90 * k, Math.min(H - gap * 3 - boardH, pw * 0.72));
+  drawMinimap(ctx, x, gap, pw, ph, k * 1.25, race, trackView, null, humans);
+  drawLeaderboard(ctx, x, gap * 2 + ph, pw, k, race, humans, rows);
+  ctx.restore();
+}
+
+function drawTag(ctx: CanvasRenderingContext2D, k: number, label: string, color: string): void {
+  ctx.font = `italic 800 ${14 * k}px ${FONT}`;
+  const w = ctx.measureText(label).width + 34 * k;
+  const h = 24 * k;
+  const x = 16 * k;
+  const y = 16 * k + 104 * k + 8 * k;
+  panel(ctx, x, y, w, h, h / 2, 0.6);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x + 13 * k, y + h / 2, 5.5 * k, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.5 * k;
+  ctx.stroke();
+  text(ctx, label, x + 25 * k, y + h * 0.7, 14 * k, '#ffffff', 'left', '800');
 }
 
 function drawPosition(ctx: CanvasRenderingContext2D, k: number, s: HudState): void {
@@ -145,12 +207,22 @@ function drawPosition(ctx: CanvasRenderingContext2D, k: number, s: HudState): vo
   text(ctx, `BEST ${formatTime(focus.bestLap)}`, cx, y + 86 * k, 12 * k, 'rgba(255,255,255,0.6)', 'center');
 }
 
-function drawMinimap(ctx: CanvasRenderingContext2D, W: number, k: number, s: HudState): void {
-  const { race, focus, trackView } = s;
-  const pw = 206 * k;
-  const ph = 150 * k;
-  const x = W - pw - 16 * k;
-  const y = 16 * k;
+/**
+ * The track outline with every car on it, in the panel at (x, y). `own` is the car this view belongs to (drawn
+ * biggest); the other humans are ringed so each player can find themselves and the rest of the party.
+ */
+function drawMinimap(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  pw: number,
+  ph: number,
+  k: number,
+  race: Race,
+  trackView: TrackView,
+  own: Car | null,
+  humans: readonly Car[],
+): void {
   panel(ctx, x, y, pw, ph, 12 * k);
 
   const b = race.track.bounds;
@@ -178,7 +250,7 @@ function drawMinimap(ctx: CanvasRenderingContext2D, W: number, k: number, s: Hud
   ctx.fillRect(ox + race.track.x[0]! * sc - 5 * k, oy + race.track.y[0]! * sc - 1.5 * k, 10 * k, 3 * k);
 
   for (const car of race.cars) {
-    if (car === focus) continue;
+    if (car === own || humans.includes(car)) continue;
     const cx = ox + car.x * sc;
     const cy = oy + car.y * sc;
     ctx.fillStyle = car.state === 'wrecked' ? '#6b6b72' : car.color;
@@ -189,28 +261,30 @@ function drawMinimap(ctx: CanvasRenderingContext2D, W: number, k: number, s: Hud
     ctx.lineWidth = 1;
     ctx.stroke();
   }
-  const fx = ox + focus.x * sc;
-  const fy = oy + focus.y * sc;
-  ctx.fillStyle = focus.color;
-  ctx.beginPath();
-  ctx.arc(fx, fy, 5 * k, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 2 * k;
-  ctx.stroke();
-
-  drawLeaderboard(ctx, x, y + ph + 8 * k, pw, k, s);
+  // Players last, so they are never hidden behind the computer drivers.
+  const players = own && !humans.includes(own) ? [...humans, own] : humans;
+  for (const car of players) {
+    const big = car === own || humans.length <= 1;
+    ctx.fillStyle = car.color;
+    ctx.beginPath();
+    ctx.arc(ox + car.x * sc, oy + car.y * sc, (big ? 5 : 4.2) * k, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = (big ? 2 : 1.5) * k;
+    ctx.stroke();
+  }
 }
 
-function drawLeaderboard(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, k: number, s: HudState): void {
-  const { race, focus } = s;
+/** The first `count` places, then any of `focus` (the cars to highlight) that are further back. */
+function drawLeaderboard(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, k: number, race: Race, focus: readonly Car[], count: number): void {
   const rowH = 19 * k;
-  const rows = race.order.slice(0, 5);
-  if (!rows.includes(focus)) rows.push(focus);
+  const rows = race.order.slice(0, count);
+  for (const car of focus) if (!rows.includes(car)) rows.push(car);
   panel(ctx, x, y, w, rows.length * rowH + 10 * k, 10 * k, 0.45);
   rows.forEach((car, i) => {
     const ry = y + 5 * k + i * rowH;
-    if (car === focus) {
+    const highlighted = focus.includes(car);
+    if (highlighted) {
       ctx.fillStyle = 'rgba(255,210,63,0.22)';
       ctx.fillRect(x + 4 * k, ry, w - 8 * k, rowH);
     }
@@ -218,18 +292,60 @@ function drawLeaderboard(ctx: CanvasRenderingContext2D, x: number, y: number, w:
     ctx.fillStyle = car.color;
     ctx.fillRect(x + 34 * k, ry + 4 * k, 9 * k, 11 * k);
     const name = car.name.length > 15 ? `${car.name.slice(0, 14)}…` : car.name;
-    text(ctx, name, x + 50 * k, ry + 14 * k, 12.5 * k, car === focus ? '#ffd23f' : 'rgba(255,255,255,0.88)', 'left', '700', false);
+    text(ctx, name, x + 50 * k, ry + 14 * k, 12.5 * k, highlighted ? '#ffd23f' : 'rgba(255,255,255,0.88)', 'left', '700', false);
     if (car.state === 'wrecked') text(ctx, '✖', x + w - 12 * k, ry + 14 * k, 12 * k, '#ff6b6b', 'right', '700', false);
     else if (car.finished) text(ctx, '🏁', x + w - 10 * k, ry + 14 * k, 12 * k, '#ffffff', 'right', '700', false);
   });
 }
 
+/** Little pills above the speedometer: the all-terrain tires with their time left, and the driving aid braking. */
+function drawBadges(ctx: CanvasRenderingContext2D, H: number, k: number, s: HudState): void {
+  let bottom = H - 96 * k - 16 * k - 8 * k;
+  if (s.focus.terrain > 0) bottom -= drawTerrainBadge(ctx, 16 * k, bottom, k, s.focus.terrain, s.time);
+  if (s.autoBrake) drawAutoBrake(ctx, bottom, k);
+}
+
+/** The colour of the all-terrain tires, on the road, on the HUD and around the car. */
+export const TIRE_COLOR = '#b57bff';
+
+function drawTerrainBadge(ctx: CanvasRenderingContext2D, x: number, bottom: number, k: number, left: number, time: number): number {
+  const w = 178 * k;
+  const h = 30 * k;
+  const y = bottom - h;
+  // The last few seconds blink, like a warning.
+  if (left < 3 && Math.floor(time * 4) % 2 === 0) ctx.globalAlpha = 0.5;
+  panel(ctx, x, y, w, h, h / 2, 0.72);
+  const cx = x + 17 * k;
+  const cy = y + h / 2;
+  ctx.fillStyle = '#17171c';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 9.5 * k, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = TIRE_COLOR;
+  ctx.lineWidth = 2 * k;
+  ctx.stroke();
+  ctx.fillStyle = '#d9dce3';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 3.4 * k, 0, Math.PI * 2);
+  ctx.fill();
+  text(ctx, 'ALL-TERRAIN', x + 34 * k, y + h * 0.62, 12 * k, '#ffffff', 'left', '800');
+  text(ctx, `${Math.ceil(left)}s`, x + w - 14 * k, y + h * 0.62, 13 * k, TIRE_COLOR, 'right', '900');
+  const bx = x + 34 * k;
+  const bw = w - 34 * k - 14 * k;
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(bx, y + h - 8 * k, bw, 3 * k);
+  ctx.fillStyle = TIRE_COLOR;
+  ctx.fillRect(bx, y + h - 8 * k, bw * clamp(left / ALL_TERRAIN_TIME, 0, 1), 3 * k);
+  ctx.globalAlpha = 1;
+  return h + 6 * k;
+}
+
 /** Small pill above the speedometer so the player knows the car is braking by itself. */
-function drawAutoBrake(ctx: CanvasRenderingContext2D, H: number, k: number): void {
+function drawAutoBrake(ctx: CanvasRenderingContext2D, bottom: number, k: number): void {
   const w = 150 * k;
   const h = 26 * k;
   const x = 16 * k;
-  const y = H - 96 * k - 16 * k - h - 8 * k;
+  const y = bottom - h;
   ctx.fillStyle = 'rgba(255,170,40,0.92)';
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, h / 2);
@@ -349,7 +465,7 @@ function drawHints(ctx: CanvasRenderingContext2D, W: number, H: number, k: numbe
   const items = [
     `${keys.accel} GAS`,
     `${keys.brake} BRAKE / REVERSE`,
-    `${keys.left} ${keys.right} STEER`,
+    `${keys.steer} STEER`,
     `${keys.front} FRONT GUN`,
     `${keys.rear} REAR GUN`,
     `${keys.mine} DROP MINE`,

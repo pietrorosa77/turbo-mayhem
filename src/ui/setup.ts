@@ -5,95 +5,133 @@ import {
   CAR_MODEL_ORDER,
   DIFFICULTIES,
   DIFFICULTY_ORDER,
+  MAX_PLAYERS,
   SEASON_LENGTHS,
 } from '../game/data';
 import { carPreviewUrl } from '../render/sprites';
 import { append, clear, h } from './dom';
 import { Menu } from './menu';
+import { selector, type Selector } from './selector';
 import type { AppApi, Screen } from './types';
 
-interface Selector {
-  el: HTMLElement;
-  refresh: () => void;
-  step: (dir: number) => void;
+/** What one person chose: indexes into the car and color lists, and a driver name. */
+interface Pick {
+  model: number;
+  color: number;
+  name: string;
 }
 
-function selector(label: string, render: () => (string | Node)[], step: (dir: number) => void): Selector {
-  const value = h('div', { class: 'sel-value' });
-  const arrow = (dir: number, glyph: string): HTMLElement =>
-    h('button', {
-      class: 'arrow',
-      type: 'button',
-      tabindex: -1,
-      onclick: (e: Event) => {
-        e.stopPropagation();
-        step(dir);
-        (e.currentTarget as HTMLElement).blur();
-      },
-    }, glyph);
-  const el = h('div', { class: 'row selector' }, h('span', { class: 'row-label' }, label), arrow(-1, '◀'), value, arrow(1, '▶'));
-  const refresh = (): void => {
-    clear(value);
-    append(value, render());
-  };
-  refresh();
-  return { el, refresh, step };
-}
+const wrap = (v: number, dir: number, n: number): number => (((v + dir) % n) + n) % n;
 
 export function createSetupScreen(app: AppApi): Screen {
-  let model = 0;
-  let color = 0;
+  let count = 1;
+  /** The player whose car, color and name are on screen. */
+  let who = 0;
   let diff = 1;
   let season = 2;
+  const picks: Pick[] = Array.from({ length: MAX_PLAYERS }, (_, i) => ({
+    model: i % CAR_MODEL_ORDER.length,
+    color: i,
+    name: i === 0 ? 'Racer' : `Racer ${i + 1}`,
+  }));
   const menu = new Menu((k) => app.sfx(k));
+  const me = (): Pick => picks[who]!;
+  const swatch = (color: number): HTMLElement => h('span', { class: 'swatch', style: `background:${CAR_COLORS[color]}` });
 
   const preview = h('img', { class: 'car-preview', alt: 'Selected car' });
   const carName = h('h3', { class: 'car-name' });
   const blurb = h('p', { class: 'blurb' });
   const stats = h('div', { class: 'stats' });
+  const roster = h('div', { class: 'roster' });
 
   const bar = (label: string, value: number): HTMLElement =>
     h('div', { class: 'stat' }, h('span', null, label), h('div', { class: 'bar' }, h('i', { style: `width:${value * 10}%` })));
 
-  const refreshCar = (): void => {
-    const m = CAR_MODELS[CAR_MODEL_ORDER[model]!];
-    preview.src = carPreviewUrl(m.id, CAR_COLORS[color]!, 1, 360);
-    carName.textContent = m.name;
-    blurb.textContent = m.blurb;
-    clear(stats);
-    append(stats, [bar('SPEED', m.stats.speed), bar('ACCELERATION', m.stats.accel), bar('HANDLING', m.stats.handling), bar('ARMOR', m.stats.armor)]);
+  /** Two players on the same color would be hard to tell apart in the results. */
+  const taken = (color: number, except: number): boolean => picks.slice(0, count).some((p, i) => i !== except && p.color === color);
+  const freeColor = (from: number, dir: number, except: number): number => {
+    let c = from;
+    for (let n = 0; n < CAR_COLORS.length; n++) {
+      c = wrap(c, dir, CAR_COLORS.length);
+      if (!taken(c, except)) return c;
+    }
+    return from;
   };
-
-  const wrap = (v: number, dir: number, n: number): number => (((v + dir) % n) + n) % n;
-
-  const carSel = selector('CAR', () => [CAR_MODELS[CAR_MODEL_ORDER[model]!].name], (d) => {
-    model = wrap(model, d, CAR_MODEL_ORDER.length);
-    carSel.refresh();
-    refreshCar();
-    app.sfx('move');
-  });
-  const colorSel = selector(
-    'COLOR',
-    () => [h('span', { class: 'swatch', style: `background:${CAR_COLORS[color]}` })],
-    (d) => {
-      color = wrap(color, d, CAR_COLORS.length);
-      colorSel.refresh();
-      refreshCar();
-      app.sfx('move');
-    },
-  );
+  const separateColors = (): void => {
+    for (let i = 1; i < count; i++) {
+      if (picks.slice(0, i).some((p) => p.color === picks[i]!.color)) picks[i]!.color = freeColor(picks[i]!.color, 1, i);
+    }
+  };
 
   const nameInput = h('input', {
     class: 'name-input',
     type: 'text',
     maxlength: 14,
-    value: 'Racer',
+    value: me().name,
     spellcheck: 'false',
     autocomplete: 'off',
+    oninput: () => {
+      me().name = nameInput.value;
+    },
   });
   const nameRow = h('div', { class: 'row' }, h('span', { class: 'row-label' }, 'DRIVER'), nameInput);
 
-  const diffSel = selector(
+  const refreshCar = (): void => {
+    const pick = me();
+    const m = CAR_MODELS[CAR_MODEL_ORDER[pick.model]!];
+    preview.src = carPreviewUrl(m.id, CAR_COLORS[pick.color]!, 1, 360);
+    carName.textContent = m.name;
+    blurb.textContent = m.blurb;
+    clear(stats);
+    append(stats, [bar('SPEED', m.stats.speed), bar('ACCELERATION', m.stats.accel), bar('HANDLING', m.stats.handling), bar('ARMOR', m.stats.armor)]);
+    clear(roster);
+    roster.style.display = count > 1 ? '' : 'none';
+    for (let i = 0; i < count; i++) {
+      const p = picks[i]!;
+      roster.append(
+        h(
+          'button',
+          {
+            class: `roster-pill${i === who ? ' on' : ''}`,
+            type: 'button',
+            tabindex: -1,
+            onclick: (e: Event) => {
+              switchTo(i);
+              (e.currentTarget as HTMLElement).blur();
+            },
+          },
+          swatch(p.color),
+          h('b', null, `P${i + 1}`),
+          h('small', null, CAR_MODELS[CAR_MODEL_ORDER[p.model]!].name),
+        ),
+      );
+    }
+  };
+
+  const countSel: Selector = selector(
+    'PLAYERS',
+    () => [h('strong', null, count === 1 ? '1 PLAYER' : `${count} PLAYERS`), h('small', null, count === 1 ? 'against the computer' : 'split screen')],
+    (d) => {
+      count = wrap(count - 1, d, MAX_PLAYERS) + 1;
+      who = Math.min(who, count - 1);
+      separateColors();
+      nameInput.value = me().name;
+      refreshAll();
+      app.sfx('move');
+    },
+  );
+  const playerSel: Selector = selector('PLAYER', () => [h('span', { class: 'sel-inline' }, swatch(me().color), h('strong', null, `Player ${who + 1}`))], (d) => switchTo(wrap(who, d, count)));
+  const carSel: Selector = selector('CAR', () => [CAR_MODELS[CAR_MODEL_ORDER[me().model]!].name], (d) => {
+    me().model = wrap(me().model, d, CAR_MODEL_ORDER.length);
+    refreshAll();
+    app.sfx('move');
+  });
+  const colorSel: Selector = selector('COLOR', () => [swatch(me().color)], (d) => {
+    me().color = freeColor(me().color, d, who);
+    refreshAll();
+    app.sfx('move');
+  });
+  const diffSel: Selector = selector(
     'DIFFICULTY',
     () => {
       const d = DIFFICULTIES[DIFFICULTY_ORDER[diff]!];
@@ -105,18 +143,23 @@ export function createSetupScreen(app: AppApi): Screen {
       app.sfx('move');
     },
   );
-  const seasonSel = selector('SEASON', () => [h('strong', null, `${SEASON_LENGTHS[season]} races`)], (d) => {
+  const seasonSel: Selector = selector('SEASON', () => [h('strong', null, `${SEASON_LENGTHS[season]} races`)], (d) => {
     season = wrap(season, d, SEASON_LENGTHS.length);
     seasonSel.refresh();
     app.sfx('move');
   });
 
+  const switchTo = (player: number): void => {
+    who = player;
+    nameInput.value = me().name;
+    refreshAll();
+    app.sfx('move');
+  };
+
   const start = (): void => {
     app.sfx('select');
     app.startChampionship({
-      name: nameInput.value,
-      modelId: CAR_MODEL_ORDER[model]!,
-      color: CAR_COLORS[color]!,
+      players: picks.slice(0, count).map((p) => ({ name: p.name, modelId: CAR_MODEL_ORDER[p.model]!, color: CAR_COLORS[p.color]! })),
       difficulty: DIFFICULTY_ORDER[diff]!,
       totalRaces: SEASON_LENGTHS[season]!,
     });
@@ -127,9 +170,20 @@ export function createSetupScreen(app: AppApi): Screen {
     app.sfx('back');
     app.toTitle();
   };
+  const nextRow = (): void => {
+    menu.handle('down');
+  };
+  const arrows = (sel: Selector): { onLeft: () => void; onRight: () => void; onActivate: () => void } => ({
+    onLeft: () => sel.step(-1),
+    onRight: () => sel.step(1),
+    onActivate: nextRow,
+  });
 
-  menu.add({ el: carSel.el, onLeft: () => carSel.step(-1), onRight: () => carSel.step(1), onActivate: () => menu.select(1) });
-  menu.add({ el: colorSel.el, onLeft: () => colorSel.step(-1), onRight: () => colorSel.step(1), onActivate: () => menu.select(2) });
+  menu.add({ el: countSel.el, ...arrows(countSel) });
+  // The player row only makes sense when there is more than one person to choose for.
+  const playerItem = menu.add({ el: playerSel.el, ...arrows(playerSel) });
+  menu.add({ el: carSel.el, ...arrows(carSel) });
+  menu.add({ el: colorSel.el, ...arrows(colorSel) });
   let focusTimer = 0;
   menu.add({
     el: nameRow,
@@ -140,13 +194,37 @@ export function createSetupScreen(app: AppApi): Screen {
       if (focused) focusTimer = window.setTimeout(() => nameInput.focus(), 0);
       else nameInput.blur();
     },
-    onActivate: () => menu.select(3),
+    onActivate: nextRow,
   });
-  menu.add({ el: diffSel.el, onLeft: () => diffSel.step(-1), onRight: () => diffSel.step(1), onActivate: () => menu.select(4) });
-  menu.add({ el: seasonSel.el, onLeft: () => seasonSel.step(-1), onRight: () => seasonSel.step(1), onActivate: () => menu.select(5) });
+  menu.add({ el: diffSel.el, ...arrows(diffSel) });
+  menu.add({ el: seasonSel.el, ...arrows(seasonSel) });
   menu.add({ el: startBtn, onActivate: start });
   menu.add({ el: backBtn, onActivate: goBack });
-  refreshCar();
+
+  const keysNote = h('div', { class: 'keys-note' });
+
+  const refreshAll = (): void => {
+    playerItem.disabled = count === 1;
+    playerSel.el.style.display = count === 1 ? 'none' : '';
+    countSel.refresh();
+    playerSel.refresh();
+    carSel.refresh();
+    colorSel.refresh();
+    refreshCar();
+    clear(keysNote);
+    keysNote.style.display = count > 1 ? '' : 'none';
+    if (count > 1) {
+      keysNote.append(
+        h('div', { class: 'keys-title' }, 'KEYS'),
+        ...Array.from({ length: count }, (_, i) => {
+          const c = app.controlLabels(i);
+          return h('div', { class: 'keys-line' }, h('b', null, `P${i + 1}`), h('span', null, `${c.accel} ${c.brake} ${c.steer}`), h('span', null, `${c.front} ${c.rear} ${c.mine}`));
+        }),
+        h('small', null, 'Drive · fire front, rear, mine. Change them in CONTROLS.'),
+      );
+    }
+  };
+  refreshAll();
 
   const el = h(
     'div',
@@ -158,8 +236,19 @@ export function createSetupScreen(app: AppApi): Screen {
       h(
         'div',
         { class: 'setup-grid' },
-        h('div', { class: 'car-card' }, preview, carName, blurb, stats),
-        h('div', { class: 'rows' }, carSel.el, colorSel.el, nameRow, diffSel.el, seasonSel.el, h('div', { class: 'actions' }, startBtn, backBtn)),
+        h('div', { class: 'car-card' }, preview, carName, blurb, stats, roster, keysNote),
+        h(
+          'div',
+          { class: 'rows' },
+          countSel.el,
+          playerSel.el,
+          carSel.el,
+          colorSel.el,
+          nameRow,
+          diffSel.el,
+          seasonSel.el,
+          h('div', { class: 'actions' }, startBtn, backBtn),
+        ),
       ),
       h('p', { class: 'hint' }, '↑ ↓ select   ·   ← → change   ·   ENTER confirm'),
     ),

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { buildTrack, createChampionship, createRace } from '../src/game/championship';
+import { buildTrack, createRace } from '../src/game/championship';
 import { KILL_BOUNTY, SIM_DT } from '../src/game/data';
 import type { Race, RaceEvent } from '../src/game/race';
 import { TrackPoint } from '../src/game/track';
 import { fireWeapon, updateProjectiles } from '../src/game/weapons';
+import { season } from './helpers/champ';
 
 function newRace(seed = 5, round = 0): Race {
-  const champ = createChampionship({ name: 'Tester', modelId: 'cruiser', color: '#e63946', difficulty: 'normal', totalRaces: 6, seed });
+  const champ = season({ seed });
   champ.round = round;
   return createRace(champ, buildTrack(champ));
 }

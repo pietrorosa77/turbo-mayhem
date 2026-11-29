@@ -17,30 +17,49 @@ const chip = (color: string): HTMLElement => h('span', { class: 'chip-color', st
 
 export interface ResultsData {
   results: RaceResultEntry[];
-  outcome: RaceOutcome;
+  /** What each human earned, in player order. */
+  outcomes: RaceOutcome[];
   trackName: string;
   laps: number;
 }
 
+const line = (label: string, value: number, cls = ''): HTMLElement =>
+  h('div', { class: `pay-line ${cls}` }, h('span', null, label), h('b', null, money(value)));
+
+/** A star after the position says the car did not reach the flag. */
+const placeText = (outcome: RaceOutcome): string => (outcome.finished ? ordinal(outcome.position) : `${ordinal(outcome.position)}*`);
+
+/** Who a card belongs to when several people play. */
+const owner = (index: number, name: string, color: string, right: string): HTMLElement =>
+  h('div', { class: 'pay-head' }, h('span', { class: 'pay-who' }, chip(color), `P${index + 1} · ${name}`), h('span', { class: 'pay-pos' }, right));
+
 export function createResultsScreen(app: AppApi, data: ResultsData): Screen {
   const champ = app.champ();
-  const { results, outcome, laps } = data;
+  const { results, outcomes, laps } = data;
+  const many = champ.players.length > 1;
   const menu = new Menu((k) => app.sfx(k));
   const winnerTime = results.find((r) => r.finished)?.time ?? 0;
   const over = championshipOver(champ);
 
   const raceRows = results.map((r) => {
     const info = driverInfo(champ, r.car);
-    const player = r.car === 0;
+    const human = r.car < champ.players.length;
     const time = r.finished ? (r.position === 1 || r.time === winnerTime ? formatTime(r.time) : `+${(r.time - winnerTime).toFixed(1)}s`) : `Lap ${Math.min(laps, r.lapsDone + 1)}/${laps}`;
     return h(
       'tr',
-      { class: player ? 'me' : '' },
+      { class: human ? 'me' : '' },
       h('td', { class: 'pos' }, String(r.position)),
-      h('td', null, chip(info.color), h('span', { class: 'name' }, info.name), r.fastestLap ? h('span', { class: 'tag' }, 'FASTEST LAP') : null),
-      h('td', { class: 'dim' }, CAR_MODELS[info.modelId].name),
+      h(
+        'td',
+        null,
+        chip(info.color),
+        h('span', { class: 'name' }, info.name),
+        many && human ? h('span', { class: 'tag player' }, `P${r.car + 1}`) : null,
+        r.fastestLap ? h('span', { class: 'tag' }, 'FASTEST LAP') : null,
+      ),
+      h('td', { class: 'dim car' }, CAR_MODELS[info.modelId].name),
       h('td', { class: r.finished ? '' : 'dim' }, time),
-      h('td', { class: 'num' }, r.kills > 0 ? String(r.kills) : '-'),
+      h('td', { class: 'num kills' }, r.kills > 0 ? String(r.kills) : '-'),
       h('td', { class: 'num pts' }, `+${pointsFor(r.position)}`),
     );
   });
@@ -54,12 +73,9 @@ export function createResultsScreen(app: AppApi, data: ResultsData): Screen {
       h('td', null, chip(row.color), h('span', { class: 'name' }, row.name)),
       h('td', { class: 'num' }, String(row.wins || '-')),
       h('td', { class: 'num pts' }, String(row.points)),
-      h('td', { class: 'num dim' }, `+${gain.get(row.car) ?? 0}`),
+      h('td', { class: 'num dim gain' }, `+${gain.get(row.car) ?? 0}`),
     ),
   );
-
-  const line = (label: string, value: number, cls = ''): HTMLElement =>
-    h('div', { class: `pay-line ${cls}` }, h('span', null, label), h('b', null, money(value)));
 
   const next = h('button', { class: 'btn big primary', type: 'button' }, over ? 'SEASON RESULT' : 'CONTINUE');
   const go = (): void => {
@@ -67,6 +83,45 @@ export function createResultsScreen(app: AppApi, data: ResultsData): Screen {
     app.afterResults();
   };
   menu.add({ el: next, onActivate: go });
+
+  /** What one human took home from the race, line by line. */
+  const earnings = (outcome: RaceOutcome, cash: number): HTMLElement[] => [
+    line(`Prize (${ordinal(outcome.position)} place)`, outcome.prize),
+    line(`Cash and bounties${outcome.kills ? ` (${outcome.kills} wrecked)` : ''}`, outcome.cash),
+    ...(outcome.fastestBonus ? [line('Fastest lap bonus', outcome.fastestBonus)] : []),
+    line('TOTAL EARNED', outcome.total, 'total'),
+    line('Your cash', cash, 'balance'),
+    h('p', { class: 'note' }, `+${outcome.points} championship points`),
+  ];
+
+  /** The same, squeezed onto a small card so that four of them fit on one screen. */
+  const summary = (outcome: RaceOutcome): string =>
+    [`Prize ${money(outcome.prize)}`, `Cash & bounties ${money(outcome.cash)}`, outcome.fastestBonus ? `Fastest lap ${money(outcome.fastestBonus)}` : ''].filter(Boolean).join('  ·  ');
+
+  const payout = many
+    ? h(
+        'div',
+        { class: 'payouts' },
+        ...outcomes.map((outcome, i) => {
+          const player = champ.players[i]!;
+          return h(
+            'div',
+            { class: 'payout compact' },
+            owner(i, player.name, player.color, placeText(outcome)),
+            h('div', { class: 'pay-detail' }, summary(outcome)),
+            line('TOTAL EARNED', outcome.total, 'total'),
+            h('div', { class: 'pay-foot' }, h('span', null, `Cash ${money(player.money)}`), h('span', null, `+${outcome.points} points`)),
+          );
+        }),
+      )
+    : h(
+        'div',
+        { class: 'payout' },
+        h('div', { class: 'big-pos' }, placeText(outcomes[0]!)),
+        h('div', { class: 'big-label' }, 'YOUR RESULT'),
+        ...earnings(outcomes[0]!, champ.players[0]!.money),
+        h('div', { class: 'actions' }, next),
+      );
 
   const el = h(
     'div',
@@ -82,28 +137,18 @@ export function createResultsScreen(app: AppApi, data: ResultsData): Screen {
           'div',
           { class: 'table-wrap' },
           h('h3', { class: 'section' }, 'RACE'),
-          h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', null, 'P'), h('th', null, 'DRIVER'), h('th', null, 'CAR'), h('th', null, 'TIME'), h('th', { class: 'num' }, 'KILLS'), h('th', { class: 'num' }, 'PTS'))), h('tbody', null, ...raceRows)),
+          h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', null, 'P'), h('th', null, 'DRIVER'), h('th', { class: 'car' }, 'CAR'), h('th', null, 'TIME'), h('th', { class: 'num kills' }, 'KILLS'), h('th', { class: 'num' }, 'PTS'))), h('tbody', null, ...raceRows)),
         ),
         h(
           'div',
           { class: 'table-wrap' },
           h('h3', { class: 'section' }, 'CHAMPIONSHIP'),
-          h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'DRIVER'), h('th', { class: 'num' }, 'WINS'), h('th', { class: 'num' }, 'PTS'), h('th', { class: 'num' }, ''))), h('tbody', null, ...table)),
+          h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'DRIVER'), h('th', { class: 'num' }, 'WINS'), h('th', { class: 'num' }, 'PTS'), h('th', { class: 'num gain' }, ''))), h('tbody', null, ...table)),
         ),
-        h(
-          'div',
-          { class: 'payout' },
-          h('div', { class: 'big-pos' }, outcome.finished ? ordinal(outcome.position) : `${ordinal(outcome.position)}*`),
-          h('div', { class: 'big-label' }, 'YOUR RESULT'),
-          line(`Prize (${ordinal(outcome.position)} place)`, outcome.prize),
-          line(`Cash and bounties${outcome.kills ? ` (${outcome.kills} wrecked)` : ''}`, outcome.cash),
-          outcome.fastestBonus ? line('Fastest lap bonus', outcome.fastestBonus) : null,
-          line('TOTAL EARNED', outcome.total, 'total'),
-          line('Your cash', champ.player.money, 'balance'),
-          h('p', { class: 'note' }, `+${outcome.points} championship points`),
-          h('div', { class: 'actions' }, next),
-        ),
+        payout,
       ),
+      // With several players the cards fill the third column, so the button waits below where it can always be seen.
+      many ? h('div', { class: 'actions footer-actions' }, next) : null,
     ),
   );
 
@@ -120,11 +165,23 @@ export function createFinaleScreen(app: AppApi): Screen {
   const champ = app.champ();
   const rows = standings(champ);
   const champion = rows[0]!;
-  const playerRank = rows.findIndex((r) => r.isPlayer) + 1;
-  const youWon = champion.isPlayer;
-  const wins = champ.history.filter((r) => r.outcome.position === 1).length;
-  const podiums = champ.history.filter((r) => r.outcome.position <= 3).length;
+  const many = champ.players.length > 1;
   const menu = new Menu((k) => app.sfx(k));
+
+  const seasons = champ.players.map((player, i) => ({
+    player,
+    rank: rows.findIndex((r) => r.player === i) + 1,
+    wins: champ.history.filter((r) => r.outcomes[i]?.position === 1).length,
+    podiums: champ.history.filter((r) => (r.outcomes[i]?.position ?? Infinity) <= 3).length,
+  }));
+  const best = seasons.reduce((a, b) => (b.rank < a.rank ? b : a));
+
+  const headline = champion.isPlayer ? (many ? `${champion.name.toUpperCase()} IS THE CHAMPION!` : 'YOU ARE THE CHAMPION!') : `${champion.name.toUpperCase()} WINS THE CHAMPIONSHIP`;
+  const tagline = champion.isPlayer
+    ? `${champion.name} wins the ${champ.totalRaces}-race season.`
+    : many
+      ? `Best of the humans: ${best.player.name} in ${ordinal(best.rank)} place.`
+      : `You finished the season in ${ordinal(best.rank)} place.`;
 
   const again = h('button', { class: 'btn big primary', type: 'button' }, 'NEW CHAMPIONSHIP');
   const toMenu = h('button', { class: 'btn', type: 'button' }, 'MAIN MENU');
@@ -148,12 +205,37 @@ export function createFinaleScreen(app: AppApi): Screen {
       'tr',
       { class: row.isPlayer ? 'me' : '' },
       h('td', { class: 'pos' }, String(i + 1)),
-      h('td', null, chip(row.color), h('span', { class: 'name' }, row.name)),
-      h('td', { class: 'dim' }, CAR_MODELS[row.modelId].name),
+      h('td', null, chip(row.color), h('span', { class: 'name' }, row.name), many && row.isPlayer ? h('span', { class: 'tag player' }, `P${row.player + 1}`) : null),
+      h('td', { class: 'dim car' }, CAR_MODELS[row.modelId].name),
       h('td', { class: 'num' }, String(row.wins || '-')),
       h('td', { class: 'num pts' }, String(row.points)),
     ),
   );
+
+  const summary = many
+    ? h(
+        'div',
+        { class: 'payouts' },
+        ...seasons.map((s, i) =>
+          h(
+            'div',
+            { class: 'payout compact' },
+            owner(i, s.player.name, s.player.color, ordinal(s.rank)),
+            h('div', { class: 'pay-detail' }, `${s.wins} ${s.wins === 1 ? 'win' : 'wins'}  ·  ${s.podiums} ${s.podiums === 1 ? 'podium' : 'podiums'}`),
+            line('Total earnings', s.player.earnings, 'total'),
+          ),
+        ),
+      )
+    : h(
+        'div',
+        { class: 'payout' },
+        h('div', { class: 'big-label' }, 'YOUR SEASON'),
+        h('div', { class: 'pay-line' }, h('span', null, 'Final rank'), h('b', null, ordinal(best.rank))),
+        h('div', { class: 'pay-line' }, h('span', null, 'Race wins'), h('b', null, String(best.wins))),
+        h('div', { class: 'pay-line' }, h('span', null, 'Podiums'), h('b', null, String(best.podiums))),
+        line('Total earnings', best.player.earnings, 'total'),
+        h('div', { class: 'actions' }, again, toMenu),
+      );
 
   const el = h(
     'div',
@@ -161,24 +243,16 @@ export function createFinaleScreen(app: AppApi): Screen {
     h(
       'div',
       { class: 'panel full' },
-      h('div', { class: `trophy ${youWon ? 'gold' : ''}` }, youWon ? '🏆' : '🏁'),
-      h('h2', { class: 'champion' }, youWon ? 'YOU ARE THE CHAMPION!' : `${champion.name.toUpperCase()} WINS THE CHAMPIONSHIP`),
-      h('p', { class: 'tagline' }, youWon ? `${champ.player.name} wins the ${champ.totalRaces}-race season.` : `You finished the season in ${ordinal(playerRank)} place.`),
+      h('div', { class: `trophy ${champion.isPlayer ? 'gold' : ''}` }, champion.isPlayer ? '🏆' : '🏁'),
+      h('h2', { class: 'champion' }, headline),
+      h('p', { class: 'tagline' }, tagline),
       h(
         'div',
         { class: 'finale-body' },
-        h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'DRIVER'), h('th', null, 'CAR'), h('th', { class: 'num' }, 'WINS'), h('th', { class: 'num' }, 'PTS'))), h('tbody', null, ...table)),
-        h(
-          'div',
-          { class: 'payout' },
-          h('div', { class: 'big-label' }, 'YOUR SEASON'),
-          h('div', { class: 'pay-line' }, h('span', null, 'Final rank'), h('b', null, ordinal(playerRank))),
-          h('div', { class: 'pay-line' }, h('span', null, 'Race wins'), h('b', null, String(wins))),
-          h('div', { class: 'pay-line' }, h('span', null, 'Podiums'), h('b', null, String(podiums))),
-          h('div', { class: 'pay-line total' }, h('span', null, 'Total earnings'), h('b', null, money(champ.totalEarnings))),
-          h('div', { class: 'actions' }, again, toMenu),
-        ),
+        h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'DRIVER'), h('th', { class: 'car' }, 'CAR'), h('th', { class: 'num' }, 'WINS'), h('th', { class: 'num' }, 'PTS'))), h('tbody', null, ...table)),
+        summary,
       ),
+      many ? h('div', { class: 'actions footer-actions' }, again, toMenu) : null,
     ),
   );
 

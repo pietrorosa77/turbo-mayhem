@@ -22,6 +22,12 @@ export class Menu {
 
   constructor(private readonly sound: MenuSound = () => undefined) {}
 
+  /** Forgets every item and goes back to the first, for screens that rebuild their list. */
+  clear(): void {
+    this.items.length = 0;
+    this.index = 0;
+  }
+
   add(item: MenuItem): MenuItem {
     const i = this.items.length;
     this.items.push(item);

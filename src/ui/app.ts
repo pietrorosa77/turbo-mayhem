@@ -1,5 +1,7 @@
 import { AudioEngine, type MusicKind, type MusicOptions } from '../core/audio';
+import { controlLabels, type ControlLabels } from '../core/controls';
 import { checkSongFile, clearMenuSong, loadMenuSong, saveMenuSong, songLabel } from '../core/customSong';
+import { PadInput, padName } from '../core/gamepad';
 import { QualityGovernor } from '../core/governor';
 import { Input, type Action } from '../core/input';
 import { THEME_SONG, loadSong } from '../core/musicData';
@@ -18,6 +20,7 @@ import { COUNTDOWN_TIME } from '../game/race';
 import type { Track } from '../game/track';
 import { RaceView } from '../render/raceView';
 import { createControlsScreen } from './controls';
+import { createCreditsScreen } from './credits';
 import { clear } from './dom';
 import { createGarageScreen } from './garage';
 import { createPauseScreen } from './pause';
@@ -45,6 +48,10 @@ export class App implements AppApi {
   });
   private readonly audio = new AudioEngine();
   private cfg: Settings = loadSettings();
+  private readonly pads = new PadInput({
+    pads: () => this.cfg.pads,
+    read: () => (typeof navigator.getGamepads === 'function' ? Array.from(navigator.getGamepads()) : []),
+  });
 
   private champion: Championship | null = null;
   private track: Track | null = null;
@@ -94,7 +101,8 @@ export class App implements AppApi {
         this.audio.resume();
       }
     });
-    this.input.onPress((action, e) => this.onAction(action, e));
+    this.input.onPress((action, player) => this.onAction(action, player));
+    this.pads.onPress((action, player) => this.onAction(action, player));
     this.resize();
     if (new URLSearchParams(window.location.search).has('fps')) this.toggleFps();
     this.toTitle();
@@ -112,6 +120,7 @@ export class App implements AppApi {
     const dt = Math.min(0.1, raw / 1000);
     this.last = now;
     this.trackFrame(raw);
+    this.pads.poll(now);
     const view = this.view;
     if (view) {
       if (this.mode === 'race' && !this.paused) this.feedKeys(view);
@@ -161,16 +170,24 @@ export class App implements AppApi {
     f.worst = 0;
   }
 
+  /** Hands every human player's controls to the race: their keys, and their game pad if they have one. */
   private feedKeys(view: RaceView): void {
-    const k = view.race.keys;
     const i = this.input;
-    k.up = i.isDown('accel');
-    k.down = i.isDown('brake');
-    k.left = i.isDown('steerL');
-    k.right = i.isDown('steerR');
-    k.front = i.isDown('front');
-    k.rear = i.isDown('rear');
-    k.mine = i.isDown('mine');
+    for (const human of view.race.humans) {
+      const p = human.player;
+      const k = human.keys;
+      const pad = this.pads.stateOf(p)?.held;
+      k.up = i.isDown(p, 'accel') || !!pad?.has('accel');
+      k.down = i.isDown(p, 'brake') || !!pad?.has('brake');
+      k.left = i.isDown(p, 'steerL');
+      k.right = i.isDown(p, 'steerR');
+      k.front = i.isDown(p, 'front') || !!pad?.has('front');
+      k.rear = i.isDown(p, 'rear') || !!pad?.has('rear');
+      k.mine = i.isDown(p, 'mine') || !!pad?.has('mine');
+      // The stick only takes over steering while it is moved, so the keys still work for the same player.
+      const steer = this.pads.stateOf(p)?.steer ?? 0;
+      k.stick = steer !== 0 ? steer : null;
+    }
   }
 
   private resize(): void {
@@ -194,7 +211,7 @@ export class App implements AppApi {
 
   private firstGesture = true;
 
-  private onAction(action: Action, e: KeyboardEvent): void {
+  private onAction(action: Action, player: number): void {
     if (this.firstGesture) {
       this.firstGesture = false;
       this.wakeAudio();
@@ -209,17 +226,17 @@ export class App implements AppApi {
     }
     if (this.mode === 'race') {
       if (this.paused) {
-        this.screen?.onAction(action, e);
+        this.screen?.onAction(action, player);
         return;
       }
       const view = this.view;
       if (!view) return;
       if (action === 'pause') this.pause();
-      else if (action === 'reset') view.requestReset();
-      else if (action === 'confirm' && view.race.humanCar?.finished) view.race.skip();
+      else if (action === 'reset') view.requestReset(player);
+      else if (action === 'confirm' && view.race.humans.length && view.race.humans.every((h) => h.car.finished)) view.race.skip();
       return;
     }
-    this.screen?.onAction(action, e);
+    this.screen?.onAction(action, player);
   }
 
   /* ---------------------------------------------------------------- audio */
@@ -238,6 +255,18 @@ export class App implements AppApi {
 
   settings(): Settings {
     return this.cfg;
+  }
+
+  private labelCache: { keys: Settings['keys']; pads: Settings['pads']; labels: ControlLabels[] } | null = null;
+
+  /** The names of a player's controls. The same objects come back until the keys or pads change, so drawing them is free. */
+  controlLabels(player: number): ControlLabels {
+    const cache = this.labelCache;
+    if (!cache || cache.keys !== this.cfg.keys || cache.pads !== this.cfg.pads) {
+      this.labelCache = { keys: this.cfg.keys, pads: this.cfg.pads, labels: [] };
+    }
+    const labels = this.labelCache!.labels;
+    return (labels[player] ??= controlLabels(this.cfg, player));
   }
 
   setSettings(patch: Partial<Settings>): void {
@@ -332,8 +361,20 @@ export class App implements AppApi {
     this.mount(createControlsScreen(this), true);
   }
 
+  openCredits(): void {
+    this.mount(createCreditsScreen(this), true);
+  }
+
   captureKey(fn: (e: KeyboardEvent) => void): () => void {
     return this.input.capture(fn);
+  }
+
+  capturePad(fn: (index: number) => void): () => void {
+    return this.pads.capture(fn);
+  }
+
+  connectedPads(): { index: number; name: string }[] {
+    return this.pads.connected().map((s) => ({ index: s.index, name: padName(s.id) }));
   }
 
   closeOverlay(): void {
@@ -378,14 +419,23 @@ export class App implements AppApi {
     this.goGarage();
   }
 
-  private goGarage(): void {
+  /** Each player in turn visits the garage, then the race starts. */
+  private goGarage(player = 0): void {
     const champ = this.champ();
-    this.track = buildTrack(champ);
+    // The whole party sees the same next track, so it is made once per round.
+    if (player === 0 || !this.track) this.track = buildTrack(champ);
     this.mode = 'menu';
-    this.startAttract();
+    if (player === 0) {
+      this.startAttract();
+      this.music('menu');
+    }
     this.backdrop(true);
-    this.mount(createGarageScreen(this, this.track));
-    this.music('menu');
+    this.mount(createGarageScreen(this, this.track, player));
+  }
+
+  garageDone(player: number): void {
+    if (player + 1 < this.champ().players.length) this.goGarage(player + 1);
+    else this.startRace();
   }
 
   private showFinale(): void {
@@ -395,13 +445,13 @@ export class App implements AppApi {
     this.mount(createFinaleScreen(this));
   }
 
-  startRace(): void {
+  private startRace(): void {
     const champ = this.champ();
     const track = this.track ?? buildTrack(champ);
     this.track = track;
     this.disposeView();
     const race = createRace(champ, track, { assist: this.cfg.aids });
-    this.view = new RaceView(race, { audio: this.audio, hud: true, keys: () => this.cfg.keys });
+    this.view = new RaceView(race, { audio: this.audio, hud: true, keys: (player) => this.controlLabels(player) });
     this.mode = 'race';
     this.paused = false;
     this.raceEnded = false;
@@ -440,13 +490,13 @@ export class App implements AppApi {
     if (!view || !champ || !track) return;
     const race = view.race;
     const results = race.results();
-    const outcome = recordRace(champ, results, track, race.laps);
+    const outcomes = recordRace(champ, results, track, race.laps);
     this.save();
     this.mode = 'results';
     view.paused = true;
     this.raceEnded = false;
     this.backdrop(true);
-    this.mount(createResultsScreen(this, { results, outcome, trackName: track.name, laps: race.laps }));
+    this.mount(createResultsScreen(this, { results, outcomes, trackName: track.name, laps: race.laps }));
     this.music('menu');
   }
 
@@ -492,9 +542,7 @@ export class App implements AppApi {
     this.disposeView();
     const seed = Math.floor(Math.random() * 0xffffffff);
     const champ = createChampionship({
-      name: 'Attract',
-      modelId: CAR_MODEL_ORDER[seed % CAR_MODEL_ORDER.length]!,
-      color: CAR_COLORS[seed % CAR_COLORS.length]!,
+      players: [{ name: 'Attract', modelId: CAR_MODEL_ORDER[seed % CAR_MODEL_ORDER.length]!, color: CAR_COLORS[seed % CAR_COLORS.length]! }],
       difficulty: 'normal',
       totalRaces: 8,
       seed,
@@ -502,7 +550,7 @@ export class App implements AppApi {
     champ.round = seed % 6;
     const track = buildTrack(champ);
     const race = createRace(champ, track, { attract: true });
-    this.view = new RaceView(race, { audio: null, hud: false, keys: () => this.cfg.keys });
+    this.view = new RaceView(race, { audio: null, hud: false, keys: (player) => this.controlLabels(player) });
     this.attractTimer = 0;
   }
 

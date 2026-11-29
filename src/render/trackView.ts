@@ -32,11 +32,13 @@ export class TrackView {
   private patterns: { ground: CanvasPattern; shoulder: CanvasPattern; road: CanvasPattern } | null = null;
   private readonly cells = new Map<number, SceneryItem[]>();
   private readonly startPoint = new TrackPoint();
-  private readonly tileCache = new TileCache((ctx, view, ppu) => this.draw(ctx, view, ppu));
+  private readonly tileCache: TileCache;
 
-  constructor(track: Track) {
+  /** `atlases`: how many tile canvases the cache may use. Several viewports drawing at once need more of them. */
+  constructor(track: Track, atlases = 2) {
     this.track = track;
     this.theme = THEMES[track.theme];
+    this.tileCache = new TileCache((ctx, view, ppu) => this.draw(ctx, view, ppu), atlases);
     const n = track.n;
 
     const side = (sign: 1 | -1, dist: (i: number) => number, close = true): Path2D => {
@@ -127,9 +129,12 @@ export class TrackView {
     return this.patterns;
   }
 
-  /** Static layers taken from the tile cache, which is far cheaper than repainting the vector track each frame. */
-  drawCached(ctx: CanvasRenderingContext2D, view: ViewRect, scale: number, req: TileRequest): void {
-    if (!this.tileCache.draw(ctx, view, req)) this.draw(ctx, view, scale);
+  /**
+   * Static layers taken from the tile cache, which is far cheaper than repainting the vector track each frame.
+   * When several viewports draw in a frame, pass `newFrame = false` for all but the first.
+   */
+  drawCached(ctx: CanvasRenderingContext2D, view: ViewRect, scale: number, req: TileRequest, newFrame = true): void {
+    if (!this.tileCache.draw(ctx, view, req, newFrame)) this.draw(ctx, view, scale);
   }
 
   dispose(): void {

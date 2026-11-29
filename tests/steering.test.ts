@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildTrack, createChampionship } from '../src/game/championship';
+import { buildTrack } from '../src/game/championship';
 import { CAR_MODEL_ORDER } from '../src/game/data';
 import { cornerSpeedLimit } from '../src/game/planning';
 import { TUNING } from '../src/game/tuning';
+import { season } from './helpers/champ';
 import { pressKeys } from './helpers/steer';
 
 const SAVED = { ...TUNING };
@@ -50,7 +51,7 @@ describe('keyboard steering', () => {
 
 describe('corner planning', () => {
   it('slows for corners a car cannot swing round fast enough, however good its grip', () => {
-    const champ = createChampionship({ name: 'Bot', modelId: 'cruiser', color: '#fff', difficulty: 'normal', totalRaces: 4, seed: 321 });
+    const champ = season({ players: [{ name: 'Bot', modelId: 'cruiser', color: '#fff' }], totalRaces: 4, seed: 321 });
     const track = buildTrack(champ);
     const grip = 1e6; // grip that never limits
     const free = cornerSpeedLimit(track, 0, 0, grip, 600, 900, 200);

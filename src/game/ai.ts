@@ -195,7 +195,7 @@ export class AIDriver {
     const yawLimit = maxTurnRate(spec) * (0.8 + 0.12 * car.ai.skill);
     let target = cornerSpeedLimit(race.track, car.loc.seg, car.loc.s, gripEff, decel, spec.topSpeed * car.ai.speedMul * race.aiSpeed, 48, yawLimit);
 
-    const human = race.humanCar;
+    const human = race.nearestHuman(car.progress);
     if (human && !car.human && race.catchUp > 0) {
       const gap = human.progress - car.progress;
       target *= 1 + clamp(gap / 2400, -1, 1) * race.catchUp;
@@ -245,9 +245,11 @@ export class AIDriver {
     }
 
     if (car.ammo.mine > 0 && this.mineGap <= 0) {
-      const human = race.humanCar;
-      const gap = human && human !== car ? car.progress - human.progress : Infinity;
-      const humanNear = gap > 0 && gap < 900;
+      // Mines go down just ahead of a human who is chasing.
+      const humanNear = race.humans.some((h) => {
+        const gap = h.car === car ? -1 : car.progress - h.car.progress;
+        return gap > 0 && gap < 900;
+      });
       const straight = Math.abs(car.loc.lateral) < car.loc.hw * 0.8;
       if ((chaser > 0 && rng.chance((0.03 + 0.06 * aggr) * chaser)) || (this.mineTimer <= 0 && straight && humanNear)) {
         this.holdMine = 0.02;

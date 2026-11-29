@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buyOrUpgradeWeapon, buyUpgrade, canMount, createChampionship, upgradeCost, type NewChampionshipOptions } from '../src/game/championship';
+import { buyOrUpgradeWeapon, buyUpgrade, canMount, createChampionship, upgradeCost, type PlayerOptions } from '../src/game/championship';
 import { applyCheat, cheatFor } from '../src/game/cheats';
 import {
   INFINITE_MONEY,
@@ -12,8 +12,16 @@ import {
 } from '../src/game/data';
 import { isChampionship, loadChampionship, saveChampionship } from '../src/core/storage';
 import { money } from '../src/ui/dom';
+import { LOOKS } from './helpers/champ';
 
-const options = (name: string): NewChampionshipOptions => ({ name, modelId: 'cruiser', color: '#fff', difficulty: 'normal', totalRaces: 4, seed: 42 });
+const options = (...names: string[]) => ({
+  players: names.map((name, i): PlayerOptions => ({ ...LOOKS[i]!, name })),
+  difficulty: 'normal' as const,
+  totalRaces: 4,
+  seed: 42,
+});
+
+const driver = (name: string) => createChampionship(options(name)).players[0]!;
 
 describe('cheat driver names', () => {
   it('are recognised whatever the capital letters and spaces', () => {
@@ -34,30 +42,30 @@ describe('cheat driver names', () => {
 
 describe('the pietro cheat', () => {
   it('gives unlimited money that survives any amount of shopping', () => {
-    const champ = createChampionship(options('Pietro'));
-    expect(isInfiniteMoney(champ.player.money)).toBe(true);
+    const player = driver('Pietro');
+    expect(isInfiniteMoney(player.money)).toBe(true);
     for (let round = 0; round < 3; round++) {
-      for (const id of UPGRADE_ORDER) while (upgradeCost(champ.player, id) !== null) expect(buyUpgrade(champ, id)).toBe(true);
+      for (const id of UPGRADE_ORDER) while (upgradeCost(player, id) !== null) expect(buyUpgrade(player, id)).toBe(true);
       for (const id of WEAPON_ORDER) {
-        for (let i = 0; i < MAX_WEAPON_LEVEL; i++) buyOrUpgradeWeapon(champ, id);
+        for (let i = 0; i < MAX_WEAPON_LEVEL; i++) buyOrUpgradeWeapon(player, id);
       }
     }
-    expect(UPGRADE_ORDER.every((id) => champ.player.upgrades[id] === MAX_UPGRADE_LEVEL)).toBe(true);
-    expect(WEAPON_ORDER.every((id) => champ.player.weapons[id] === MAX_WEAPON_LEVEL)).toBe(true);
-    expect(isInfiniteMoney(champ.player.money)).toBe(true);
-    expect(money(champ.player.money)).toBe('$∞');
+    expect(UPGRADE_ORDER.every((id) => player.upgrades[id] === MAX_UPGRADE_LEVEL)).toBe(true);
+    expect(WEAPON_ORDER.every((id) => player.weapons[id] === MAX_WEAPON_LEVEL)).toBe(true);
+    expect(isInfiniteMoney(player.money)).toBe(true);
+    expect(money(player.money)).toBe('$∞');
   });
 
   it('does not change the car itself', () => {
-    const champ = createChampionship(options('pietro'));
-    expect(champ.player.upgrades).toEqual({ engine: 0, tires: 0, armor: 0 });
-    expect(champ.player.weapons.laser).toBe(0);
+    const player = driver('pietro');
+    expect(player.upgrades).toEqual({ engine: 0, tires: 0, armor: 0 });
+    expect(player.weapons.laser).toBe(0);
   });
 
   it('is not given to anyone else', () => {
-    const champ = createChampionship(options('Racer'));
-    expect(champ.player.money).toBe(START_MONEY);
-    expect(isInfiniteMoney(champ.player.money)).toBe(false);
+    const player = driver('Racer');
+    expect(player.money).toBe(START_MONEY);
+    expect(isInfiniteMoney(player.money)).toBe(false);
     expect(money(1500)).toBe('$1,500');
     expect(money(INFINITE_MONEY - 3800)).toBe('$∞');
   });
@@ -65,17 +73,17 @@ describe('the pietro cheat', () => {
 
 describe('the champion cheat', () => {
   it('starts with every upgrade and every weapon at the top level, with missiles and bombs mounted', () => {
-    const champ = createChampionship(options('champion'));
-    for (const id of UPGRADE_ORDER) expect(champ.player.upgrades[id], id).toBe(MAX_UPGRADE_LEVEL);
-    for (const id of WEAPON_ORDER) expect(champ.player.weapons[id], id).toBe(MAX_WEAPON_LEVEL);
-    expect(champ.player.front).toBe('missile');
-    expect(champ.player.rear).toBe('bomb');
-    expect(canMount(champ.player, 'front', champ.player.front)).toBe(true);
-    expect(canMount(champ.player, 'rear', champ.player.rear)).toBe(true);
+    const player = driver('champion');
+    for (const id of UPGRADE_ORDER) expect(player.upgrades[id], id).toBe(MAX_UPGRADE_LEVEL);
+    for (const id of WEAPON_ORDER) expect(player.weapons[id], id).toBe(MAX_WEAPON_LEVEL);
+    expect(player.front).toBe('missile');
+    expect(player.rear).toBe('bomb');
+    expect(canMount(player, 'front', player.front)).toBe(true);
+    expect(canMount(player, 'rear', player.rear)).toBe(true);
     // Nothing is left to buy.
-    for (const id of UPGRADE_ORDER) expect(buyUpgrade(champ, id)).toBe(false);
+    for (const id of UPGRADE_ORDER) expect(buyUpgrade(player, id)).toBe(false);
     // Money is not part of this cheat.
-    expect(champ.player.money).toBe(START_MONEY);
+    expect(player.money).toBe(START_MONEY);
   });
 
   it('makes a valid save', () => {
@@ -84,29 +92,46 @@ describe('the champion cheat', () => {
   });
 });
 
+describe('cheats with several players', () => {
+  it('belong to the player whose name triggers them, and nobody else', () => {
+    const champ = createChampionship(options('Racer', 'pietro', 'Champion', 'Alex'));
+    const [plain, rich, maxed, other] = champ.players as [(typeof champ.players)[number], (typeof champ.players)[number], (typeof champ.players)[number], (typeof champ.players)[number]];
+    expect(isInfiniteMoney(rich.money)).toBe(true);
+    expect(rich.upgrades.engine).toBe(0);
+    expect(maxed.upgrades.engine).toBe(MAX_UPGRADE_LEVEL);
+    expect(maxed.money).toBe(START_MONEY);
+    for (const normal of [plain, other]) {
+      expect(normal.money).toBe(START_MONEY);
+      expect(normal.upgrades.engine).toBe(0);
+      expect(normal.weapons.laser).toBe(0);
+    }
+  });
+});
+
 describe('applying a cheat to an existing save', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('tops up a car and its money but leaves the weapons the player mounted', () => {
-    const champ = createChampionship(options('Racer'));
-    champ.player.name = 'champion';
-    champ.player.front = 'gun';
-    champ.player.rear = 'gun';
-    applyCheat(champ.player, false);
-    expect(champ.player.upgrades.engine).toBe(MAX_UPGRADE_LEVEL);
-    expect(champ.player.front).toBe('gun');
-    expect(champ.player.rear).toBe('gun');
+    const player = driver('Racer');
+    player.name = 'champion';
+    player.front = 'gun';
+    player.rear = 'gun';
+    applyCheat(player, false);
+    expect(player.upgrades.engine).toBe(MAX_UPGRADE_LEVEL);
+    expect(player.front).toBe('gun');
+    expect(player.rear).toBe('gun');
 
-    const rich = createChampionship(options('Racer'));
-    rich.player.name = 'Pietro';
-    rich.player.money = 12;
-    applyCheat(rich.player, false);
-    expect(isInfiniteMoney(rich.player.money)).toBe(true);
+    const rich = driver('Racer');
+    rich.name = 'Pietro';
+    rich.money = 12;
+    applyCheat(rich, false);
+    expect(isInfiniteMoney(rich.money)).toBe(true);
   });
 
-  it('is applied when a save is loaded', () => {
-    const champ = createChampionship(options('Racer'));
-    champ.player.name = 'pietro';
+  it('is applied to every player when a save is loaded', () => {
+    const champ = createChampionship(options('Racer', 'Other'));
+    champ.players[0]!.name = 'pietro';
+    champ.players[1]!.name = 'champion';
     let stored = JSON.stringify(champ);
     vi.stubGlobal('localStorage', {
       getItem: () => stored,
@@ -116,8 +141,9 @@ describe('applying a cheat to an existing save', () => {
       removeItem: () => undefined,
     });
     const loaded = loadChampionship();
-    expect(loaded && isInfiniteMoney(loaded.player.money)).toBe(true);
+    expect(loaded && isInfiniteMoney(loaded.players[0]!.money)).toBe(true);
+    expect(loaded?.players[1]?.upgrades.engine).toBe(MAX_UPGRADE_LEVEL);
     saveChampionship(loaded!);
-    expect(JSON.parse(stored).player.money).toBeGreaterThanOrEqual(INFINITE_MONEY);
+    expect(JSON.parse(stored).players[0].money).toBeGreaterThanOrEqual(INFINITE_MONEY);
   });
 });

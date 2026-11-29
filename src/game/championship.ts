@@ -9,6 +9,7 @@ import {
   DRIVER_NAMES,
   FASTEST_LAP_BONUS,
   FIELD_SIZE,
+  MAX_PLAYERS,
   MAX_UPGRADE_LEVEL,
   MAX_WEAPON_LEVEL,
   START_MONEY,
@@ -29,14 +30,15 @@ import { Race, type RaceResultEntry } from './race';
 import type { Track } from './track';
 import { TRACK_SCALE, generateTrack } from './trackgen';
 
-export const SAVE_VERSION = 1;
-export const PLAYER_INDEX = 0;
+export const SAVE_VERSION = 2;
 
 export interface PlayerProfile {
   name: string;
   modelId: CarModelId;
   color: string;
   money: number;
+  /** Everything earned in the season so far. */
+  earnings: number;
   upgrades: UpgradeLevels;
   /** Weapon level; 0 means not owned. */
   weapons: WeaponLevels;
@@ -72,9 +74,14 @@ export interface RaceSummary {
   theme: ThemeId;
   laps: number;
   positions: { car: number; position: number; points: number }[];
-  outcome: RaceOutcome;
+  /** What each human earned, in player order. */
+  outcomes: RaceOutcome[];
 }
 
+/**
+ * A season. The humans take the first places of the field (car 0 is the first player), the computer drivers the rest,
+ * so there are always FIELD_SIZE cars however many people play.
+ */
 export interface Championship {
   version: number;
   seed: number;
@@ -82,65 +89,87 @@ export interface Championship {
   totalRaces: number;
   /** Index of the next race to run. Equals totalRaces once the season is over. */
   round: number;
-  player: PlayerProfile;
+  players: PlayerProfile[];
   drivers: DriverProfile[];
   points: number[];
   history: RaceSummary[];
-  totalEarnings: number;
 }
 
-export interface NewChampionshipOptions {
+export interface PlayerOptions {
   name: string;
   modelId: CarModelId;
   color: string;
+}
+
+export interface NewChampionshipOptions {
+  /** One to MAX_PLAYERS people sharing the screen. */
+  players: PlayerOptions[];
   difficulty: Difficulty;
   totalRaces: number;
   seed?: number;
 }
 
+/** Names that two players picked alike get a number, so the results always say who is who. */
+function distinctNames(names: string[]): string[] {
+  const used = new Set<string>();
+  return names.map((raw, i) => {
+    const base = raw.trim() || (names.length === 1 ? 'Player' : `Player ${i + 1}`);
+    let name = base;
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+    used.add(name.toLowerCase());
+    return name;
+  });
+}
+
 export function createChampionship(opts: NewChampionshipOptions): Championship {
   const seed = opts.seed ?? Math.floor(Math.random() * 0xffffffff);
   const rng = new Rng(hashInts(seed, 0xc4a3));
-  const rivals = FIELD_SIZE - 1;
+  const picked = opts.players.slice(0, MAX_PLAYERS);
+  if (!picked.length) throw new Error('A championship needs at least one player');
+  const humans = picked.length;
+  const rivals = FIELD_SIZE - humans;
   const names = rng.shuffle([...DRIVER_NAMES]).slice(0, rivals);
-  const colors = rng.shuffle(CAR_COLORS.filter((c) => c !== opts.color));
+  const taken = new Set(picked.map((p) => p.color));
+  const colors = rng.shuffle(CAR_COLORS.filter((c) => !taken.has(c)));
   // Every season gets the same spread of car models and driver skill, only the pairing is shuffled.
   const models = rng.shuffle(Array.from({ length: rivals }, (_, i) => CAR_MODEL_ORDER[i % CAR_MODEL_ORDER.length]!));
-  const skills = rng.shuffle(Array.from({ length: rivals }, (_, i) => 0.78 + 0.22 * (i / (rivals - 1))));
+  const skills = rng.shuffle(Array.from({ length: rivals }, (_, i) => 0.78 + 0.22 * (i / Math.max(1, rivals - 1))));
   const drivers: DriverProfile[] = names.map((name, i) => ({
-    slot: i + 1,
+    slot: humans + i,
     name,
     modelId: models[i]!,
     color: colors[i % colors.length]!,
-    number: i + 2,
+    number: humans + i + 1,
     skill: skills[i]!,
     aggression: rng.range(0.3, 1),
     laneBias: rng.range(-0.7, 0.7),
   }));
 
-  const champ: Championship = {
+  const playerNames = distinctNames(picked.map((p) => p.name));
+  const players: PlayerProfile[] = picked.map((p, i) => ({
+    name: playerNames[i]!,
+    modelId: p.modelId,
+    color: p.color,
+    money: START_MONEY,
+    earnings: 0,
+    upgrades: { engine: 0, tires: 0, armor: 0 },
+    weapons: { gun: 1, laser: 0, missile: 0, bomb: 0, mine: 1 },
+    front: 'gun',
+    rear: 'gun',
+  }));
+  for (const player of players) applyCheat(player, true);
+
+  return {
     version: SAVE_VERSION,
     seed,
     difficulty: opts.difficulty,
     totalRaces: opts.totalRaces,
     round: 0,
-    player: {
-      name: opts.name.trim() || 'Player',
-      modelId: opts.modelId,
-      color: opts.color,
-      money: START_MONEY,
-      upgrades: { engine: 0, tires: 0, armor: 0 },
-      weapons: { gun: 1, laser: 0, missile: 0, bomb: 0, mine: 1 },
-      front: 'gun',
-      rear: 'gun',
-    },
+    players,
     drivers,
     points: new Array<number>(FIELD_SIZE).fill(0),
     history: [],
-    totalEarnings: 0,
   };
-  applyCheat(champ.player, true);
-  return champ;
 }
 
 export function championshipOver(champ: Championship): boolean {
@@ -175,13 +204,14 @@ export function lapsFor(track: Track): number {
 
 const PLAYER_AUTOPILOT: AIProfile = { skill: 0.9, aggression: 0.5, laneBias: 0, speedMul: 0.99 };
 
-export function playerSetup(champ: Championship): CarSetup {
-  const p = champ.player;
+/** The car of the player at `index` (0 is the first player). */
+export function playerSetup(champ: Championship, index = 0): CarSetup {
+  const p = champ.players[index]!;
   return {
-    index: PLAYER_INDEX,
+    index,
     name: p.name,
     color: p.color,
-    number: 1,
+    number: index + 1,
     modelId: p.modelId,
     upgrades: { ...p.upgrades },
     front: p.front,
@@ -236,16 +266,16 @@ export function opponentSetup(champ: Championship, driver: DriverProfile, round:
   };
 }
 
-/** Pole to back, shuffled every round so a bad result never locks the player into the back of the pack. */
+/** Pole to back, shuffled every round so a bad result never locks a player into the back of the pack. */
 export function gridOrder(champ: Championship): number[] {
   const indices = Array.from({ length: FIELD_SIZE }, (_, i) => i);
   return new Rng(hashInts(champ.seed, champ.round, 0x9e1d)).shuffle(indices);
 }
 
 export function createRace(champ: Championship, track: Track, opts: { attract?: boolean; assist?: boolean } = {}): Race {
-  const player = playerSetup(champ);
-  if (opts.attract) player.human = false;
-  const setups: CarSetup[] = [player, ...champ.drivers.map((d) => opponentSetup(champ, d))];
+  const players = champ.players.map((_, i) => playerSetup(champ, i));
+  if (opts.attract) for (const p of players) p.human = false;
+  const setups: CarSetup[] = [...players, ...champ.drivers.map((d) => opponentSetup(champ, d))];
   return new Race({
     track,
     laps: lapsFor(track),
@@ -264,11 +294,11 @@ export function upgradeCost(player: PlayerProfile, id: UpgradeId): number | null
   return level >= MAX_UPGRADE_LEVEL ? null : UPGRADES[id].costs[level]!;
 }
 
-export function buyUpgrade(champ: Championship, id: UpgradeId): boolean {
-  const cost = upgradeCost(champ.player, id);
-  if (cost === null || champ.player.money < cost) return false;
-  champ.player.money -= cost;
-  champ.player.upgrades[id] += 1;
+export function buyUpgrade(player: PlayerProfile, id: UpgradeId): boolean {
+  const cost = upgradeCost(player, id);
+  if (cost === null || player.money < cost) return false;
+  player.money -= cost;
+  player.upgrades[id] += 1;
   return true;
 }
 
@@ -281,11 +311,11 @@ export function weaponOffer(player: PlayerProfile, id: WeaponId): WeaponOffer {
   return { kind: 'upgrade', cost: WEAPONS[id].upgradePrices[level - 1]! };
 }
 
-export function buyOrUpgradeWeapon(champ: Championship, id: WeaponId): boolean {
-  const offer = weaponOffer(champ.player, id);
-  if (offer.kind === 'max' || champ.player.money < offer.cost) return false;
-  champ.player.money -= offer.cost;
-  champ.player.weapons[id] += 1;
+export function buyOrUpgradeWeapon(player: PlayerProfile, id: WeaponId): boolean {
+  const offer = weaponOffer(player, id);
+  if (offer.kind === 'max' || player.money < offer.cost) return false;
+  player.money -= offer.cost;
+  player.weapons[id] += 1;
   return true;
 }
 
@@ -293,43 +323,47 @@ export function canMount(player: PlayerProfile, slot: SlotId, id: WeaponId): boo
   return player.weapons[id] > 0 && WEAPONS[id].mounts.includes(slot);
 }
 
-export function equipWeapon(champ: Championship, slot: SlotId, id: WeaponId): boolean {
-  if (slot === 'mine' || !canMount(champ.player, slot, id)) return false;
-  champ.player[slot] = id;
+export function equipWeapon(player: PlayerProfile, slot: SlotId, id: WeaponId): boolean {
+  if (slot === 'mine' || !canMount(player, slot, id)) return false;
+  player[slot] = id;
   return true;
 }
 
 /* ------------------------------------------------------------------ results */
 
-export function recordRace(champ: Championship, results: RaceResultEntry[], track: Track, laps: number): RaceOutcome {
+/** Scores a finished race: points for everybody, prize money for each human. Returns what each human earned. */
+export function recordRace(champ: Championship, results: RaceResultEntry[], track: Track, laps: number): RaceOutcome[] {
   const round = champ.round;
   for (const r of results) champ.points[r.car] = (champ.points[r.car] ?? 0) + pointsFor(r.position);
 
-  const mine = results.find((r) => r.car === PLAYER_INDEX)!;
-  const prize = prizeFor(mine.position, round);
-  const fastestBonus = mine.fastestLap ? FASTEST_LAP_BONUS : 0;
-  const outcome: RaceOutcome = {
-    position: mine.position,
-    points: pointsFor(mine.position),
-    prize,
-    cash: mine.cash,
-    fastestBonus,
-    total: prize + mine.cash + fastestBonus,
-    kills: mine.kills,
-    finished: mine.finished,
-  };
-  champ.player.money += outcome.total;
-  champ.totalEarnings += outcome.total;
+  const outcomes = champ.players.map((player, index) => {
+    const mine = results.find((r) => r.car === index)!;
+    const prize = prizeFor(mine.position, round);
+    const fastestBonus = mine.fastestLap ? FASTEST_LAP_BONUS : 0;
+    const outcome: RaceOutcome = {
+      position: mine.position,
+      points: pointsFor(mine.position),
+      prize,
+      cash: mine.cash,
+      fastestBonus,
+      total: prize + mine.cash + fastestBonus,
+      kills: mine.kills,
+      finished: mine.finished,
+    };
+    player.money += outcome.total;
+    player.earnings += outcome.total;
+    return outcome;
+  });
   champ.history.push({
     round,
     trackName: track.name,
     theme: track.theme,
     laps,
     positions: results.map((r) => ({ car: r.car, position: r.position, points: pointsFor(r.position) })),
-    outcome,
+    outcomes,
   });
   champ.round += 1;
-  return outcome;
+  return outcomes;
 }
 
 export interface StandingRow {
@@ -339,12 +373,16 @@ export interface StandingRow {
   modelId: CarModelId;
   points: number;
   wins: number;
+  /** True for every human. */
   isPlayer: boolean;
+  /** Which player (0 is the first) or -1 for a computer driver. */
+  player: number;
 }
 
 export function driverInfo(champ: Championship, car: number): { name: string; color: string; modelId: CarModelId } {
-  if (car === PLAYER_INDEX) return { name: champ.player.name, color: champ.player.color, modelId: champ.player.modelId };
-  const d = champ.drivers[car - 1]!;
+  const human = champ.players[car];
+  if (human) return { name: human.name, color: human.color, modelId: human.modelId };
+  const d = champ.drivers[car - champ.players.length]!;
   return { name: d.name, color: d.color, modelId: d.modelId };
 }
 
@@ -353,7 +391,8 @@ export function standings(champ: Championship): StandingRow[] {
   for (let car = 0; car < FIELD_SIZE; car++) {
     const info = driverInfo(champ, car);
     const wins = champ.history.filter((h) => h.positions.some((p) => p.car === car && p.position === 1)).length;
-    rows.push({ car, ...info, points: champ.points[car] ?? 0, wins, isPlayer: car === PLAYER_INDEX });
+    const isPlayer = car < champ.players.length;
+    rows.push({ car, ...info, points: champ.points[car] ?? 0, wins, isPlayer, player: isPlayer ? car : -1 });
   }
   rows.sort((a, b) => b.points - a.points || b.wins - a.wins || a.car - b.car);
   return rows;

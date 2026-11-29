@@ -14,13 +14,14 @@ const SLOT = 512;
 const APRON = 4;
 export const TILE_INNER = SLOT - 2 * APRON;
 // A 4096 x 4096 canvas is slow to draw from (browsers stop GPU-accelerating canvases that large), so the
-// atlas is split in two 4096 x 2048 canvases.
+// atlas is split in several 4096 x 2048 canvases.
 const ATLAS_COLS = 8;
 const ATLAS_ROWS = 4;
 const PER_ATLAS = ATLAS_COLS * ATLAS_ROWS;
-const ATLAS_COUNT = 2;
-const CAPACITY = PER_ATLAS * ATLAS_COUNT;
+/** One viewport shows at most this many tiles, which leaves room in the atlas to prefetch. */
 const MAX_VISIBLE = 40;
+/** Share of the atlas that the tiles on screen may fill; the rest is for tiles built ahead of need. */
+const VISIBLE_SHARE = 0.75;
 const MIN_PPU = 0.75;
 
 export type TilePainter = (ctx: CanvasRenderingContext2D, view: ViewRect, ppu: number) => void;
@@ -36,14 +37,19 @@ export interface TileLayout {
  * Tile resolution: as close as possible to `wanted` (quantised so small window resizes do not rebuild
  * everything) while the tiles covering the largest possible view still fit the atlas with room to prefetch.
  */
-export function chooseTileLayout(wanted: number, spanW: number, spanH: number): TileLayout {
+export function chooseTileLayout(wanted: number, spanW: number, spanH: number, maxTiles = MAX_VISIBLE): TileLayout {
   let ppu = Math.max(MIN_PPU, Math.ceil(wanted * 8) / 8);
   for (;;) {
     const worldSize = TILE_INNER / ppu;
     const tiles = (Math.ceil(spanW / worldSize) + 1) * (Math.ceil(spanH / worldSize) + 1);
-    if (tiles <= MAX_VISIBLE || ppu <= MIN_PPU) return { ppu, worldSize };
+    if (tiles <= maxTiles || ppu <= MIN_PPU) return { ppu, worldSize };
     ppu = Math.max(MIN_PPU, ppu - 0.125);
   }
+}
+
+/** How many tiles each of `views` viewports may show at most, for an atlas holding `atlases` canvases. */
+export function tilesPerView(views: number, atlases: number): number {
+  return Math.max(1, Math.min(MAX_VISIBLE, Math.floor((PER_ATLAS * atlases * VISIBLE_SHARE) / Math.max(1, views))));
 }
 
 export interface TileRequest {
@@ -52,6 +58,8 @@ export interface TileRequest {
   /** World size of the largest view that can occur (most zoomed out). */
   spanW: number;
   spanH: number;
+  /** Most tiles a single view may cover; lower when several viewports share the cache. Defaults to MAX_VISIBLE. */
+  maxTiles?: number;
   /** Where the camera is heading, in world units, used to prefetch ahead. */
   lookX: number;
   lookY: number;
@@ -78,12 +86,19 @@ export class TileCache {
   private tick = 0;
   private readonly rect: ViewRect = { x0: 0, y0: 0, x1: 1, y1: 1 };
   private wanted: { tx: number; ty: number; d: number }[] = [];
+  private readonly capacity: number;
 
-  /** Tiles painted during the last draw call, and how many of those were built ahead of need (diagnostics). */
+  /** Tiles painted during the last frame, and how many of those were built ahead of need (diagnostics). */
   built = 0;
   ahead = 0;
 
-  constructor(private readonly paint: TilePainter) {}
+  /** `atlasCount` canvases of 32 tiles each: more of them when several viewports draw from one cache. */
+  constructor(
+    private readonly paint: TilePainter,
+    private readonly atlasCount = 2,
+  ) {
+    this.capacity = PER_ATLAS * atlasCount;
+  }
 
   get size(): number {
     return this.tiles.size;
@@ -102,7 +117,7 @@ export class TileCache {
     if (this.atlases.length) return true;
     if (this.unavailable) return false;
     try {
-      for (let i = 0; i < ATLAS_COUNT; i++) {
+      for (let i = 0; i < this.atlasCount; i++) {
         const canvas = document.createElement('canvas');
         canvas.width = ATLAS_COLS * SLOT;
         canvas.height = ATLAS_ROWS * SLOT;
@@ -121,7 +136,7 @@ export class TileCache {
 
   private reset(ppu: number): void {
     this.tiles.clear();
-    this.free = Array.from({ length: CAPACITY }, (_, i) => CAPACITY - 1 - i);
+    this.free = Array.from({ length: this.capacity }, (_, i) => this.capacity - 1 - i);
     this.ppu = ppu;
     this.worldSize = TILE_INNER / ppu;
   }
@@ -129,14 +144,19 @@ export class TileCache {
   /**
    * Draws the cached tiles covering `view` into `ctx` (which must already have the world transform set).
    * Returns false when caching is unavailable, so the caller can paint directly instead.
+   *
+   * Several viewports can draw in the same frame: pass `newFrame = false` for every viewport after the first, so
+   * the tiles one of them shows are never thrown out to make room for another's.
    */
-  draw(ctx: CanvasRenderingContext2D, view: ViewRect, req: TileRequest): boolean {
+  draw(ctx: CanvasRenderingContext2D, view: ViewRect, req: TileRequest, newFrame = true): boolean {
     if (!this.ready()) return false;
-    const layout = chooseTileLayout(req.ppu, req.spanW, req.spanH);
+    const layout = chooseTileLayout(req.ppu, req.spanW, req.spanH, req.maxTiles);
     if (layout.ppu !== this.ppu) this.reset(layout.ppu);
-    this.tick++;
-    this.built = 0;
-    this.ahead = 0;
+    if (newFrame) {
+      this.tick++;
+      this.built = 0;
+      this.ahead = 0;
+    }
 
     const ws = this.worldSize;
     const tx0 = Math.floor(view.x0 / ws);

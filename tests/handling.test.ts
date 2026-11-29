@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildTrack, createChampionship, playerSetup } from '../src/game/championship';
+import { buildTrack, playerSetup } from '../src/game/championship';
 import { CAR_MODEL_ORDER, SIM_DT, type UpgradeLevels } from '../src/game/data';
 import { Race } from '../src/game/race';
 import { TrackPoint } from '../src/game/track';
 import { SKILLED, drive, mean, type Driver } from './helpers/bot';
+import { season } from './helpers/champ';
 
 /**
  * These tests drive a car with a bot that behaves like a keyboard player (delayed reactions, all-or-nothing
@@ -34,10 +35,11 @@ describe('handling', () => {
   });
 
   it('does not bring the car to a halt when it hits a barrier at a moderate angle', () => {
-    const champ = createChampionship({ name: 'Bot', modelId: 'cruiser', color: '#fff', difficulty: 'normal', totalRaces: 4, seed: 321 });
+    const champ = season({ players: [{ name: 'Bot', modelId: 'cruiser', color: '#fff' }], totalRaces: 4, seed: 321 });
     const track = buildTrack(champ);
     const race = new Race({ track, laps: 2, setups: [playerSetup(champ)], grid: [0], seed: 1, difficulty: 'normal' });
-    const car = race.humanCar!;
+    const human = race.humans[0]!;
+    const car = human.car;
     while (race.phase === 'countdown') race.step(SIM_DT);
 
     // A straight stretch: no noticeable curvature over the next 15 samples.
@@ -58,7 +60,7 @@ describe('handling', () => {
     car.seg = car.loc.seg;
     car.vx = Math.cos(car.angle) * 450;
     car.vy = Math.sin(car.angle) * 450;
-    Object.assign(race.keys, { up: true, down: false, left: false, right: false });
+    Object.assign(human.keys, { up: true, down: false, left: false, right: false });
 
     let slowest = Infinity;
     for (let i = 0; i < 120; i++) {

@@ -1,9 +1,10 @@
 import { clamp, wrapAngle } from '../../src/core/math';
 import { Rng } from '../../src/core/rng';
-import { buildTrack, createChampionship, playerSetup } from '../../src/game/championship';
+import { buildTrack, playerSetup } from '../../src/game/championship';
 import { SIM_DT, type CarModelId, type UpgradeLevels } from '../../src/game/data';
 import { Race } from '../../src/game/race';
 import { TrackPoint } from '../../src/game/track';
+import { season } from './champ';
 
 /**
  * A bot that drives like a keyboard player: delayed reactions, all-or-nothing steering and imperfect judgement
@@ -32,12 +33,13 @@ export interface Result {
 }
 
 export function drive(trackIdx: number, modelId: CarModelId, p: Driver, assist: boolean, laps = 2, upgrades?: UpgradeLevels): Result {
-  const champ = createChampionship({ name: 'Bot', modelId, color: '#fff', difficulty: 'normal', totalRaces: 8, seed: 5000 + trackIdx });
+  const champ = season({ players: [{ name: 'Bot', modelId, color: '#fff' }], totalRaces: 8, seed: 5000 + trackIdx });
   champ.round = trackIdx % 8;
-  if (upgrades) champ.player.upgrades = { ...upgrades };
+  if (upgrades) champ.players[0]!.upgrades = { ...upgrades };
   const track = buildTrack(champ);
   const race = new Race({ track, laps, setups: [playerSetup(champ)], grid: [0], seed: 11, difficulty: 'normal', assist });
-  const car = race.humanCar!;
+  const human = race.humans[0]!;
+  const car = human.car;
   const rng = new Rng(777 + trackIdx);
   const pt = new TrackPoint();
   const kab = new Float64Array(track.n);
@@ -86,7 +88,7 @@ export function drive(trackIdx: number, modelId: CarModelId, p: Driver, assist: 
     if (race.phase === 'running') {
       while (pending.length && pending[0]!.t <= race.time) {
         const k = pending.shift()!;
-        Object.assign(race.keys, { up: k.up, down: k.down, left: k.left, right: k.right });
+        Object.assign(human.keys, { up: k.up, down: k.down, left: k.left, right: k.right });
       }
       if (race.time >= nextThink) {
         decide();
@@ -97,7 +99,7 @@ export function drive(trackIdx: number, modelId: CarModelId, p: Driver, assist: 
     if (race.phase !== 'running') continue;
     steps++;
     if (car.offroad) offroadSteps++;
-    if (race.assisting > 0) assisted++;
+    if (human.assisting > 0) assisted++;
     if (car.speed < 25 && !car.finished) {
       stuckTime += SIM_DT;
       if (stuckTime > 2.5) {
