@@ -6,6 +6,8 @@ Pick a car, race **14 computer drivers**, shoot, mine and bomb your way through 
 
 No assets, no external services and no runtime dependencies: all graphics and sounds are drawn and synthesised in code.
 
+**Play online: <https://pietrorosa77.github.io/turbo-mayhem/>**
+
 ## Quick start
 
 ```bash
@@ -81,6 +83,8 @@ npm run typecheck    # tsc --noEmit
 npm test             # vitest
 npm run build        # type-check and production build
 ```
+
+Every push to `main` runs the tests, builds the game and publishes `dist/` to GitHub Pages (`.github/workflows/pages.yml`).
 
 Extra dev-only pages served by `npm run dev`:
 
