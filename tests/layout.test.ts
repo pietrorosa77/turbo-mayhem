@@ -45,6 +45,34 @@ describe('the split screen layout', () => {
     expect(tall.views[1]!.y).toBeGreaterThan(tall.views[0]!.y + tall.views[0]!.h - 1);
   });
 
+  it('keeps two players side by side in the usual wide windows', () => {
+    for (const [W, H] of [[1920, 1080], [1366, 768], [1280, 720], [1440, 900], [1024, 768], [641, 479]] as const) {
+      const [a, b] = splitLayout(2, W, H).views as [Rect, Rect];
+      expect(a.h, `${W}x${H}`).toBe(H);
+      expect(b.x, `${W}x${H}`).toBeGreaterThan(a.x + a.w - 1);
+    }
+  });
+
+  it('stacks two players in a nearly square window, where halves side by side would be two narrow strips', () => {
+    for (const [W, H] of [[614, 610], [1000, 1000], [900, 800], [700, 700]] as const) {
+      const [a, b] = splitLayout(2, W, H).views as [Rect, Rect];
+      expect(a.w, `${W}x${H}`).toBe(W);
+      expect(b.y, `${W}x${H}`).toBeGreaterThan(a.y + a.h - 1);
+    }
+  });
+
+  it('gives two players the bigger of the two possible pictures, whatever the window', () => {
+    for (let W = 400; W <= 2600; W += 150) {
+      for (let H = 400; H <= 1500; H += 130) {
+        const [a] = splitLayout(2, W, H).views as [Rect, Rect];
+        const gap = splitLayout(2, W, H).gap;
+        const side = viewScale(Math.floor((W - gap) / 2), H, 2);
+        const stack = viewScale(W, Math.floor((H - gap) / 2), 2);
+        expect(viewScale(a.w, a.h, 2), `${W}x${H}`).toBeCloseTo(Math.max(side, stack), 6);
+      }
+    }
+  });
+
   it('uses a 2x2 grid for three and four players, in reading order', () => {
     const four = splitLayout(4, 1920, 1080);
     const [a, b, c, d] = four.views as [Rect, Rect, Rect, Rect];

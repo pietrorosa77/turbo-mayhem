@@ -139,7 +139,7 @@ To carry on a saved championship, use **CONTINUE**: the title screen shows how m
 | Players | Screen |
 | --- | --- |
 | 1 | The whole window |
-| 2 | Two halves: side by side on a wide window, one above the other on a tall one |
+| 2 | Two halves: side by side on a wide window, one above the other on a tall or nearly square one (whichever gives each player the bigger picture) |
 | 3 | Three quarters of a 2x2 grid; the fourth quarter shows the shared minimap and standings |
 | 4 | A 2x2 grid |
 

@@ -17,16 +17,19 @@ export interface SplitLayout {
 }
 
 /**
- * One player gets the whole screen, two get halves (side by side on a wide window, one above the other on a tall
- * one) and three or four share a 2x2 grid. The grid keeps every view the same shape as the window itself.
+ * One player gets the whole screen, two get halves and three or four share a 2x2 grid. The grid keeps every view the
+ * same shape as the window itself. Two players are split the way that gives each of them the bigger picture: side by
+ * side on a wide window, one above the other on a tall or nearly square one (where halves side by side would be
+ * two narrow strips).
  */
 export function splitLayout(count: number, W: number, H: number): SplitLayout {
   if (count <= 1) return { views: [{ x: 0, y: 0, w: W, h: H }], spare: null, gap: 0 };
   const gap = Math.max(2, Math.round(Math.min(W, H) / 270));
 
   if (count === 2) {
-    if (W >= H) {
-      const w = Math.floor((W - gap) / 2);
+    const w = Math.floor((W - gap) / 2);
+    const h = Math.floor((H - gap) / 2);
+    if (viewScale(w, H, 2) >= viewScale(W, h, 2)) {
       return {
         views: [
           { x: 0, y: 0, w, h: H },
@@ -36,7 +39,6 @@ export function splitLayout(count: number, W: number, H: number): SplitLayout {
         gap,
       };
     }
-    const h = Math.floor((H - gap) / 2);
     return {
       views: [
         { x: 0, y: 0, w: W, h },
