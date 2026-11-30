@@ -155,9 +155,13 @@ describe('race simulation', () => {
       runner.place(p.x, p.y, p.angle);
       runner.vx = Math.cos(p.angle) * 450;
       runner.vy = Math.sin(p.angle) * 450;
-      const before = runner.hp;
+      // Only the damage from the collision counts: the computer drivers may well shoot at each other meanwhile.
+      let rammed = 0;
+      race.onEvent = (e) => {
+        if (e.type === 'hit' && e.source === 'ram' && e.car === runner.index) rammed += e.damage;
+      };
       advance(race, 0.1);
-      return before - runner.hp;
+      return rammed;
     };
     expect(damageFromRam(0)).toBeGreaterThan(0);
     expect(damageFromRam(2.5)).toBe(0);
@@ -245,11 +249,14 @@ describe('a race with several people', () => {
     race.humans[0]!.keys.up = true;
     race.humans[2]!.keys.up = true;
     race.humans[2]!.keys.stick = 0.4;
-    advance(race, 2.5);
+    // Long enough to get going, short enough that the stick-steered car has not reached the wall yet.
+    advance(race, 1.5);
     const [a, b, c] = race.humans.map((h) => h.car) as [Car, Car, Car];
+    expect([a.input.throttle, b.input.throttle, c.input.throttle]).toEqual([1, 0, 1]);
     expect(a.speed).toBeGreaterThan(150);
     expect(c.speed).toBeGreaterThan(150);
-    expect(b.speed).toBeLessThan(5);
+    // Nobody drives the middle car, so it only moves if the traffic around it knocks it.
+    expect(b.speed).toBeLessThan(100);
     // The analog stick steers, the others go straight on.
     expect(c.input.steer).toBeGreaterThan(0);
     expect(a.input.steer).toBe(0);

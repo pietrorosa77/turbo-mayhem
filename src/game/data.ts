@@ -9,7 +9,9 @@ export type WeaponId = 'gun' | 'laser' | 'missile' | 'bomb' | 'mine' | 'flame' |
 export type UpgradeId = 'engine' | 'tires' | 'armor';
 export type ThemeId = 'meadow' | 'desert' | 'arctic' | 'volcano' | 'city';
 export type Difficulty = 'easy' | 'normal' | 'hard';
-export type CarModelId = 'cruiser' | 'dart' | 'bruiser' | 'rally' | 'phantom' | 'monster';
+export type CarModelId =
+  | 'cruiser' | 'dart' | 'bruiser' | 'rally' | 'phantom' | 'monster'
+  | 'stiletto' | 'fiamma' | 'formula' | 'hotrod' | 'hauler' | 'bubble';
 
 export const MAX_WEAPON_LEVEL = 5;
 export const MAX_UPGRADE_LEVEL = 5;
@@ -278,9 +280,61 @@ export const CAR_MODELS: Record<CarModelId, CarModel> = {
     topSpeed: 500, accel: 430, brake: 665, grip: 850, steer: 2.7, hp: 210, offroad: 0.5,
     stats: { speed: 4, accel: 4, handling: 4, armor: 10 },
   },
+  stiletto: {
+    id: 'stiletto',
+    name: 'Stiletto',
+    blurb: 'Razor-sharp wedge supercar. Brutal launch and brakes, but it breaks like glass.',
+    length: 54, width: 27, mass: 0.85,
+    topSpeed: 625, accel: 610, brake: 760, grip: 905, steer: 3.2, hp: 92, offroad: 1.15,
+    stats: { speed: 9, accel: 10, handling: 6, armor: 2 },
+  },
+  fiamma: {
+    id: 'fiamma',
+    name: 'Fiamma GT',
+    blurb: 'Elegant Italian-style coupe. Silky handling for a clean line, but a bump hurts.',
+    length: 52, width: 26, mass: 0.95,
+    topSpeed: 615, accel: 540, brake: 750, grip: 1010, steer: 3.4, hp: 108, offroad: 1.05,
+    stats: { speed: 8, accel: 8, handling: 8, armor: 4 },
+  },
+  formula: {
+    id: 'formula',
+    name: 'Open Wheeler',
+    blurb: 'Exposed wheels and razor reflexes. Grips like glue, but one hit from disaster.',
+    length: 50, width: 24, mass: 0.7,
+    topSpeed: 630, accel: 570, brake: 780, grip: 1130, steer: 3.7, hp: 72, offroad: 1.3,
+    stats: { speed: 9, accel: 9, handling: 10, armor: 1 },
+  },
+  hotrod: {
+    id: 'hotrod',
+    name: 'Hot Rod',
+    blurb: 'Huge blown engine and not much sense. Wild off the line and loose in the corners.',
+    length: 54, width: 28, mass: 1.15,
+    topSpeed: 585, accel: 610, brake: 690, grip: 800, steer: 2.9, hp: 118, offroad: 1.0,
+    stats: { speed: 7, accel: 10, handling: 3, armor: 5 },
+  },
+  hauler: {
+    id: 'hauler',
+    name: 'Trail Hauler',
+    blurb: 'Rugged pickup. Shrugs off rough ground and rough drivers.',
+    length: 58, width: 30, mass: 1.5,
+    topSpeed: 520, accel: 450, brake: 685, grip: 880, steer: 2.9, hp: 178, offroad: 0.6,
+    stats: { speed: 5, accel: 5, handling: 5, armor: 8 },
+  },
+  bubble: {
+    id: 'bubble',
+    name: 'City Bubble',
+    blurb: 'Tiny and quick to turn. A small target, but made of tin.',
+    length: 38, width: 24, mass: 0.6,
+    topSpeed: 520, accel: 500, brake: 700, grip: 1030, steer: 3.8, hp: 78, offroad: 1.0,
+    stats: { speed: 5, accel: 7, handling: 8, armor: 2 },
+  },
 };
 
-export const CAR_MODEL_ORDER: CarModelId[] = ['cruiser', 'dart', 'bruiser', 'rally', 'phantom', 'monster'];
+/** The order in the pick-a-car screen. New cars go at the end, so the default picks of the players stay as they were. */
+export const CAR_MODEL_ORDER: CarModelId[] = [
+  'cruiser', 'dart', 'bruiser', 'rally', 'phantom', 'monster',
+  'stiletto', 'fiamma', 'formula', 'hotrod', 'hauler', 'bubble',
+];
 
 export const CAR_COLORS = [
   '#e63946', '#1d6fe5', '#f4c20d', '#2bb673', '#ff7f11',

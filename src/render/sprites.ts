@@ -1,33 +1,17 @@
 import { TAU } from '../core/math';
 import { Rng } from '../core/rng';
 import { CAR_MODELS, type CarModelId, type SceneryKind, type ThemeId, type WeaponId } from '../game/data';
+import { drawRoundel, polyPath, type CarKit, type Pt } from './carArt';
+import { paintBubble, paintFiamma, paintFormula, paintHauler, paintHotRod, paintStiletto } from './carPaint';
+import { rgba, shade } from './color';
+
+export { rgba, shade };
 
 export function createCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.ceil(w));
   c.height = Math.max(1, Math.ceil(h));
   return [c, c.getContext('2d')!];
-}
-
-function hexToRgb(hex: string): [number, number, number] {
-  const h = hex.replace('#', '');
-  const full = h.length === 3 ? h.split('').map((ch) => ch + ch).join('') : h;
-  const n = parseInt(full, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-/** amount in -1..1: negative darkens, positive lightens. */
-export function shade(hex: string, amount: number): string {
-  const [r, g, b] = hexToRgb(hex);
-  const t = amount < 0 ? 0 : 255;
-  const k = Math.abs(amount);
-  const mix = (v: number): number => Math.round(v + (t - v) * k);
-  return `rgb(${mix(r)},${mix(g)},${mix(b)})`;
-}
-
-export function rgba(hex: string, alpha: number): string {
-  const [r, g, b] = hexToRgb(hex);
-  return `rgba(${r},${g},${b},${alpha})`;
 }
 
 /* ----------------------------------------------------------------- textures */
@@ -81,7 +65,12 @@ const SPRITE_SCALE = 3;
 const SPRITE_PAD = 8;
 
 interface Look {
+  /** The outline from the tail (t = 0) to the nose (t = 1) as [t, half width as a fraction of the car's half width]. */
   profile: [number, number][];
+  /** Straight edges with small rounded corners, instead of a smooth curve through the points. */
+  angular?: boolean;
+  /** Draws the cabin, lights and details of a car that is not a saloon; the template below is skipped. */
+  paint?: (k: CarKit) => void;
   wing: 'none' | 'big' | 'small';
   scoop: boolean;
   lightBar: boolean;
@@ -121,9 +110,107 @@ const LOOKS: Record<CarModelId, Look> = {
     wing: 'none', scoop: false, lightBar: true, stripes: 0, cage: true,
     wheel: { len: 0.26, wid: 0.3, axle: 0.3, track: 0.58 },
   },
+  stiletto: {
+    profile: [[0, 0.74], [0.03, 0.9], [0.1, 1], [0.46, 1], [0.6, 0.93], [0.81, 0.8], [0.94, 0.5], [1, 0.34]],
+    angular: true, paint: paintStiletto,
+    wing: 'none', scoop: false, lightBar: false, stripes: 0, cage: false,
+    wheel: { len: 0.22, wid: 0.22, axle: 0.31, track: 0.52 },
+  },
+  fiamma: {
+    profile: [[0, 0.66], [0.05, 0.84], [0.16, 0.98], [0.27, 1], [0.42, 0.93], [0.55, 0.9], [0.68, 0.95], [0.8, 0.96], [0.92, 0.76], [1, 0.46]],
+    paint: paintFiamma,
+    wing: 'none', scoop: false, lightBar: false, stripes: 0, cage: false,
+    wheel: { len: 0.22, wid: 0.21, axle: 0.31, track: 0.51 },
+  },
+  formula: {
+    profile: [[0, 0.28], [0.08, 0.4], [0.2, 0.48], [0.36, 0.6], [0.5, 0.58], [0.62, 0.42], [0.75, 0.3], [0.9, 0.22], [1, 0.16]],
+    paint: paintFormula,
+    wing: 'none', scoop: false, lightBar: false, stripes: 0, cage: false,
+    wheel: { len: 0.27, wid: 0.27, axle: 0.3, track: 0.5 },
+  },
+  hotrod: {
+    profile: [[0, 0.78], [0.03, 0.92], [0.1, 0.96], [0.4, 0.96], [0.46, 0.74], [0.52, 0.64], [0.9, 0.64], [0.97, 0.56], [1, 0.46]],
+    paint: paintHotRod,
+    wing: 'none', scoop: false, lightBar: false, stripes: 0, cage: false,
+    wheel: { len: 0.21, wid: 0.22, axle: 0.3, track: 0.53 },
+  },
+  hauler: {
+    profile: [[0, 0.9], [0.03, 0.98], [0.07, 1], [0.78, 1], [0.84, 0.96], [0.97, 0.94], [1, 0.86]],
+    angular: true, paint: paintHauler,
+    wing: 'none', scoop: false, lightBar: false, stripes: 0, cage: false,
+    wheel: { len: 0.2, wid: 0.22, axle: 0.3, track: 0.52 },
+  },
+  bubble: {
+    profile: [[0, 0.55], [0.07, 0.82], [0.2, 0.97], [0.45, 1], [0.7, 0.98], [0.88, 0.88], [0.97, 0.7], [1, 0.55]],
+    paint: paintBubble,
+    wing: 'none', scoop: false, lightBar: false, stripes: 0, cage: false,
+    wheel: { len: 0.2, wid: 0.2, axle: 0.27, track: 0.5 },
+  },
 };
 
 export const wheelLayout = (modelId: CarModelId): Look['wheel'] => LOOKS[modelId].wheel;
+
+/** The outline of a car: a closed loop around the middle of the car, starting at the tail and going over the nose. */
+function bodyLoop(look: Look, L: number, W: number): Pt[] {
+  const pts = look.profile.map(([t, f]): Pt => [-L / 2 + t * L, (f * W) / 2]);
+  return [...pts.map(([x, y]): Pt => [x, -y]), ...pts.slice().reverse().map(([x, y]): Pt => [x, y])];
+}
+
+function traceBody(ctx: CanvasRenderingContext2D, look: Look, L: number, W: number): void {
+  const loop = bodyLoop(look, L, W);
+  ctx.beginPath();
+  if (look.angular) {
+    polyPath(ctx, loop, 1.1);
+    return;
+  }
+  // A smooth curve through the middle of every edge, with the points of the loop as its controls.
+  const n = loop.length;
+  const first = loop[n - 1]!;
+  const second = loop[0]!;
+  ctx.moveTo((first[0] + second[0]) / 2, (first[1] + second[1]) / 2);
+  for (let i = 0; i < n; i++) {
+    const p = loop[i]!;
+    const q = loop[(i + 1) % n]!;
+    ctx.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
+  }
+  ctx.closePath();
+}
+
+/** Traces the outline of a car as the current path, with the car's middle at the origin and its nose along +x. */
+export function traceCarBody(ctx: CanvasRenderingContext2D, modelId: CarModelId): void {
+  const m = CAR_MODELS[modelId];
+  traceBody(ctx, LOOKS[modelId], m.length, m.width);
+}
+
+/** The body and the four wheels as one path, for a shadow that follows the shape of the car. */
+export function traceCarShadow(ctx: CanvasRenderingContext2D, modelId: CarModelId): void {
+  const m = CAR_MODELS[modelId];
+  const wheel = LOOKS[modelId].wheel;
+  traceBody(ctx, LOOKS[modelId], m.length, m.width);
+  const wl = wheel.len * m.length;
+  const ww = wheel.wid * m.width;
+  for (const axle of [1, -1]) {
+    for (const side of [1, -1]) {
+      ctx.roundRect(axle * wheel.axle * m.length - wl / 2, side * wheel.track * m.width - ww / 2, wl, ww, ww * 0.3);
+    }
+  }
+}
+
+/** Half the width of the body at x (measured from the middle of the car, nose at +x), or 0 beyond the tail and nose. */
+export function bodyHalfWidth(modelId: CarModelId, x: number): number {
+  const m = CAR_MODELS[modelId];
+  const t = x / m.length + 0.5;
+  const profile = LOOKS[modelId].profile;
+  if (t < 0 || t > 1) return 0;
+  for (let i = 1; i < profile.length; i++) {
+    const [t1, f1] = profile[i]!;
+    if (t > t1) continue;
+    const [t0, f0] = profile[i - 1]!;
+    const f = t1 > t0 ? f0 + ((f1 - f0) * (t - t0)) / (t1 - t0) : f1;
+    return (f * m.width) / 2;
+  }
+  return (profile[profile.length - 1]![1] * m.width) / 2;
+}
 
 const carCache = new Map<string, HTMLCanvasElement>();
 
@@ -137,34 +224,22 @@ export function getCarSprite(modelId: CarModelId, color: string, number: number,
   const cached = carCache.get(key);
   if (cached) return cached;
 
+  const size = carSpriteSize(modelId);
+  const [cv, ctx] = createCanvas(size.w * scale, size.h * scale);
+  ctx.scale(scale, scale);
+  ctx.translate(size.w / 2, size.h / 2);
+  paintCarBody(ctx, modelId, color, number);
+  carCache.set(key, cv);
+  return cv;
+}
+
+/** Paints a car without its wheels, with its middle at the origin and its nose along +x, in world units. */
+export function paintCarBody(ctx: CanvasRenderingContext2D, modelId: CarModelId, color: string, number: number): void {
   const m = CAR_MODELS[modelId];
   const look = LOOKS[modelId];
   const L = m.length;
   const W = m.width;
-  const S = scale;
-  const size = carSpriteSize(modelId);
-  const [cv, ctx] = createCanvas(size.w * S, size.h * S);
-  ctx.scale(S, S);
-  ctx.translate(size.w / 2, size.h / 2);
-
-  const pts = look.profile.map(([t, f]) => [-L / 2 + t * L, (f * W) / 2] as [number, number]);
-  const loop: [number, number][] = [
-    ...pts.map(([x, y]) => [x, -y] as [number, number]),
-    ...pts.slice().reverse().map(([x, y]) => [x, y] as [number, number]),
-  ];
-  const bodyPath = (): void => {
-    ctx.beginPath();
-    const n = loop.length;
-    const first = loop[n - 1]!;
-    const second = loop[0]!;
-    ctx.moveTo((first[0] + second[0]) / 2, (first[1] + second[1]) / 2);
-    for (let i = 0; i < n; i++) {
-      const p = loop[i]!;
-      const q = loop[(i + 1) % n]!;
-      ctx.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
-    }
-    ctx.closePath();
-  };
+  const bodyPath = (): void => traceBody(ctx, look, L, W);
 
   const g = ctx.createLinearGradient(0, -W / 2, 0, W / 2);
   g.addColorStop(0, shade(color, -0.3));
@@ -174,6 +249,15 @@ export function getCarSprite(modelId: CarModelId, color: string, number: number,
   bodyPath();
   ctx.fillStyle = g;
   ctx.fill();
+
+  if (look.paint) {
+    look.paint({ ctx, L, W, color, number, x: (t) => -L / 2 + t * L, body: bodyPath });
+    bodyPath();
+    ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    return;
+  }
 
   ctx.save();
   bodyPath();
@@ -303,28 +387,12 @@ export function getCarSprite(modelId: CarModelId, color: string, number: number,
   ctx.fillStyle = '#ff3b30';
   for (const side of [-1, 1]) ctx.fillRect(-L / 2 + 0.012 * L, side * 0.3 * W - 1.2, 0.04 * L, 2.4);
 
-  const cx = (rx1 + wx0) / 2;
-  const r = 0.19 * W;
-  ctx.fillStyle = 'rgba(255,255,255,0.93)';
-  ctx.beginPath();
-  ctx.arc(cx, 0, r, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.4;
-  ctx.stroke();
-  ctx.fillStyle = '#15151a';
-  ctx.font = `bold ${r * (number > 9 ? 1.25 : 1.5)}px "Segoe UI", Arial, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(number), cx, 0.3);
+  drawRoundel(ctx, number, (rx1 + wx0) / 2, 0, 0.19 * W);
 
   bodyPath();
   ctx.strokeStyle = 'rgba(0,0,0,0.65)';
   ctx.lineWidth = 0.9;
   ctx.stroke();
-
-  carCache.set(key, cv);
-  return cv;
 }
 
 /* ------------------------------------------------------------- weapon icons */
@@ -534,9 +602,13 @@ export function upgradeIconUrl(id: 'engine' | 'tires' | 'armor', size = 48, colo
 }
 
 export function carPreviewUrl(modelId: CarModelId, color: string, number: number, px = 240): string {
+  const m = CAR_MODELS[modelId];
+  const wheel = LOOKS[modelId].wheel;
   const height = Math.round(px * 0.55);
   const [cv, ctx] = createCanvas(px, height);
-  const scale = (px * 0.82) / CAR_MODELS[modelId].length;
+  // The wheels reach out beyond the body on some cars, so the picture is scaled to keep them in view.
+  const reach = Math.max(m.width / 2, (wheel.track + wheel.wid / 2) * m.width);
+  const scale = Math.min((px * 0.82) / m.length, (height * 0.46) / reach);
   ctx.translate(px / 2, height / 2);
   ctx.scale(scale, scale);
   drawCarSprite(ctx, modelId, color, number, 0, Math.min(10, Math.ceil(scale * 1.5)));

@@ -45,6 +45,18 @@ export const ENGINE_PROFILES: Record<CarModelId, EngineProfile> = {
   phantom: { cylinders: 12, idleRpm: 900, redRpm: 9000, gears: 6, lump: 0.03, bite: 0.35, body: [[140, 0.02, 0.8], [620, 0.01, 0.7], [1900, 0.005, 0.55]], whine: 0, drive: 0.25, level: 0.85, seed: 53 },
   // Big, slow, rumbling V8.
   monster: { cylinders: 8, idleRpm: 550, redRpm: 4200, gears: 4, lump: 0.9, bite: 0.5, body: [[60, 0.07, 1.1], [160, 0.04, 1], [480, 0.02, 0.6]], whine: 0, drive: 0.65, level: 1.1, seed: 67 },
+  // Wedge supercar: a V10 that howls, crisp and raspy at the top.
+  stiletto: { cylinders: 10, idleRpm: 1000, redRpm: 8800, gears: 6, lump: 0.08, bite: 0.75, body: [[150, 0.02, 0.8], [560, 0.011, 0.75], [1800, 0.006, 0.6]], whine: 0, drive: 0.3, level: 0.88, seed: 71 },
+  // Italian-style GT: a flat-plane V8 that wails, smooth with no burble.
+  fiamma: { cylinders: 8, idleRpm: 1000, redRpm: 9000, gears: 6, lump: 0.05, bite: 0.65, body: [[130, 0.022, 0.85], [600, 0.01, 0.7], [2000, 0.005, 0.6]], whine: 0, drive: 0.28, level: 0.9, seed: 83 },
+  // Open-wheel racer: a screaming high-revving V10.
+  formula: { cylinders: 10, idleRpm: 1400, redRpm: 12500, gears: 7, lump: 0.02, bite: 0.9, body: [[200, 0.018, 0.7], [800, 0.008, 0.7], [2600, 0.004, 0.65]], whine: 0, drive: 0.22, level: 0.8, seed: 97 },
+  // Hot rod: a lumpy big V8 with a supercharger whine.
+  hotrod: { cylinders: 8, idleRpm: 800, redRpm: 6200, gears: 4, lump: 0.8, bite: 0.7, body: [[80, 0.05, 1.1], [220, 0.03, 0.95], [650, 0.014, 0.55]], whine: 0.55, drive: 0.7, level: 1.05, seed: 101 },
+  // Pickup: a gruff, slow-revving V6.
+  hauler: { cylinders: 6, idleRpm: 650, redRpm: 4800, gears: 5, lump: 0.6, bite: 0.4, body: [[70, 0.06, 1.1], [190, 0.035, 0.9], [560, 0.018, 0.5]], whine: 0.1, drive: 0.5, level: 1.05, seed: 113 },
+  // Microcar: a buzzy little three-cylinder.
+  bubble: { cylinders: 3, idleRpm: 1000, redRpm: 7000, gears: 5, lump: 0.5, bite: 0.6, body: [[180, 0.02, 0.8], [600, 0.012, 0.7], [1800, 0.006, 0.5]], whine: 0.05, drive: 0.3, level: 0.95, seed: 127 },
 };
 
 export const engineProfile = (model: CarModelId): EngineProfile => ENGINE_PROFILES[model];

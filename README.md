@@ -30,7 +30,7 @@ No assets, no external services and no runtime dependencies: all graphics and so
 - **Power-ups on the road**: cash, ammo, repairs and the **all-terrain tires** that make grass, sand and snow as grippy as the road for a few seconds.
 - **1 to 4 players on one screen** (split screen), with keyboard or game pads: choose **MULTIPLAYER** on the title screen. The computer fills the rest of the 15-car field.
 - **Your own keys**: every action of every player can be rebound; game pads are supported too.
-- **Six cars** with their own engine sound, **four original songs** and all effects synthesised live, plus an optional menu song of your own.
+- **Twelve cars**, from a wedge supercar and an open-wheel racer to a hot rod, a pickup and a bubble microcar, each with its own shape and engine sound; **four original songs** and all effects synthesised live, plus an optional menu song of your own.
 - **Fast**: the track is painted once into cached tiles; 60 fps on large and high-DPI windows, with an automatic resolution fallback.
 
 ## Quick start
@@ -213,7 +213,24 @@ Computer drivers pick them up too.
 
 **Tracks.** Each race uses a procedurally generated circuit (technical grid-style layouts with hairpins and switchbacks, flowing curves, rounded polygons) in one of five themes: *Green Valley*, *Dusty Canyon*, *Frostbite Valley* (icy road), *Ember Ridge* and *Neon City*. Themes change surface grip, off-road drag, barriers, scenery and weather. The circuits are wide and roomy (`TRACK_SCALE` in `src/game/trackgen.ts` makes every track and its road bigger or smaller; the lap count follows, so a race stays about as long).
 
-**Cars.** Six models with different strengths (all-rounder, light and fast, heavy bruiser, off-road rally car, supercar, armoured monster truck). Each has its own engine sound: a four-cylinder hum, a high-revving scream, a lumpy V8, a turbo whistle, a smooth V12 and a deep monster rumble. Engines rev through the gears, dip at every gear change, and you can rev yours on the grid before the lights go out; rivals close to you are heard too. In a split screen every player's engine is heard, panned to the side of the screen their view is on.
+**Cars.** Twelve models, each with a shape of its own and different strengths; no car is better than another at everything.
+
+| Car | What it is | Engine sound |
+| --- | --- | --- |
+| Street Cruiser | All-rounder, easy to drive | four-cylinder hum |
+| Hot Dart | Light, fast and twitchy | high-revving scream |
+| Road Bruiser | Heavy muscle car that wins the shoving matches | lumpy V8 |
+| Dirt Rally | Superb grip, hardly slowed by rough ground | turbo whistle |
+| Night Phantom | Supercar with the highest top speed | smooth V12 |
+| Mega Monster | Armoured monster truck, slow to launch | deep rumble |
+| Stiletto | Razor-sharp wedge supercar: brutal launch and brakes, breaks like glass | howling V10 |
+| Fiamma GT | Elegant long-nosed coupe with silky handling | wailing flat-plane V8 |
+| Open Wheeler | Exposed wheels, the best grip of all and almost no armor | screaming 12,500 rpm V10 |
+| Hot Rod | Huge blown engine: wild off the line, loose in corners | lumpy V8 with a supercharger whine |
+| Trail Hauler | Rugged pickup that shrugs off rough ground and rough drivers | gruff V6 |
+| City Bubble | Tiny and quick to turn, a small target made of tin | buzzy three-cylinder |
+
+The names are made up, and the shapes are only inspired by the kinds of car they are. Engines rev through the gears, dip at every gear change, and you can rev yours on the grid before the lights go out; rivals close to you are heard too. In a split screen every player's engine is heard, panned to the side of the screen their view is on. The computer cars are a different mix of models every season.
 
 **Music.** Four original songs are written as data and played by the built-in synthesizer: a slow-burn theme for the menus and three race songs (*Redline*, *Neon Drive* and *Heat*), picked by the kind of track. Each race song's intro ends as the lights go out. Press **M** to mute the sound, or switch the music off in **SETTINGS**.
 
@@ -477,7 +494,10 @@ src/
     tileCache.ts      the cached track tiles (texture atlases)
     hud.ts            position, lap, speed, armor, weapons, minimap, standings, power-up badge
     effects.ts        particles: smoke, fire, sparks, debris, weather
-    sprites.ts        cars, weapons, icons and scenery, drawn in code
+    sprites.ts        the saloon-shaped cars, weapons, icons and scenery, drawn in code; where each car's outline and wheels are set
+    carPaint.ts       the cars with a shape of their own: wedge, GT, open-wheeler, hot rod, pickup and bubble
+    carArt.ts         drawing helpers shared by the car painters (rounded polygons, mirrored shapes, the number disc)
+    color.ts          shade and rgba colour helpers
     preview.ts        track thumbnails for the garage
   ui/
     app.ts            the App: frame loop, screens, input, garage chain, race, season, single race and practice flow
@@ -506,6 +526,7 @@ The simulation has no DOM dependencies, so full 15-car races run headless. `npm 
 | `championship`, `season`, `cheats` | The economy, saving and loading, upgrading old saves (also those from before the newest weapons), whole short seasons (one and three people), the cheat names |
 | `modes` | Single races (cash, laps, scenery, the secret names), practice (the field, never ending, endless ammunition, computer cars that only shoot back when asked, swapping weapons) and who gets the plasma cannon |
 | `handling`, `steering` | A keyboard-like bot (`tests/helpers/bot.ts`) laps every car; how far a tap or a hold turns the car. The constants live in `src/game/tuning.ts` |
+| `cars` | The 12 models: no car beats another at everything, the stat bars agree with the numbers, and every car paints inside its sprite (checked with a fake canvas, since there is no DOM) |
 | `powerup` | The all-terrain tires: no slowdown, the 12 seconds, pickup, respawn, wrecks and the computer drivers |
 | `keymap`, `input`, `gamepad` | The binding rules (swaps across players, legacy upgrades), the key listener, pad mapping, dead zones, key repeat and assignment |
 | `layout`, `tilecache` | The split-screen geometry and the shared tile cache |
@@ -525,6 +546,7 @@ Everything you hear is synthesised with the Web Audio API; there are no audio fi
 ### Tuning
 
 - Car handling: `src/game/tuning.ts` (grip, speed, steering ramp and turn limits, walls, driving aid), plus the models in `src/game/data.ts` and the constants at the top of `src/game/car.ts`.
+- A new car: add its id and numbers to `CAR_MODELS` and `CAR_MODEL_ORDER` in `src/game/data.ts`, an engine to `ENGINE_PROFILES`, and its outline, wheels and (for a shape that is not a saloon) painter to `LOOKS` in `src/render/sprites.ts` and `src/render/carPaint.ts`. `tests/cars.test.ts` tells you if the new car is better than another at everything, or draws off its sprite.
 - Weapons: prices, ammunition, damage and reload time in `WEAPONS` in `src/game/data.ts`; bolt speeds, reach, fuses and the oil slick's size and life at the top of `src/game/weapons.ts`. How rarely the computer carries a plasma cannon is in `opponentSetup` (`src/game/championship.ts`), how reluctantly it fires one is `PLASMA_RESTRAINT` in `src/game/ai.ts`.
 - Single race and practice: the choices on the setup screen (`LAP_CHOICES`, `BUDGET_CHOICES`, `TARGET_CHOICES`) and the strength of the computer drivers are in `src/game/modes.ts`; how fast the practice targets drive is `PRACTICE_PACE` in `src/game/race.ts`.
 - All-terrain tires: `ALL_TERRAIN_TIME` in `src/game/data.ts` (how long they last), `TIRES_RESPAWN` in `src/game/race.ts` (how long before the tire comes back) and the `kinds` list in `Race.makePickups` (how often it appears).

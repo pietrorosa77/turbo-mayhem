@@ -69,13 +69,25 @@ describe('championship setup', () => {
     expect(new Set(champ.drivers.map((d) => d.name)).size).toBe(FIELD_SIZE - 1);
     expect(new Set(champ.drivers.map((d) => d.color)).size).toBe(FIELD_SIZE - 1);
     expect(champ.drivers.some((d) => d.color === champ.players[0]!.color)).toBe(false);
-    for (const id of CAR_MODEL_ORDER) expect(champ.drivers.filter((d) => d.modelId === id).length).toBeGreaterThanOrEqual(2);
+    // Every model drives at least once and none drives more than twice (14 rivals, 12 models).
+    const perModel = CAR_MODEL_ORDER.map((id) => champ.drivers.filter((d) => d.modelId === id).length);
+    expect(Math.min(...perModel)).toBeGreaterThanOrEqual(Math.floor((FIELD_SIZE - 1) / CAR_MODEL_ORDER.length));
+    expect(Math.max(...perModel)).toBeLessThanOrEqual(Math.ceil((FIELD_SIZE - 1) / CAR_MODEL_ORDER.length));
     expect(champ.points).toHaveLength(FIELD_SIZE);
     expect(champ.players[0]!.weapons.gun).toBe(1);
     expect(champ.players[0]!.weapons.mine).toBe(1);
     // With one player the numbering is what it always was: the player is #1, the rivals #2 to #15.
     expect(champ.drivers.map((d) => d.slot)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
     expect(champ.drivers.map((d) => d.number)).toEqual(Array.from({ length: 14 }, (_, i) => i + 2));
+  });
+
+  it('varies which cars are doubled from season to season, and never repeats the same field of cars every time', () => {
+    const lineups = new Set<string>();
+    for (let seed = 1; seed <= 20; seed++) {
+      const champ = season({ seed });
+      lineups.add(CAR_MODEL_ORDER.map((id) => champ.drivers.filter((d) => d.modelId === id).length).join(''));
+    }
+    expect(lineups.size).toBeGreaterThan(3);
   });
 
   it('fills the rest of the field with computer drivers however many people play', () => {

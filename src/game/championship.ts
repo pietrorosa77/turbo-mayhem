@@ -133,8 +133,10 @@ export function createChampionship(opts: NewChampionshipOptions): Championship {
   const names = rng.shuffle([...DRIVER_NAMES]).slice(0, rivals);
   const taken = new Set(picked.map((p) => p.color));
   const colors = rng.shuffle(CAR_COLORS.filter((c) => !taken.has(c)));
-  // Every season gets the same spread of car models and driver skill, only the pairing is shuffled.
-  const models = rng.shuffle(Array.from({ length: rivals }, (_, i) => CAR_MODEL_ORDER[i % CAR_MODEL_ORDER.length]!));
+  // Every season gets about the same spread of car models and the same spread of driver skill, only the pairing is
+  // shuffled. Which models are doubled, or left out when there are fewer rivals than models, changes from season to season.
+  const firstModel = rng.int(0, CAR_MODEL_ORDER.length - 1);
+  const models = rng.shuffle(Array.from({ length: rivals }, (_, i) => CAR_MODEL_ORDER[(firstModel + i) % CAR_MODEL_ORDER.length]!));
   const skills = rng.shuffle(Array.from({ length: rivals }, (_, i) => 0.78 + 0.22 * (i / Math.max(1, rivals - 1))));
   const drivers: DriverProfile[] = names.map((name, i) => ({
     slot: humans + i,

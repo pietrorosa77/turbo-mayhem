@@ -7,7 +7,7 @@ import { TrackPoint } from '../game/track';
 import { Effects } from './effects';
 import { TIRE_COLOR, drawHud, drawSpare, formatTime, type Banner, type FeedItem, type HudKeys, type HudMode } from './hud';
 import { splitLayout, viewScale, type Rect } from './layout';
-import { drawCarSprite } from './sprites';
+import { bodyHalfWidth, drawCarSprite, traceCarBody, traceCarShadow } from './sprites';
 import { tilesPerView } from './tileCache';
 import { TrackView, type ViewRect } from './trackView';
 
@@ -848,15 +848,12 @@ export class RaceView {
   }
 
   private drawCar(ctx: CanvasRenderingContext2D, car: Car, x: number, y: number, a: number): void {
-    const L = car.spec.length;
-    const W = car.spec.width;
     if (car.terrain > 0 && car.state === 'racing') this.drawTerrainRing(ctx, car, x, y);
     ctx.save();
     ctx.translate(x + 3.5, y + 4.5);
     ctx.rotate(a);
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.beginPath();
-    ctx.roundRect(-L / 2, -W / 2, L, W, 6);
+    traceCarShadow(ctx, car.modelId);
     ctx.fill();
     ctx.restore();
 
@@ -868,13 +865,11 @@ export class RaceView {
     this.drawMounts(ctx, car);
     if (car.state === 'wrecked') {
       ctx.fillStyle = 'rgba(8,8,8,0.62)';
-      ctx.beginPath();
-      ctx.roundRect(-L / 2, -W / 2, L, W, 6);
+      traceCarBody(ctx, car.modelId);
       ctx.fill();
     } else if (car.flash > 0) {
       ctx.fillStyle = `rgba(255,255,255,${clamp(car.flash * 5, 0, 0.7)})`;
-      ctx.beginPath();
-      ctx.roundRect(-L / 2, -W / 2, L, W, 6);
+      traceCarBody(ctx, car.modelId);
       ctx.fill();
     }
     ctx.restore();
@@ -904,6 +899,8 @@ export class RaceView {
     const W = m.width;
     ctx.fillStyle = '#17171c';
     const ready = (slot: 'front' | 'rear'): boolean => car.cooldown[slot] <= 0 && car.ammo[slot] > 0;
+    // Weapons that come in pairs are drawn closer together on a car whose nose or tail is narrow, so they stay on the bodywork.
+    const apart = (frac: number, x: number, room: number): number => Math.min(frac * W, bodyHalfWidth(car.modelId, x) * room);
 
     // Everything is drawn for the front of the car (+x); the rear weapons are the same art turned around.
     const nozzle = (x: number, dir: 1 | -1, lit: boolean, glow: string, dim: string): void => {
@@ -941,10 +938,12 @@ export class RaceView {
     };
 
     switch (car.front) {
-      case 'gun':
-        ctx.fillRect(L / 2 - 4, -W * 0.2 - 1.1, 7, 2.2);
-        ctx.fillRect(L / 2 - 4, W * 0.2 - 1.1, 7, 2.2);
+      case 'gun': {
+        const y = apart(0.2, L / 2 - 2, 0.8);
+        ctx.fillRect(L / 2 - 4, -y - 1.1, 7, 2.2);
+        ctx.fillRect(L / 2 - 4, y - 1.1, 7, 2.2);
         break;
+      }
       case 'laser':
         ctx.beginPath();
         ctx.arc(L / 2 - 2, 0, 3.4, 0, Math.PI * 2);
@@ -960,21 +959,25 @@ export class RaceView {
       case 'plasma':
         cannon(L / 2 - 4, 1, ready('front'));
         break;
-      default:
+      default: {
+        const y = apart(0.27, L * 0.08 + 5, 0.85);
         for (const side of [-1, 1]) {
           ctx.fillStyle = '#2a2a32';
-          ctx.fillRect(L * 0.08, side * W * 0.27 - 2.2, 10, 4.4);
+          ctx.fillRect(L * 0.08, side * y - 2.2, 10, 4.4);
           ctx.fillStyle = ready('front') ? '#ff4d3a' : '#5a2a25';
-          ctx.fillRect(L * 0.08 + 10, side * W * 0.27 - 1.6, 1.8, 3.2);
+          ctx.fillRect(L * 0.08 + 10, side * y - 1.6, 1.8, 3.2);
         }
+      }
     }
 
     ctx.fillStyle = '#17171c';
     switch (car.rear) {
-      case 'gun':
-        ctx.fillRect(-L / 2 - 3, -W * 0.2 - 1.1, 7, 2.2);
-        ctx.fillRect(-L / 2 - 3, W * 0.2 - 1.1, 7, 2.2);
+      case 'gun': {
+        const y = apart(0.2, -L / 2 + 2, 0.8);
+        ctx.fillRect(-L / 2 - 3, -y - 1.1, 7, 2.2);
+        ctx.fillRect(-L / 2 - 3, y - 1.1, 7, 2.2);
         break;
+      }
       case 'laser':
         ctx.beginPath();
         ctx.arc(-L / 2 + 1.5, 0, 3.4, 0, Math.PI * 2);
@@ -992,9 +995,10 @@ export class RaceView {
         break;
       case 'oil': {
         // A little tank with a spout over the back bumper.
+        const half = Math.min(W * 0.22, bodyHalfWidth(car.modelId, -L / 2 + 4) * 0.9);
         ctx.fillStyle = '#1b1b22';
         ctx.beginPath();
-        ctx.roundRect(-L / 2 + 1, -W * 0.22, 6, W * 0.44, 2);
+        ctx.roundRect(-L / 2 + 1, -half, 6, half * 2, 2);
         ctx.fill();
         ctx.fillStyle = ready('rear') ? '#7a74ff' : '#34324f';
         ctx.beginPath();
@@ -1012,7 +1016,8 @@ export class RaceView {
     }
     if (car.ammo.mine > 0) {
       ctx.fillStyle = '#ffb347';
-      for (const side of [-1, 1]) ctx.fillRect(-L / 2 + 5, side * W * 0.34 - 1.4, 2.8, 2.8);
+      const y = apart(0.34, -L / 2 + 6, 0.85);
+      for (const side of [-1, 1]) ctx.fillRect(-L / 2 + 5, side * y - 1.4, 2.8, 2.8);
     }
   }
 
