@@ -248,18 +248,25 @@ function drawMinimap(
   const ox = x + pw / 2 - ((b.minX + b.maxX) / 2) * sc;
   const oy = y + ph / 2 - ((b.minY + b.maxY) / 2) * sc;
 
-  ctx.save();
-  ctx.translate(ox, oy);
-  ctx.scale(sc, sc);
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-  ctx.lineWidth = 11 * k / sc;
-  ctx.stroke(trackView.outline);
-  ctx.strokeStyle = '#c9ced8';
-  ctx.lineWidth = 6.5 * k / sc;
-  ctx.stroke(trackView.outline);
-  ctx.restore();
+  // The outline never changes, so it is painted once as an image and only blitted here.
+  const ix = Math.round(x);
+  const iy = Math.round(y);
+  const art = trackView.minimapArt(pw + 2, ph + 2, ox - ix, oy - iy, sc, k);
+  if (art) ctx.drawImage(art, ix, iy);
+  else {
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(sc, sc);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+    ctx.lineWidth = 11 * k / sc;
+    ctx.stroke(trackView.outline);
+    ctx.strokeStyle = '#c9ced8';
+    ctx.lineWidth = 6.5 * k / sc;
+    ctx.stroke(trackView.outline);
+    ctx.restore();
+  }
 
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(ox + race.track.x[0]! * sc - 5 * k, oy + race.track.y[0]! * sc - 1.5 * k, 10 * k, 3 * k);
@@ -508,4 +515,9 @@ function drawBanner(ctx: CanvasRenderingContext2D, W: number, H: number, k: numb
   outlined(ctx, b.text, 0, 0, (b.text.length <= 3 ? 150 : 64) * k, b.color);
   if (b.sub) outlined(ctx, b.sub, 0, 62 * k, 24 * k, '#ffffff');
   ctx.restore();
+}
+
+/** The banner on its own, to draw over a HUD that was painted without one: it animates, so it is drawn every frame. */
+export function drawHudBanner(ctx: CanvasRenderingContext2D, W: number, H: number, b: Banner): void {
+  drawBanner(ctx, W, H, hudScale(W, H), b);
 }

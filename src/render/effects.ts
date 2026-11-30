@@ -2,6 +2,7 @@ import { TAU } from '../core/math';
 import type { Car } from '../game/car';
 import { THEMES } from '../game/data';
 import type { Race, RaceEvent } from '../game/race';
+import { SkidTrails, type Trail } from './skidMarks';
 import type { ViewRect } from './trackView';
 
 type Kind = 'smoke' | 'fire' | 'spark' | 'dust' | 'debris' | 'ring' | 'flash' | 'flake' | 'ember';
@@ -24,12 +25,6 @@ interface Particle {
 }
 
 const MAX_PARTICLES = 1400;
-const MAX_SKIDS = 1800;
-const SKID_STRIDE = 6;
-const SKID_LIFE = 24;
-const SKID_BUCKETS = 6;
-const SKID_STEP = 0.08;
-const SKID_STYLES = Array.from({ length: SKID_BUCKETS }, (_, b) => `rgba(10,10,12,${((b + 0.5) * SKID_STEP).toFixed(3)})`);
 
 const FIRE_STEPS = Array.from({ length: 16 }, (_, i) => {
   const t = i / 15;
@@ -42,19 +37,16 @@ export class Effects {
   private pool: Particle[] = [];
   private count = 0;
   private readonly additive: Particle[] = [];
-  private readonly skidPaths: (Path2D | null)[] = new Array<Path2D | null>(SKID_BUCKETS).fill(null);
-
-  private readonly skidData = new Float32Array(MAX_SKIDS * SKID_STRIDE);
-  private skidHead = 0;
-  private skidCount = 0;
-  private readonly lastSkid = new Map<number, { x: number; y: number; valid: boolean }[]>();
-  private time = 0;
+  private readonly skids = new SkidTrails();
 
   clear(): void {
     this.count = 0;
-    this.skidCount = 0;
-    this.skidHead = 0;
-    this.lastSkid.clear();
+    this.skids.clear();
+  }
+
+  /** The tyre marks made since the last call, to be printed into the ground. */
+  takeSkids(): Trail[] {
+    return this.skids.take();
   }
 
   private spawn(kind: Kind, x: number, y: number, vx: number, vy: number, life: number, size: number, grow: number, color: string, alpha = 1, drag = 0): Particle | null {
@@ -216,7 +208,6 @@ export class Effects {
 
   /** `views` are the world rectangles the players are looking at: weather is only made where somebody can see it. */
   update(dt: number, race: Race, views: readonly ViewRect[]): void {
-    this.time += dt;
     const theme = THEMES[race.track.theme];
 
     for (const car of race.cars) this.emitFromCar(car, dt, theme.shoulder);
@@ -266,31 +257,19 @@ export class Effects {
     const ry = car.y - s * half * 0.62;
     const lateral = car.spec.width * 0.42;
 
-    const wheelIdx = car.index;
+    const wheel = car.index * 2;
     if (car.skid > 0.2 && car.state === 'racing') {
-      const marks = this.lastSkid.get(wheelIdx) ?? [
-        { x: 0, y: 0, valid: false },
-        { x: 0, y: 0, valid: false },
-      ];
-      this.lastSkid.set(wheelIdx, marks);
       [-1, 1].forEach((side, k) => {
         const wx = rx - s * lateral * side;
         const wy = ry + c * lateral * side;
-        const prev = marks[k]!;
-        if (prev.valid) this.addSkid(prev.x, prev.y, wx, wy, 0.18 + 0.3 * car.skid);
-        prev.x = wx;
-        prev.y = wy;
-        prev.valid = true;
+        this.skids.add(wheel + k, wx, wy, 0.18 + 0.3 * car.skid);
         if (Math.random() < dt * 38 * car.skid) {
           this.spawn('smoke', wx, wy, rnd(-12, 12) - car.vx * 0.05, rnd(-12, 12) - car.vy * 0.05, rnd(0.45, 0.9), 5, 16, '#e4e4e8', 0.4 * car.skid + 0.1);
         }
       });
     } else {
-      const marks = this.lastSkid.get(wheelIdx);
-      if (marks) {
-        marks[0]!.valid = false;
-        marks[1]!.valid = false;
-      }
+      this.skids.end(wheel);
+      this.skids.end(wheel + 1);
     }
 
     if (car.offroad && car.speed > 130 && car.state === 'racing' && Math.random() < dt * 40) {
@@ -333,49 +312,7 @@ export class Effects {
     }
   }
 
-  private addSkid(x0: number, y0: number, x1: number, y1: number, alpha: number): void {
-    const i = this.skidHead * SKID_STRIDE;
-    this.skidData[i] = x0;
-    this.skidData[i + 1] = y0;
-    this.skidData[i + 2] = x1;
-    this.skidData[i + 3] = y1;
-    this.skidData[i + 4] = alpha;
-    this.skidData[i + 5] = this.time;
-    this.skidHead = (this.skidHead + 1) % MAX_SKIDS;
-    this.skidCount = Math.min(MAX_SKIDS, this.skidCount + 1);
-  }
-
   /* --------------------------------------------------------------------- draw */
-
-  drawSkids(ctx: CanvasRenderingContext2D, view: ViewRect): void {
-    // Marks are grouped by opacity so a frame costs a few strokes instead of one per segment.
-    const paths = this.skidPaths;
-    paths.fill(null);
-    const m = 30;
-    for (let k = 0; k < this.skidCount; k++) {
-      const i = k * SKID_STRIDE;
-      const fade = 1 - (this.time - this.skidData[i + 5]!) / SKID_LIFE;
-      if (fade <= 0) continue;
-      const x0 = this.skidData[i]!;
-      const y0 = this.skidData[i + 1]!;
-      const x1 = this.skidData[i + 2]!;
-      const y1 = this.skidData[i + 3]!;
-      if ((x0 < view.x0 - m && x1 < view.x0 - m) || (x0 > view.x1 + m && x1 > view.x1 + m)) continue;
-      if ((y0 < view.y0 - m && y1 < view.y0 - m) || (y0 > view.y1 + m && y1 > view.y1 + m)) continue;
-      const bucket = Math.min(SKID_BUCKETS - 1, Math.floor((this.skidData[i + 4]! * fade) / SKID_STEP));
-      const path = paths[bucket] ?? (paths[bucket] = new Path2D());
-      path.moveTo(x0, y0);
-      path.lineTo(x1, y1);
-    }
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 3.2;
-    for (let b = 0; b < SKID_BUCKETS; b++) {
-      const path = paths[b];
-      if (!path) continue;
-      ctx.strokeStyle = SKID_STYLES[b]!;
-      ctx.stroke(path);
-    }
-  }
 
   drawParticles(ctx: CanvasRenderingContext2D, view: ViewRect): void {
     const m = 80;

@@ -65,6 +65,15 @@ export interface TileRequest {
   lookY: number;
   /** Time the cache may spend building tiles ahead of need this frame. */
   budgetMs: number;
+  /**
+   * How many tiles may be built ahead of need per frame, on average (a fraction builds one every few frames).
+   * Recording a tile takes a fraction of a millisecond, but the graphics card takes several to paint it, and that time
+   * does not show in any timer, so a burst of tiles in one frame is a hitch however small `budgetMs` is. Counting the
+   * tiles is what keeps the work even. Defaults to 1.
+   */
+  rate?: number;
+  /** Most tiles that may be built in a frame because they are on screen right now; the rest wait for the next frame. Defaults to 4. */
+  urgent?: number;
 }
 
 interface Tile {
@@ -75,6 +84,9 @@ interface Tile {
 }
 
 const key = (tx: number, ty: number): number => (tx + 2048) * 4096 + (ty + 2048);
+
+/** Tiles that may be built on demand in one frame unless the request says otherwise. */
+const DEFAULT_URGENT = 4;
 
 export class TileCache {
   private atlases: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }[] = [];
@@ -87,6 +99,11 @@ export class TileCache {
   private readonly rect: ViewRect = { x0: 0, y0: 0, x1: 1, y1: 1 };
   private wanted: { tx: number; ty: number; d: number }[] = [];
   private readonly capacity: number;
+  /** Tiles that may still be built ahead of need: earned each frame at the requested rate, and never more than a frame's worth. */
+  private credit = 0;
+  /** Tiles built this frame because they were on screen, and whether an empty cache is being filled in one go. */
+  private urgentBuilt = 0;
+  private fillingAll = false;
 
   /** Tiles painted during the last frame, and how many of those were built ahead of need (diagnostics). */
   built = 0;
@@ -156,7 +173,12 @@ export class TileCache {
       this.tick++;
       this.built = 0;
       this.ahead = 0;
+      this.urgentBuilt = 0;
+      this.credit = Math.min(Math.max(1, req.rate ?? 1), this.credit + (req.rate ?? 1));
+      // An empty cache (the first picture of a race, or after a resize) has to be filled at once, or the world is blank.
+      this.fillingAll = this.tiles.size === 0;
     }
+    const urgent = req.urgent ?? DEFAULT_URGENT;
 
     const ws = this.worldSize;
     const tx0 = Math.floor(view.x0 / ws);
@@ -173,7 +195,11 @@ export class TileCache {
     }
     for (let ty = ty0; ty <= ty1; ty++) {
       for (let tx = tx0; tx <= tx1; tx++) {
-        const tile = this.tiles.get(key(tx, ty)) ?? this.create(tx, ty, this.tick);
+        let tile = this.tiles.get(key(tx, ty));
+        if (!tile && (this.fillingAll || this.urgentBuilt < urgent)) {
+          tile = this.create(tx, ty, this.tick) ?? undefined;
+          this.urgentBuilt++;
+        }
         if (tile) this.blit(ctx, tile);
       }
     }
@@ -206,6 +232,12 @@ export class TileCache {
   }
 
   private build(t: Tile): void {
+    this.paintTile(t, this.paint);
+    this.built++;
+  }
+
+  /** Paints into the slot of a tile, with the world transform of that tile and clipped to it (apron included). */
+  private paintTile(t: Tile, paint: TilePainter): void {
     const atlas = this.atlases[(t.slot / PER_ATLAS) | 0]!;
     const a = atlas.ctx;
     const ppu = this.ppu;
@@ -225,9 +257,36 @@ export class TileCache {
     a.rect(sx, sy, SLOT, SLOT);
     a.clip();
     a.setTransform(ppu, 0, 0, ppu, sx + APRON - wx * ppu, sy + APRON - wy * ppu);
-    this.paint(a, this.rect, ppu);
+    paint(a, this.rect, ppu);
     a.restore();
-    this.built++;
+  }
+
+  /**
+   * Paints `items` over the tiles that are already built and that they touch, so they become part of the ground and cost
+   * nothing afterwards. Tiles that do not exist (yet) are left alone. `paint` is called once for each tile that has
+   * something to show, with only the items that touch it, in a context whose transform maps world units.
+   */
+  stamp<T extends ViewRect>(items: readonly T[], paint: (ctx: CanvasRenderingContext2D, items: readonly T[]) => void): void {
+    if (!this.atlases.length || this.ppu <= 0 || !items.length) return;
+    const ws = this.worldSize;
+    const pad = APRON / this.ppu;
+    const groups = new Map<Tile, T[]>();
+    for (const item of items) {
+      const tx0 = Math.floor((item.x0 - pad) / ws);
+      const tx1 = Math.floor((item.x1 + pad) / ws);
+      const ty0 = Math.floor((item.y0 - pad) / ws);
+      const ty1 = Math.floor((item.y1 + pad) / ws);
+      for (let ty = ty0; ty <= ty1; ty++) {
+        for (let tx = tx0; tx <= tx1; tx++) {
+          const tile = this.tiles.get(key(tx, ty));
+          if (!tile) continue;
+          const list = groups.get(tile);
+          if (list) list.push(item);
+          else groups.set(tile, [item]);
+        }
+      }
+    }
+    for (const [tile, list] of groups) this.paintTile(tile, (ctx) => paint(ctx, list));
   }
 
   private blit(ctx: CanvasRenderingContext2D, t: Tile): void {
@@ -274,8 +333,9 @@ export class TileCache {
     if (!wanted.length) return;
     wanted.sort((a, b) => a.d - b.d);
     for (const w of wanted) {
-      if (performance.now() - start >= req.budgetMs) break;
+      if (this.credit < 1 || performance.now() - start >= req.budgetMs) break;
       if (!this.create(w.tx, w.ty, this.tick - 0.5)) break;
+      this.credit -= 1;
       this.ahead++;
     }
   }

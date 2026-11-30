@@ -1,4 +1,4 @@
-import { TAU } from '../core/math';
+import { TAU, clamp } from '../core/math';
 import { Rng } from '../core/rng';
 import { CAR_MODELS, type CarModelId, type SceneryKind, type ThemeId, type WeaponId } from '../game/data';
 import { drawRoundel, polyPath, type CarKit, type Pt } from './carArt';
@@ -61,7 +61,7 @@ export function makeNoiseTile(base: string, specks: string[], seed: number, size
 
 /* --------------------------------------------------------------------- cars */
 
-const SPRITE_SCALE = 3;
+export const SPRITE_SCALE = 3;
 const SPRITE_PAD = 8;
 
 interface Look {
@@ -231,6 +231,95 @@ export function getCarSprite(modelId: CarModelId, color: string, number: number,
   paintCarBody(ctx, modelId, color, number);
   carCache.set(key, cv);
   return cv;
+}
+
+/** How far the front wheels turn either way, in steps: a car's steering is shown in nine positions. */
+export const STEER_LEVELS = 4;
+/** The full lock of the front wheels, in radians. */
+const WHEEL_LOCK = 0.5;
+
+/**
+ * The room the wheels and the shadow of a car need around its middle: the wheels can reach past the body, and a
+ * turned front wheel sticks out a little further both ways.
+ */
+export function carUnderSize(modelId: CarModelId): { w: number; h: number } {
+  const m = CAR_MODELS[modelId];
+  const wheel = LOOKS[modelId].wheel;
+  const wl = wheel.len * m.length;
+  const ww = wheel.wid * m.width;
+  const sin = Math.sin(WHEEL_LOCK);
+  const cos = Math.cos(WHEEL_LOCK);
+  const halfL = wheel.axle * m.length + (wl * cos + ww * sin) / 2 + 2;
+  const halfW = wheel.track * m.width + (wl * sin + ww * cos) / 2 + 2;
+  const body = carSpriteSize(modelId);
+  return { w: Math.max(body.w, halfL * 2), h: Math.max(body.h, halfW * 2) };
+}
+
+const underCache = new Map<string, HTMLCanvasElement>();
+
+function underSprite(key: string, modelId: CarModelId, scale: number, paint: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+  const cached = underCache.get(key);
+  if (cached) return cached;
+  const size = carUnderSize(modelId);
+  const [cv, ctx] = createCanvas(size.w * scale, size.h * scale);
+  ctx.scale(scale, scale);
+  ctx.translate(size.w / 2, size.h / 2);
+  paint(ctx);
+  underCache.set(key, cv);
+  return cv;
+}
+
+/** The four wheels as one picture, the front pair turned by `level` steps (-STEER_LEVELS to STEER_LEVELS). */
+export function getWheelSprite(modelId: CarModelId, level: number, scale: number = SPRITE_SCALE): HTMLCanvasElement {
+  return underSprite(`wheels|${modelId}|${level}|${scale}`, modelId, scale, (ctx) => {
+    const m = CAR_MODELS[modelId];
+    const wheel = LOOKS[modelId].wheel;
+    const wl = wheel.len * m.length;
+    const ww = wheel.wid * m.width;
+    ctx.fillStyle = '#121214';
+    for (const axle of [1, -1]) {
+      for (const side of [1, -1]) {
+        ctx.save();
+        ctx.translate(axle * wheel.axle * m.length, side * wheel.track * m.width);
+        if (axle === 1) ctx.rotate((level / STEER_LEVELS) * WHEEL_LOCK);
+        ctx.beginPath();
+        ctx.roundRect(-wl / 2, -ww / 2, wl, ww, ww * 0.3);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  });
+}
+
+/** The soft shadow of the body and the wheels together, as it falls on the ground. */
+export function getShadowSprite(modelId: CarModelId, scale: number = SPRITE_SCALE): HTMLCanvasElement {
+  return underSprite(`shadow|${modelId}|${scale}`, modelId, scale, (ctx) => {
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    traceCarShadow(ctx, modelId);
+    ctx.fill();
+  });
+}
+
+/** Draws the shadow of a car, with its middle at the origin and its nose along +x. */
+export function drawCarShadow(ctx: CanvasRenderingContext2D, modelId: CarModelId): void {
+  const size = carUnderSize(modelId);
+  ctx.drawImage(getShadowSprite(modelId), -size.w / 2, -size.h / 2, size.w, size.h);
+}
+
+/**
+ * Makes the pictures a race will need up front (the bodies of its cars, and the shadows and wheels of their models), so
+ * that none of them has to be painted in the middle of a frame while the cars are on the move.
+ */
+export function prepareCarSprites(cars: readonly { modelId: CarModelId; color: string; number: number }[]): void {
+  const models = new Set<CarModelId>();
+  for (const c of cars) {
+    getCarSprite(c.modelId, c.color, c.number);
+    models.add(c.modelId);
+  }
+  for (const id of models) {
+    getShadowSprite(id);
+    for (let level = -STEER_LEVELS; level <= STEER_LEVELS; level++) getWheelSprite(id, level);
+  }
 }
 
 /** Paints a car without its wheels, with its middle at the origin and its nose along +x, in world units. */
@@ -624,22 +713,9 @@ export function drawCarSprite(
   steer: number,
   spriteScale: number = SPRITE_SCALE,
 ): void {
-  const m = CAR_MODELS[modelId];
-  const wheel = LOOKS[modelId].wheel;
-  const wl = wheel.len * m.length;
-  const ww = wheel.wid * m.width;
-  ctx.fillStyle = '#121214';
-  for (const axle of [1, -1]) {
-    for (const side of [1, -1]) {
-      ctx.save();
-      ctx.translate(axle * wheel.axle * m.length, side * wheel.track * m.width);
-      if (axle === 1) ctx.rotate(steer * 0.5);
-      ctx.beginPath();
-      ctx.roundRect(-wl / 2, -ww / 2, wl, ww, ww * 0.3);
-      ctx.fill();
-      ctx.restore();
-    }
-  }
+  const level = Math.round(clamp(steer, -1, 1) * STEER_LEVELS);
+  const under = carUnderSize(modelId);
+  ctx.drawImage(getWheelSprite(modelId, level, spriteScale), -under.w / 2, -under.h / 2, under.w, under.h);
   const sprite = getCarSprite(modelId, color, number, spriteScale);
   const size = carSpriteSize(modelId);
   ctx.drawImage(sprite, -size.w / 2, -size.h / 2, size.w, size.h);

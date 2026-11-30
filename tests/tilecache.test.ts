@@ -112,10 +112,98 @@ describe('tile cache', () => {
     for (let i = 0; i < 300; i++) {
       const v = viewAt((rnd() - 0.5) * 20000, (rnd() - 0.5) * 20000);
       const before = ctx.blits;
-      cache.draw(ctx as never, v, request({ lookX: (rnd() - 0.5) * 1500, lookY: (rnd() - 0.5) * 1500, budgetMs: 0 }));
+      cache.draw(ctx as never, v, request({ lookX: (rnd() - 0.5) * 1500, lookY: (rnd() - 0.5) * 1500, budgetMs: 0, urgent: 1000 }));
       expect(ctx.blits - before).toBe(visibleTiles(v, ws));
       expect(cache.size).toBeLessThanOrEqual(64);
     }
+  });
+
+  it('fills an empty cache in one go, then builds only a few of the tiles that come into view in a frame', () => {
+    let built = 0;
+    const cache = new TileCache(() => {
+      built++;
+    });
+    const ctx = new FakeCtx();
+    const ws = TILE_INNER / chooseTileLayout(1.4, 1730, 973).ppu;
+    const first = viewAt(0, 0);
+    cache.draw(ctx as never, first, request({ rate: 0 }));
+    expect(built).toBe(visibleTiles(first, ws));
+    expect(cache.built).toBe(built);
+
+    // A jump to somewhere else: four tiles a frame until the whole view is there.
+    const far = viewAt(30000, 0);
+    const need = visibleTiles(far, ws);
+    let shown = 0;
+    let frames = 0;
+    while (shown < need) {
+      const before = ctx.blits;
+      cache.draw(ctx as never, far, request({ rate: 0 }));
+      expect(cache.built).toBeLessThanOrEqual(4);
+      shown = ctx.blits - before;
+      frames++;
+      expect(frames).toBeLessThan(40);
+    }
+    expect(frames).toBe(Math.ceil(need / 4));
+  });
+
+  it('builds ahead of need no more than a tile a frame, or a fraction of that when told to', () => {
+    const cache = new TileCache(() => undefined);
+    const ctx = new FakeCtx();
+    let ahead = 0;
+    // A camera that keeps finding new ground, and a request that would let any number of tiles be built.
+    const wide = { spanW: 2400, spanH: 1400, lookX: 900, budgetMs: 1e9 };
+    for (let frame = 0; frame < 40; frame++) {
+      cache.draw(ctx as never, viewAt(frame * 60, 0), request(wide));
+      expect(cache.ahead).toBeLessThanOrEqual(1);
+    }
+    for (let frame = 40; frame < 80; frame++) {
+      cache.draw(ctx as never, viewAt(frame * 60, 0), request({ ...wide, rate: 0.25 }));
+      ahead += cache.ahead;
+    }
+    expect(ahead).toBeGreaterThanOrEqual(8);
+    expect(ahead).toBeLessThanOrEqual(12);
+  });
+
+  it('can be told to build a few tiles ahead each frame while nothing moves', () => {
+    const cache = new TileCache(() => undefined);
+    const ctx = new FakeCtx();
+    const still = request({ spanW: 3400, spanH: 1900, budgetMs: 1e9, rate: 3 });
+    cache.draw(ctx as never, viewAt(0, 0), still);
+    let most = 0;
+    let total = 0;
+    for (let frame = 0; frame < 20; frame++) {
+      cache.draw(ctx as never, viewAt(0, 0), still);
+      most = Math.max(most, cache.ahead);
+      total += cache.ahead;
+    }
+    expect(most).toBe(3);
+    expect(total).toBeGreaterThan(8);
+  });
+
+  it('stamps over the tiles that are built and the item touches, and leaves the others alone', () => {
+    const cache = new TileCache(() => undefined);
+    const ctx = new FakeCtx();
+    const ws = TILE_INNER / chooseTileLayout(1.4, 1730, 973).ppu;
+    cache.draw(ctx as never, viewAt(0, 0), request({ rate: 0 }));
+    const builtBefore = cache.built;
+
+    const inside = { x0: 10, y0: 10, x1: 40, y1: 40 };
+    const acrossAnEdge = { x0: ws - 20, y0: 10, x1: ws + 20, y1: 40 };
+    const faraway = { x0: 1e6, y0: 0, x1: 1e6 + 30, y1: 30 };
+    const calls: (typeof inside)[][] = [];
+    cache.stamp([inside, acrossAnEdge, faraway], (_ctx, items) => calls.push([...items]));
+
+    // One call per tile: the first tile takes both marks near it, the next one only the mark that crosses into it.
+    expect(calls.map((c) => c.length).sort()).toEqual([1, 2]);
+    expect(calls.flat()).not.toContain(faraway);
+    expect(cache.built).toBe(builtBefore);
+  });
+
+  it('has nothing to stamp onto before any tile exists', () => {
+    const cache = new TileCache(() => undefined);
+    let called = 0;
+    cache.stamp([{ x0: 0, y0: 0, x1: 10, y1: 10 }], () => called++);
+    expect(called).toBe(0);
   });
 });
 

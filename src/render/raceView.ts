@@ -1,17 +1,25 @@
 import type { AudioEngine, EngineFeed } from '../core/audio';
 import { clamp, lerp, wrapAngle } from '../core/math';
 import type { Car } from '../game/car';
-import { ALL_TERRAIN_TIME, CAR_MODELS, KILL_BOUNTY, SIM_DT, THEMES } from '../game/data';
+import { ALL_TERRAIN_TIME, KILL_BOUNTY, SIM_DT, THEMES } from '../game/data';
 import type { HumanDriver, Pickup, Projectile, Race, RaceEvent } from '../game/race';
 import { TrackPoint } from '../game/track';
+import { drawMounts, type Mounts } from './carMounts';
 import { Effects } from './effects';
-import { TIRE_COLOR, drawHud, drawSpare, formatTime, type Banner, type FeedItem, type HudKeys, type HudMode } from './hud';
+import { TIRE_COLOR, drawHud, drawHudBanner, drawSpare, formatTime, type Banner, type FeedItem, type HudKeys, type HudMode, type HudState } from './hud';
+import { HudLayer } from './hudLayer';
 import { splitLayout, viewScale, type Rect } from './layout';
-import { bodyHalfWidth, drawCarSprite, traceCarBody, traceCarShadow } from './sprites';
+import { drawCarShadow, drawCarSprite, prepareCarSprites, traceCarBody } from './sprites';
 import { tilesPerView } from './tileCache';
 import { TrackView, type ViewRect } from './trackView';
 
 const MAX_STEPS_PER_FRAME = 8;
+/** A frame that took longer than this (milliseconds) was a slow one. */
+const SLOW_FRAME_MS = 24;
+/** Tyre marks are printed into the ground this often (seconds): in batches, so a frame is not spent on every car's marks. */
+const SKID_PRINT_EVERY = 0.05;
+/** When the screen is shared, each view paints its HUD this often (seconds) and shows the picture in between. */
+const HUD_REFRESH = 0.05;
 /** Camera zoom when standing still and at top speed: zooming out as you speed up shows the corners sooner. */
 const ZOOM_NEAR = 1.0;
 const ZOOM_FAR = 0.6;
@@ -25,8 +33,6 @@ const RIVAL_ENGINES = 3;
 const RIVAL_ENGINE_GAIN = 0.55;
 /** Colour of the dividing lines between the views of a shared screen. */
 const DIVIDER = '#05070d';
-/** The little dispensers at the back of a car, in the colour of what the drop key carries: mines, bombs or oil. */
-const DROP_COLORS: Readonly<Record<string, string>> = { mine: '#ffb347', bomb: '#ff5a47', oil: '#7a74ff' };
 
 interface Camera {
   x: number;
@@ -73,9 +79,14 @@ export class RaceView {
   /** The world rectangle of each viewport, in the same order (given to the weather effects). */
   private readonly worldViews: ViewRect[];
   private readonly atlases: number;
+  /** One per view when the screen is shared (a single view paints its HUD afresh every frame). */
+  private readonly hudLayers: HudLayer[];
   private accumulator = 0;
   private alpha = 0;
   private time = 0;
+  /** How long the last frame took, as the game saw it. */
+  private frameMs = 0;
+  private skidClock = 0;
   /** The countdown banner, which everybody sees. */
   private banner: Banner | null = null;
   private hintTimer = 0;
@@ -85,6 +96,7 @@ export class RaceView {
   private readonly engineFeeds: EngineFeed[] = [];
   private readonly feedPool: EngineFeed[] = [];
   private readonly nearbyRivals: { car: Car; d2: number }[] = [];
+  private readonly mounts: Mounts = { modelId: 'cruiser', front: 'gun', rear: 'gun', drop: 'mine', frontReady: false, rearReady: false, hasDrop: false };
 
   constructor(race: Race, opts: RaceViewOptions) {
     this.race = race;
@@ -104,10 +116,12 @@ export class RaceView {
     });
     this.views = race.humans.length ? race.humans.map((h) => makeView(h.car, h)) : [makeView(race.order[0] ?? race.cars[0]!, null)];
     this.worldViews = this.views.map((vp) => vp.view);
+    this.hudLayers = this.views.length > 1 ? this.views.map((_, i) => new HudLayer(i, this.views.length, HUD_REFRESH)) : [];
     this.drawOrder = [...race.cars];
     // Three or four views at once need more tile storage than one.
     this.atlases = this.views.length >= 3 ? 3 : 2;
     this.trackView = new TrackView(race.track, this.atlases);
+    prepareCarSprites(race.cars);
     race.onEvent = (e) => this.onEvent(e);
     for (const vp of this.views) this.snapCamera(vp);
   }
@@ -116,6 +130,7 @@ export class RaceView {
     this.race.onEvent = null;
     this.audio?.silenceLoops();
     this.trackView.dispose();
+    for (const layer of this.hudLayers) layer.dispose();
   }
 
   /** Without a human driver the camera tracks the leader, switching only now and then. */
@@ -149,7 +164,9 @@ export class RaceView {
   update(frameDt: number): void {
     if (this.paused) return;
     const dt = Math.min(frameDt, 0.1);
+    this.frameMs = frameDt * 1000;
     this.time += dt;
+    for (const layer of this.hudLayers) layer.tick(dt);
     for (const vp of this.views) vp.resetCooldown = Math.max(0, vp.resetCooldown - dt);
 
     this.accumulator += dt;
@@ -165,6 +182,11 @@ export class RaceView {
     this.updateFollow(dt);
     for (const vp of this.views) this.updateCamera(vp, dt);
     this.fx.update(dt, this.race, this.worldViews);
+    this.skidClock += dt;
+    if (this.skidClock >= SKID_PRINT_EVERY) {
+      this.skidClock = 0;
+      this.trackView.stampSkids(this.fx.takeSkids());
+    }
     this.updateMessages(dt);
     this.updateAudio(dt);
     for (const vp of this.views) this.updateDriverState(vp, dt);
@@ -518,7 +540,7 @@ export class RaceView {
         ctx.clip();
       }
       this.renderWorld(ctx, vp, rect, viewScale(rect.w, rect.h, n), tiles, i === 0);
-      if (this.showHud) this.renderHud(ctx, vp, rect, mode, humans);
+      if (this.showHud) this.renderHud(ctx, vp, rect, mode, humans, i);
       ctx.restore();
     });
 
@@ -532,6 +554,13 @@ export class RaceView {
       drawSpare(ctx, spare.w, spare.h, race, this.trackView, humans);
       ctx.restore();
     }
+  }
+
+  /** How many tiles to build ahead of the camera in a frame, on average (see `TileRequest.rate`). */
+  private tileRate(): number {
+    const late = this.frameMs > SLOW_FRAME_MS;
+    if (this.race.phase === 'countdown') return late ? 1 : 3;
+    return late ? 0.25 : 1;
   }
 
   /** The world as one player sees it, drawn into the rectangle at the origin of the current transform. */
@@ -577,10 +606,12 @@ export class RaceView {
         lookY: f.vy * 1.2,
         // The views share the time the cache may spend building tiles ahead.
         budgetMs: (race.phase === 'countdown' ? 10 : 2.5) / this.views.length,
+        // Tiles take the graphics card far longer than they take to record, so they are built a few at a time: a lot on the
+        // grid, where nothing moves, one a frame while racing, and fewer still when frames are already running late.
+        rate: this.tileRate(),
       },
       firstView,
     );
-    this.fx.drawSkids(ctx, view);
     this.drawPickups(ctx, view);
     this.drawGroundWeapons(ctx, view);
     this.drawCars(ctx, view);
@@ -591,12 +622,24 @@ export class RaceView {
     ctx.restore();
   }
 
-  private renderHud(ctx: CanvasRenderingContext2D, vp: Viewport, rect: Rect, mode: HudMode, humans: Car[]): void {
+  private renderHud(ctx: CanvasRenderingContext2D, vp: Viewport, rect: Rect, mode: HudMode, humans: Car[], index: number): void {
+    const layer = this.hudLayers[index];
+    // When the screen is shared the HUD is painted a few times a second and shown in between. A banner animates, so it
+    // is left out of that picture and drawn on top every frame.
+    if (layer && layer.draw(ctx, rect.w, rect.h, (g) => drawHud(g, rect.w, rect.h, { ...this.hudState(vp, mode, humans), banner: null }))) {
+      const banner = vp.banner ?? this.banner;
+      if (banner) drawHudBanner(ctx, rect.w, rect.h, banner);
+      return;
+    }
+    drawHud(ctx, rect.w, rect.h, this.hudState(vp, mode, humans));
+  }
+
+  private hudState(vp: Viewport, mode: HudMode, humans: Car[]): HudState {
     const race = this.race;
     const f = vp.car;
     const human = vp.human;
     const allFinished = humans.length > 0 && humans.every((c) => c.finished);
-    drawHud(ctx, rect.w, rect.h, {
+    return {
       race,
       focus: f,
       humans,
@@ -613,7 +656,7 @@ export class RaceView {
       autoBrake: !!human && human.assisting > 0,
       keys: this.getKeys(human ? human.player : 0),
       time: this.time,
-    });
+    };
   }
 
   private visible(view: ViewRect, x: number, y: number, m: number): boolean {
@@ -854,9 +897,7 @@ export class RaceView {
     ctx.save();
     ctx.translate(x + 3.5, y + 4.5);
     ctx.rotate(a);
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    traceCarShadow(ctx, car.modelId);
-    ctx.fill();
+    drawCarShadow(ctx, car.modelId);
     ctx.restore();
 
     ctx.save();
@@ -864,7 +905,7 @@ export class RaceView {
     ctx.rotate(a);
     if (car.invuln > 0 && Math.floor(this.time * 12) % 2 === 0) ctx.globalAlpha = 0.45;
     drawCarSprite(ctx, car.modelId, car.color, car.number, car.steerVis);
-    this.drawMounts(ctx, car);
+    drawMounts(ctx, this.mountsOf(car));
     if (car.state === 'wrecked') {
       ctx.fillStyle = 'rgba(8,8,8,0.62)';
       traceCarBody(ctx, car.modelId);
@@ -895,132 +936,17 @@ export class RaceView {
     ctx.restore();
   }
 
-  private drawMounts(ctx: CanvasRenderingContext2D, car: Car): void {
-    const m = CAR_MODELS[car.modelId];
-    const L = m.length;
-    const W = m.width;
-    ctx.fillStyle = '#17171c';
-    const ready = (slot: 'front' | 'rear'): boolean => car.cooldown[slot] <= 0 && car.ammo[slot] > 0;
-    // Weapons that come in pairs are drawn closer together on a car whose nose or tail is narrow, so they stay on the bodywork.
-    const apart = (frac: number, x: number, room: number): number => Math.min(frac * W, bodyHalfWidth(car.modelId, x) * room);
-
-    // Everything is drawn for the front of the car (+x); the rear weapons are the same art turned around.
-    const nozzle = (x: number, dir: 1 | -1, lit: boolean, glow: string, dim: string): void => {
-      ctx.fillStyle = '#17171c';
-      ctx.fillRect(x - 5 * dir - (dir < 0 ? 8 : 0), -2.6, 8, 5.2);
-      ctx.fillStyle = '#2f2f38';
-      ctx.beginPath();
-      ctx.moveTo(x + 2 * dir, -2.6);
-      ctx.lineTo(x + 6 * dir, -4);
-      ctx.lineTo(x + 6 * dir, 4);
-      ctx.lineTo(x + 2 * dir, 2.6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = lit ? glow : dim;
-      ctx.beginPath();
-      ctx.arc(x + 5.6 * dir, 0, 1.9, 0, Math.PI * 2);
-      ctx.fill();
-    };
-    const cannon = (x: number, dir: 1 | -1, lit: boolean): void => {
-      ctx.fillStyle = '#1b1b22';
-      ctx.fillRect(x - 6 * dir - (dir < 0 ? 12 : 0), -3.4, 12, 6.8);
-      ctx.fillStyle = '#3a3a48';
-      ctx.fillRect(x - 3 * dir - (dir < 0 ? 2 : 0), -4.4, 2, 8.8);
-      ctx.fillRect(x + 1 * dir - (dir < 0 ? 2 : 0), -4.4, 2, 8.8);
-      ctx.fillStyle = lit ? '#b98cff' : '#3a2f55';
-      ctx.beginPath();
-      ctx.arc(x + 6 * dir, 0, 3, 0, Math.PI * 2);
-      ctx.fill();
-      if (lit) {
-        ctx.fillStyle = '#e6f7ff';
-        ctx.beginPath();
-        ctx.arc(x + 6 * dir, 0, 1.3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    };
-
-    switch (car.front) {
-      case 'gun': {
-        const y = apart(0.2, L / 2 - 2, 0.8);
-        ctx.fillRect(L / 2 - 4, -y - 1.1, 7, 2.2);
-        ctx.fillRect(L / 2 - 4, y - 1.1, 7, 2.2);
-        break;
-      }
-      case 'laser':
-        ctx.beginPath();
-        ctx.arc(L / 2 - 2, 0, 3.4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = ready('front') ? '#6fe6ff' : '#2b4650';
-        ctx.beginPath();
-        ctx.arc(L / 2 - 1.2, 0, 1.7, 0, Math.PI * 2);
-        ctx.fill();
-        break;
-      case 'flame':
-        nozzle(L / 2 - 1, 1, ready('front'), '#ff9b2e', '#4a2c16');
-        break;
-      case 'plasma':
-        cannon(L / 2 - 4, 1, ready('front'));
-        break;
-      default: {
-        const y = apart(0.27, L * 0.08 + 5, 0.85);
-        for (const side of [-1, 1]) {
-          ctx.fillStyle = '#2a2a32';
-          ctx.fillRect(L * 0.08, side * y - 2.2, 10, 4.4);
-          ctx.fillStyle = ready('front') ? '#ff4d3a' : '#5a2a25';
-          ctx.fillRect(L * 0.08 + 10, side * y - 1.6, 1.8, 3.2);
-        }
-      }
-    }
-
-    ctx.fillStyle = '#17171c';
-    switch (car.rear) {
-      case 'gun': {
-        const y = apart(0.2, -L / 2 + 2, 0.8);
-        ctx.fillRect(-L / 2 - 3, -y - 1.1, 7, 2.2);
-        ctx.fillRect(-L / 2 - 3, y - 1.1, 7, 2.2);
-        break;
-      }
-      case 'laser':
-        ctx.beginPath();
-        ctx.arc(-L / 2 + 1.5, 0, 3.4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = ready('rear') ? '#ff6a6a' : '#4a2a2a';
-        ctx.beginPath();
-        ctx.arc(-L / 2 + 0.6, 0, 1.7, 0, Math.PI * 2);
-        ctx.fill();
-        break;
-      case 'flame':
-        nozzle(-L / 2 + 1, -1, ready('rear'), '#ff9b2e', '#4a2c16');
-        break;
-      case 'plasma':
-        cannon(-L / 2 + 4, -1, ready('rear'));
-        break;
-      case 'oil': {
-        // A little tank with a spout over the back bumper.
-        const half = Math.min(W * 0.22, bodyHalfWidth(car.modelId, -L / 2 + 4) * 0.9);
-        ctx.fillStyle = '#1b1b22';
-        ctx.beginPath();
-        ctx.roundRect(-L / 2 + 1, -half, 6, half * 2, 2);
-        ctx.fill();
-        ctx.fillStyle = ready('rear') ? '#7a74ff' : '#34324f';
-        ctx.beginPath();
-        ctx.arc(-L / 2 + 2, 0, 1.9, 0, Math.PI * 2);
-        ctx.fill();
-        break;
-      }
-      default:
-        ctx.beginPath();
-        ctx.arc(-L / 2 + 2, 0, 4.6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#6b6b78';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-    }
-    if (car.ammo.mine > 0) {
-      ctx.fillStyle = DROP_COLORS[car.mine] ?? DROP_COLORS.mine!;
-      const y = apart(0.34, -L / 2 + 6, 0.85);
-      for (const side of [-1, 1]) ctx.fillRect(-L / 2 + 5, side * y - 1.4, 2.8, 2.8);
-    }
+  /** What decides how the weapons on a car look (see `drawMounts`). One record is reused: no car allocates anything per frame. */
+  private mountsOf(car: Car): Mounts {
+    const m = this.mounts;
+    m.modelId = car.modelId;
+    m.front = car.front;
+    m.rear = car.rear;
+    m.drop = car.mine;
+    m.frontReady = car.cooldown.front <= 0 && car.ammo.front > 0;
+    m.rearReady = car.cooldown.rear <= 0 && car.ammo.rear > 0;
+    m.hasDrop = car.ammo.mine > 0;
+    return m;
   }
 
   private drawProjectiles(ctx: CanvasRenderingContext2D, view: ViewRect): void {

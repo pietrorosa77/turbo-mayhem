@@ -31,7 +31,7 @@ No assets, no external services and no runtime dependencies: all graphics and so
 - **1 to 4 players on one screen** (split screen), with keyboard or game pads: choose **MULTIPLAYER** on the title screen. The computer fills the rest of the 15-car field.
 - **Your own keys**: every action of every player can be rebound; game pads are supported too.
 - **Twelve cars**, from a wedge supercar and an open-wheel racer to a hot rod, a pickup and a bubble microcar, each with its own shape and engine sound; **four original songs** and all effects synthesised live, plus an optional menu song of your own.
-- **Fast**: the track is painted once into cached tiles; 60 fps on large and high-DPI windows, with an automatic resolution fallback.
+- **Fast**: the track and the tyre marks live in cached tiles, and the cars and the HUD are drawn from cached pictures; 60 fps on large and high-DPI windows, split screen for four included, with an automatic resolution fallback.
 
 ## Quick start
 
@@ -356,9 +356,10 @@ sequenceDiagram
         S-->>V: events (shots, hits, wrecks, pickups, laps)
     end
     V->>V: cameras, messages, engine and effect sounds, particles
+    V->>C: tyre marks made since the last print go into the cached ground tiles (every 50 ms)
     A->>V: render(ctx, W, H)
     V->>C: one viewport per human (shared tile cache)
-    V->>C: HUD of each viewport, shared minimap and standings
+    V->>C: HUD of each viewport (a picture repainted a few times a second when the screen is shared), shared minimap and standings
     A->>A: checkRaceEnd: results screen when the race is over
 ```
 
@@ -408,7 +409,7 @@ In menus, any player's driving keys (and any pad) move the selection, so the men
 flowchart TB
     LAY["splitLayout(players, W, H): one rectangle per human, plus a spare cell for three players"] --> CLIP
     CLIP["For each human: clip to their rectangle and set their camera and zoom (viewScale)"] --> WORLD
-    WORLD["Draw the world: cached track tiles, pickups, cars, projectiles, effects"] --> HUD
+    WORLD["Draw the world: cached track tiles (tyre marks included), pickups, cars, projectiles, effects"] --> HUD
     HUD["Draw that player's HUD: position, lap, speed, armor, weapons, power-up timer"] --> NEXT{"Another human?"}
     NEXT -- "yes" --> CLIP
     NEXT -- "no" --> SPARE["With three players: shared minimap and standings in the spare cell"]
@@ -416,6 +417,8 @@ flowchart TB
 ```
 
 The expensive part of a frame, the road and the ground, is painted once into tiles of a texture atlas and then only copied (blitted). All the viewports of a frame share the same tiles; the cache is told which viewport starts a new frame so that the second view does not throw away the first view's tiles.
+
+A HUD is many small drawings, and with four players there are four of them, which would cost more than the world. Each view therefore keeps its HUD as a picture (`HudLayer`), paints it about 20 times a second, and the views take turns so that a frame never has all of them to paint. The countdown and lap banners animate, so they are the one thing still drawn every frame.
 
 ### Saving and loading
 
@@ -490,11 +493,15 @@ src/
   render/
     raceView.ts       one camera and HUD per human, sound mixing, drawing the world
     layout.ts         where the split-screen views go on the window (pure geometry)
-    trackView.ts      draws the track and its scenery
-    tileCache.ts      the cached track tiles (texture atlases)
+    trackView.ts      draws the track and its scenery; keeps the minimap outline as a picture
+    trackGeometry.ts  which stretches of the track reach a tile, with the points thinned out (pure geometry)
+    tileCache.ts      the cached track tiles (texture atlases), built a few at a time; tyre marks are printed into them
+    skidMarks.ts      tyre marks as trails per wheel, and how they are painted into the ground
     hud.ts            position, lap, speed, armor, weapons, minimap, standings, power-up badge
-    effects.ts        particles: smoke, fire, sparks, debris, weather
-    sprites.ts        the saloon-shaped cars, weapons, icons and scenery, drawn in code; where each car's outline and wheels are set
+    hudLayer.ts       a view's HUD kept as a picture and repainted a few times a second, taking turns with the other views
+    effects.ts        particles: smoke, fire, sparks, debris, weather; collects the tyre marks
+    sprites.ts        the saloon-shaped cars, weapons, icons and scenery, drawn in code; where each car's outline and wheels are set; the pictures of wheels and shadows
+    carMounts.ts      the weapons mounted on a car, painted once per look and blitted
     carPaint.ts       the cars with a shape of their own: wedge, GT, open-wheeler, hot rod, pickup and bubble
     carArt.ts         drawing helpers shared by the car painters (rounded polygons, mirrored shapes, the number disc)
     color.ts          shade and rgba colour helpers
@@ -529,13 +536,27 @@ The simulation has no DOM dependencies, so full 15-car races run headless. `npm 
 | `cars` | The 12 models: no car beats another at everything, the stat bars agree with the numbers, and every car paints inside its sprite (checked with a fake canvas, since there is no DOM) |
 | `powerup` | The all-terrain tires: no slowdown, the 12 seconds, pickup, respawn, wrecks and the computer drivers |
 | `keymap`, `input`, `gamepad` | The binding rules (swaps across players, legacy upgrades), the key listener, pad mapping, dead zones, key repeat and assignment |
-| `layout`, `tilecache` | The split-screen geometry and the shared tile cache |
+| `layout`, `tilecache` | The split-screen geometry, the shared tile cache and how it spreads the building of tiles over frames, and stamping over the tiles that exist |
+| `trackgeometry` | The track painted tile by tile: every stretch is painted by some tile, the thinned points stay on the track, the dashes line up between tiles |
+| `skidmarks`, `hudlayer`, `carsprites` | Tyre trails (they join up from one print to the next), the HUD picture (when it is repainted, that views take turns), and the car pictures (the weapon mounts stay on their sprite, the wheels and shadow have room, steering is shown in a few steps) |
 | `credits` | The credits roll: it starts with the logo in view, keeps moving, starts over after the last line, and cannot be moved out of sight by hand |
 | `engine`, `music`, `customsong`, `governor` | Synthesised audio, the songs' patterns and keys, the own-song checks, the resolution fallback |
 
 ### Performance
 
-The track is painted once into cached texture tiles (`src/render/tileCache.ts`) and drawn as image blits, which keeps the game at 60 fps on large and high-DPI windows. Press **F** in the game for a frame-rate readout. If a machine still cannot keep up, the render resolution is lowered automatically (never below 60% of native).
+The aim is 60 fps on large and high-DPI windows, split screen for four included. Press **F** in the game (or add `?fps` to the address) for a frame-rate readout. If a machine still cannot keep up, the render resolution is lowered automatically (never below 60% of native).
+
+The game's own JavaScript is cheap (about 2 ms a frame). What costs time is the canvas work the browser does afterwards in its graphics process, which no timer in the page can see, and it grows with the number of drawing calls and the complexity of the shapes stroked, not with how much of the screen changes. So the rules are: paint what does not change once, and blit it; keep what changes slowly as a picture and repaint it now and then; never stroke a long path every frame.
+
+| What | How it is kept cheap |
+| --- | --- |
+| The track and the ground | Painted into cached tiles of a texture atlas (`src/render/tileCache.ts`) and drawn as image blits. A tile paints only the stretches of track that reach it, with the points thinned (`trackGeometry.ts`), not the whole circuit. Tiles are built about one a frame, and fewer when frames are already late, because the graphics card needs several milliseconds for each of them and none of that shows in a timer |
+| Tyre marks | They never change once made, so they are printed into the tiles that exist (`TileCache.stamp`) every 50 ms instead of being stroked again on every frame. They stay while their tile is cached |
+| The minimap | The outline of the track is a picture (`TrackView.minimapArt`) made once per size |
+| The HUD in a split screen | A picture per view repainted about 20 times a second, the views taking turns (`hudLayer.ts`) |
+| The cars | The body, the wheels (nine steering positions), the shadow and the weapon mounts are pictures made when the race is created (`prepareCarSprites`) or the first time a look is needed, so a car costs a few blits instead of about sixty drawing calls |
+
+To look for the next hitch, run a race in Chrome with DevTools open: in the Performance panel the frames that miss 16.7 ms show their time in the GPU track (the browser's graphics process) rather than in your scripts. Counting the canvas calls per frame (wrap the methods of `CanvasRenderingContext2D.prototype`) points to what issues them, and stubbing one part at a time while watching the CPU time of the graphics process tells what it costs. Measured at 1920 x 1080 on a laptop with Intel integrated graphics, a solo race and the combat practice stay at 60 fps with under 1% of the frames late, and four players on one screen at about 60 fps. A graphics chip that is hot or busy with other programs can run at half that speed (there the same solo race ran at 54 fps, against 28 to 38 fps before these changes); the resolution fallback then lowers the picture size.
 
 In a split screen all views share the same tiles, so adding players costs mostly cars and effects, not track painting. With three or four players the cache gets a third texture atlas and each view loads fewer tiles around it.
 
