@@ -8,6 +8,8 @@ export interface Screen {
   el: HTMLElement;
   /** Return true when the action was consumed. `player` is who pressed it, or -1 when the key belongs to nobody. */
   onAction(action: Action, player: number): boolean;
+  /** An overlay that was opened over this screen (the controls, say) has been closed: what it may have changed can be shown again. */
+  onResume?(): void;
   dispose?(): void;
 }
 
@@ -33,16 +35,16 @@ export interface AppApi {
   rules(): RaceRules | null;
   save(): void;
   continueGame(): void;
-  /** The screen for starting a game in that mode, with that many people already chosen to play (1 to 4). */
-  openSetup(mode?: GameMode, players?: number): void;
+  /** The screen for starting a game in that mode, with that many people already chosen to play (1 to 4) and, for a single race, that many cars on the grid. */
+  openSetup(mode?: GameMode, players?: number, cars?: number): void;
   startChampionship(opts: NewChampionshipOptions): void;
   startSingleRace(opts: SingleRaceOptions): void;
   startPractice(opts: PracticeOptions): void;
   openHelp(): void;
   /** Sound, music, driving aids, the menu song and the controls. */
   openSettings(): void;
-  /** The screen where the players pick their keys and game pads. */
-  openControls(): void;
+  /** The screen where the players pick their keys and game pads, opening on that player (0 is the first). */
+  openControls(player?: number): void;
   openCredits(): void;
   /** The game pads that can be used right now. */
   connectedPads(): { index: number; name: string }[];

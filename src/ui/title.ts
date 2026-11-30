@@ -30,6 +30,7 @@ export function createTitleScreen(app: AppApi): Screen {
   addButton('SINGLE RACE', 'one race on a track you pick', () => app.openSetup('race'));
   addButton('PRACTICE', 'try every weapon', () => app.openSetup('practice'));
   addButton('MULTIPLAYER', '2 to 4 players  ·  split screen', () => app.openSetup('championship', 2));
+  addButton('DEATH RACE', '2 to 4 players  ·  no computer cars', () => app.openSetup('race', 2, 2));
   addButton('HOW TO PLAY', null, () => app.openHelp());
   addButton('SETTINGS', 'sound  ·  music  ·  controls', () => app.openSettings());
 
@@ -98,7 +99,7 @@ export function createHelpScreen(app: AppApi): Screen {
           row([...keysOf('pause'), key('ESC')], 'Pause'),
           row(keysOf('mute'), 'Sound on / off'),
           row(keysOf('fps'), 'Show the frame rate'),
-          h('p', { class: 'help-note' }, 'These are the keys of player 1, as you have chosen them. Players 2 to 4 and game pads: see CONTROLS in SETTINGS.'),
+          h('p', { class: 'help-note' }, 'These are the keys of player 1, as you have chosen them. Players 2 to 4 and game pads: see CONTROLS in SETTINGS. You can also change your keys from the garage and the setup, before a race.'),
         ),
         h(
           'div',
@@ -106,7 +107,8 @@ export function createHelpScreen(app: AppApi): Screen {
           h('h3', null, 'WAYS TO PLAY'),
           h('ul', { class: 'rules' },
             h('li', null, 'CHAMPIONSHIP: a season of races against computer drivers - 14 of them on your own. Each race has a brand new track.'),
-            h('li', null, 'SINGLE RACE: one race. Pick the track, the laps, how tough the computer is and how much cash you have for the garage. Nothing is saved.'),
+            h('li', null, 'SINGLE RACE: one race. Pick the track, the laps, how many cars race (2 to 15), how tough the computer is and how much cash you have for the garage. Nothing is saved.'),
+            h('li', null, 'DEATH RACE: a single race with only the players in it, 2 to 4 of them on the same screen. Every car is a person: no computer cars, no one to hide behind. It is a single race with CARS set to the number of players - choose it in the setup.'),
             h('li', null, 'PRACTICE: an endless drive with every weapon, unlimited nitro and turbo jumps and a fully upgraded car, and computer cars to try them on. Press ENTER to change your weapons.'),
             h('li', null, 'Up to 4 players can share the screen: choose MULTIPLAYER, or set the players in any of the setups. Players 2 to 4 have their own keys (see CONTROLS) or a game pad, and each one has a garage and a wallet of their own.'),
           ),

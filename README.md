@@ -2,7 +2,7 @@
 
 A top-down arcade **combat racing championship** that runs in the browser, in the spirit of *Super Cars II*, *Micro Machines* and *All Terrain Racing*.
 
-Pick a car, race the computer drivers, shoot, mine and bomb your way through the pack, spend your winnings on upgrades and win the season. **Every race is on a freshly generated track**, and up to **four people can play on one screen**. Prefer a quick game? Play a **single race**, or go to **practice** and try every weapon on the computer cars.
+Pick a car, race the computer drivers, shoot, mine and bomb your way through the pack, spend your winnings on upgrades and win the season. **Every race is on a freshly generated track**, and up to **four people can play on one screen**. Prefer a quick game? Play a **single race** (with as many cars as you like), or go to **practice** and try every weapon on the computer cars. Want to settle a score? A **death race** puts two to four people on the same track and nobody else.
 
 No assets, no external services and no runtime dependencies: all graphics and sounds are drawn and synthesised in code.
 
@@ -23,14 +23,15 @@ No assets, no external services and no runtime dependencies: all graphics and so
 
 ## Features
 
-- **Three ways to play**: the **championship** (a season of 4 to 10 races, 15 cars on the grid, points for the final standings and prize money for every finishing position), a **single race** on the track, laps and budget you choose, and **practice**, an endless session with every weapon to try on the computer cars.
+- **Three ways to play**: the **championship** (a season of 4 to 10 races, 15 cars on the grid, points for the final standings and prize money for every finishing position), a **single race** on the track, laps, budget and number of cars (2 to 15) you choose, and **practice**, an endless session with every weapon to try on the computer cars.
+- **Death race**: two to four people on the same track and no computer cars at all. It is a single race whose number of cars is the number of players, with a shortcut on the title screen.
 - **A new track every race**: procedurally generated circuits in five themes (grass, desert, ice, lava and neon city).
 - **Combat**: machine guns, lasers, a flamethrower, homing missiles, bombs, an oil slick, mines and the **plasma cannon** that destroys a car in one hit, fired forwards and backwards; the **C** key drops mines, or the bombs, oil slick or magnetic shield you mount on it. The **magnetic shield** goes in any weapon slot and, for four to five seconds, stops every weapon.
 - **Garage**: spend money on engine, tires, armor and weapons between races, and on **special equipment**: **nitro** (up to 10 canisters, each a massive burst of speed), the **turbo jump** (up to 5 charges: leap over rivals, mines and the bends of the track) and the very expensive **all-terrain wheels** that never slow down off the track.
 - **Rivals with a wallet**: the computer drivers earn prize money from the races they really finish in and shop in the same garage, at the same prices. Those who finish well soon turn up with nitro, a shield and turbo jumps of their own, and use them.
 - **Power-ups on the road**: cash, ammo, repairs and the **all-terrain tires** that make grass, sand and snow as grippy as the road for a few seconds.
-- **1 to 4 players on one screen** (split screen), with keyboard or game pads: choose **MULTIPLAYER** on the title screen. The computer fills the rest of the 15-car field.
-- **Your own keys**: every action of every player can be rebound; game pads are supported too.
+- **1 to 4 players on one screen** (split screen), with keyboard or game pads: choose **MULTIPLAYER** on the title screen. The computer fills the rest of the 15-car field (or nothing of it, in a death race).
+- **Your own keys**: every action of every player can be rebound, from the settings, the pause menu, **or right in the garage and the setup before a race**; game pads are supported too.
 - **Twelve cars**, from a wedge supercar and an open-wheel racer to a hot rod, a pickup and a bubble microcar, each with its own shape and engine sound; **four original songs** and all effects synthesised live, plus an optional menu song of your own.
 - **Fast**: the track and the tyre marks live in cached tiles, and the cars and the HUD are drawn from cached pictures; 60 fps on large and high-DPI windows, split screen for four included, with an automatic resolution fallback.
 
@@ -53,21 +54,31 @@ Requires Node 18 or newer to build. Any modern desktop browser can play.
 
 ## Ways to play
 
-The title screen offers three ways to play, and **MULTIPLAYER**, which is any of them with two to four people. They all start on the same setup screen, where the **MODE** row switches between them.
+The title screen offers three ways to play, **MULTIPLAYER**, which is any of them with two to four people, and **DEATH RACE**, a single race with nobody but people in it. They all start on the same setup screen, where the **MODE** row switches between them.
 
 | Mode | What it is | What you set up |
 | --- | --- | --- |
 | **Championship** | A season of 4 to 10 races. Prize money and points carry over from race to race, and the season is saved. | Difficulty and the length of the season |
-| **Single race** | One race, nothing saved. Afterwards choose **RACE AGAIN** (a new track and new opponents, same options) or **MAIN MENU**. The computer drivers are as strong as in the second (Rookie), third (Pro) or fourth (Legend) race of a season (they are given the money such a driver would have won by then, see [Rivals and their money](#rivals-and-their-money)), and never carry a plasma cannon. | Difficulty, **LAPS** (the track decides, or 2 to 8), **TRACK** (random or one of the five themes) and **BUDGET**, the cash to spend in the garage (none, $1,500, $5,000, $15,000, $30,000 or unlimited) |
+| **Single race** | One race, nothing saved. Afterwards choose **RACE AGAIN** (a new track and new opponents, same options) or **MAIN MENU**. The computer drivers are as strong as in the second (Rookie), third (Pro) or fourth (Legend) race of a season (they are given the money such a driver would have won by then, see [Rivals and their money](#rivals-and-their-money)), and never carry a plasma cannon. | Difficulty (not asked when no computer drives), **LAPS** (the track decides, or 2 to 8), **CARS** (how many cars race, the players included: 2 to 15, or as many as there are players at the least), **TRACK** (random or one of the five themes) and **BUDGET**, the cash to spend in the garage (none, $1,500, $5,000, $15,000, $30,000 or unlimited) |
 | **Practice** | An endless drive in a fully upgraded car with every weapon, the special wheels, endless ammunition, endless nitro and endless turbo jumps, with computer cars to practise on (they never run dry either, so **FIGHT BACK** stays lively, and they carry no nitro, jumps or shield of their own). Nothing is saved or scored: the panel counts the cars you have wrecked. | **TRACK**, **TARGETS** (3, 6, 10 or 14 cars) and **FIGHT BACK** (whether the computer cars shoot at you) |
 
 In **practice** you start behind the computer cars, which drive a little slower than usual so that you can catch up with them. The garage becomes a **LOADOUT** screen where you choose the weapons for the front and rear slots: press **Enter** on a weapon to mount it (again to move it between front and rear), or use the front and rear keys. You can change weapons at any time: press **Enter** while driving (it opens the loadout of the player who pressed it) or choose **CHANGE WEAPONS** in the pause menu (every player in turn). There is no finish line, no position and no prize money, and only repair crates and tires lie along the road.
 
 The secret driver names (see [Cheats](#cheats)) work in championships and single races.
 
+### Death race
+
+A death race is a **single race with only people in it**: two, three or four players on one screen, each in a car and a garage of their own, and no computer drivers to hide behind or to blame. Choose **DEATH RACE** on the title screen (it opens the single-race setup with two players and two cars), or set it up yourself: in a single race, put **PLAYERS** at 2, 3 or 4 and the **CARS** row at the number of players. The setup then calls the race a death race (the **DIFFICULTY** row goes away, since no computer drives).
+
+- **CARS** goes from 2 (or from the number of players, when they are more) to 15, wrapping round: with one player a few cars make a duel, with fifteen it is the usual field. The computer drivers are the first ones of the usual field, so the same names turn up in a smaller race.
+- **A field of only people stays that way**: when you change the number of players, the number of cars follows while it equals the number of players (2 players and 2 cars become 3 players and 3 cars). Any other number of cars is left alone, unless it is too few for the people who play. One player cannot race alone, so a death race that loses all but one of its players has the two cars every race needs: the player and a computer driver.
+- **The race ends when every player has finished** and, with no computer cars to wait for, at once. Every player gets a place, the results screen is called **DEATH RACE RESULTS** and **RACE AGAIN** plays another one on a new track.
+- A car goes on autopilot after its player has crossed the line, so somebody who finished early does not block the track while the others carry on. Wrecks, bounties, pickups and every weapon work as in any race.
+- The keyboard limits apply as in any [split-screen game](#playing-with-friends-split-screen-for-up-to-four): for three or four players, a game pad each is the comfortable way.
+
 ## Controls
 
-These are the default keys. **Every one of them can be changed**: choose **SETTINGS**, then **CONTROLS**, on the title screen, or **CONTROLS** in the pause menu (see [Your own keys](#your-own-keys)).
+These are the default keys. **Every one of them can be changed**: choose **SETTINGS**, then **CONTROLS**, on the title screen, or **CONTROLS** in the pause menu, in the garage or in the setup before a race (see [Your own keys](#your-own-keys)).
 
 ### Player 1 (and everybody, for the shared keys)
 
@@ -135,7 +146,9 @@ Any connected pad can also move around the menus, even before it has been given 
 
 ### Your own keys
 
-The **CONTROLS** screen lists the actions of one player at a time (pick the player in the first row), with room for **two keys** each (for example both the arrows and **W A S D**):
+You can open the **CONTROLS** screen from four places: **SETTINGS** on the title screen, the **pause menu**, **the garage** (the **CONTROLS** button right under **START**: it opens on the keys of the player whose turn it is) and **the setup** (the **CONTROLS** button in the corner of the heading). So you never have to quit to the main menu to change a key before a race: change it, press **BACK**, and the garage shows your new keys (on its chips, its weapon badges and its hint line) as you left everything else.
+
+The screen lists the actions of one player at a time (pick the player in the first row), with room for **two keys** each (for example both the arrows and **W A S D**):
 
 - **↑ ↓** pick an action, **← →** pick its first or second key, **Enter** (or a click) then press the new key. **Esc** cancels.
 - **Backspace** removes the selected key; an action always keeps at least one key.
@@ -148,7 +161,7 @@ The **CONTROLS** screen lists the actions of one player at a time (pick the play
 
 ### How to start
 
-1. On the title screen choose **MULTIPLAYER**. (**NEW CHAMPIONSHIP**, **SINGLE RACE** and **PRACTICE** open the same screen with one player selected; MULTIPLAYER simply starts with two. The **MODE** row picks what you play.)
+1. On the title screen choose **MULTIPLAYER**. (**NEW CHAMPIONSHIP**, **SINGLE RACE** and **PRACTICE** open the same screen with one player selected; MULTIPLAYER simply starts with two. The **MODE** row picks what you play. **DEATH RACE** starts a single race with two players and no computer cars.)
 2. On the **PLAYERS** row use **← →** to choose 2, 3 or 4 players.
 3. Use the **PLAYER** row to pick whose car you are setting up, then choose a car, a colour and a driver name for each player (the colours of two players can never be the same).
 4. Press **START**. The players visit the garage one after the other: **DONE** hands over to the next player, and the last player presses **START RACE** (or **START PRACTICE**).
@@ -165,7 +178,7 @@ To carry on a saved championship, use **CONTINUE**: the title screen shows how m
 | 3 | Three quarters of a 2x2 grid; the fourth quarter shows the shared minimap and standings |
 | 4 | A 2x2 grid |
 
-- **The field is always 15 cars.** With three players there are 12 computer drivers, and they adjust their pace to the nearest human, so nobody is left alone at the back.
+- **The field is 15 cars.** With three players there are 12 computer drivers, and they adjust their pace to the nearest human, so nobody is left alone at the back. (A single race can have fewer cars, down to one for each player: see [Death race](#death-race).)
 - **Everybody has their own camera, HUD, minimap, cash and garage.** Before every race the players visit the garage one after the other (the title of the screen says whose turn it is), and the last one starts the race.
 - **The race ends when every human has finished**: the computer drivers still on the track get a few seconds to cross the line, and anyone can press Enter to skip ahead.
 - **After each race** the results show every human's prize money, bounties and points. At the end of the season each player gets a summary of their own, and the champion can be a person or a computer driver.
@@ -334,7 +347,7 @@ flowchart LR
     APP --> CFG["Settings: keys, pads, sound, music, aids"]
     APP --> SCREEN["the current Screen, plus overlays"]
     APP --> CHAMP["Championship: players, drivers, points, history<br/>(a throwaway one for a single race or practice)"]
-    APP --> RULES["RaceRules: laps, scenery, opponent strength, practice targets<br/>(only for a single race or practice)"]
+    APP --> RULES["RaceRules: laps, scenery, opponent strength, number of cars, practice targets<br/>(only for a single race or practice)"]
     APP --> VIEW["RaceView: draws the race for every human"]
     CHAMP -- "createRace" --> RACE["Race: cars, humans, pickups, projectiles, results"]
     CHAMP -- "opponentSetup" --> RIV["rivals.ts: each computer driver's garage, replayed from the season's record"]
@@ -353,10 +366,14 @@ flowchart LR
 ```mermaid
 stateDiagram-v2
     [*] --> Title
-    Title --> Setup: NEW CHAMPIONSHIP, SINGLE RACE, PRACTICE or MULTIPLAYER
+    Title --> Setup: NEW CHAMPIONSHIP, SINGLE RACE, PRACTICE, MULTIPLAYER or DEATH RACE
     Title --> Garage: CONTINUE
     Setup --> Garage: START, 1 to 4 players (the Loadout screen in practice)
+    Setup --> Controls: CONTROLS
+    Controls --> Setup: BACK
     Garage --> Garage: DONE, the next player's garage
+    Garage --> Controls: CONTROLS
+    Controls --> Garage: BACK
     Garage --> Race: START RACE or START PRACTICE, last player
     Garage --> Title: MAIN MENU
     Race --> Paused: P, Esc or pad Start
@@ -372,10 +389,10 @@ stateDiagram-v2
     Results --> Finale: season over
     Finale --> Setup: NEW CHAMPIONSHIP
     Finale --> Title: MAIN MENU
-    note right of Title: HOW TO PLAY, SETTINGS and CREDITS open on top of the title screen, CONTROLS on top of SETTINGS or of the pause menu
+    note right of Title: HOW TO PLAY, SETTINGS and CREDITS open on top of the title screen, CONTROLS on top of SETTINGS, of the pause menu, of the garage or of the setup
 ```
 
-The menus are mounted on top of an *attract mode*: a computer-only race that runs on the canvas behind them. Help, Settings, Controls and Credits are overlays: the screen under them is hidden, not destroyed. A race that nobody finishes ends after 15 minutes; a practice session never ends by itself.
+The menus are mounted on top of an *attract mode*: a computer-only race that runs on the canvas behind them. Help, Settings, Controls and Credits are overlays: the screen under them is hidden, not destroyed, and it is told when it is on top again (`Screen.onResume`), which is how the garage and the setup show the keys you have just changed. A race that nobody finishes ends after 15 minutes; a practice session never ends by itself.
 
 ### What happens in a frame
 
@@ -534,7 +551,7 @@ src/
     championship.ts   season state, players and opponents, results and standings (re-exports the shop)
     shop.ts           the garage: prices and rules for upgrades, weapons, wheels, nitro and turbo jumps, used by the players and by the rivals
     rivals.ts         the computer drivers' garages: wish lists, earnings replayed from the season's record, what they mount
-    modes.ts          single race and practice: the options, the rules and the throwaway championship behind them
+    modes.ts          single race and practice: the options, the rules (laps, scenery, number of cars) and the throwaway championship behind them; the death race
     cheats.ts         secret driver names (unlimited money, maxed car)
   render/
     raceView.ts       one camera and HUD per human, sound mixing, drawing the world
@@ -558,11 +575,11 @@ src/
     app.ts            the App: frame loop, screens, input, garage chain, race, season, single race and practice flow
     title.ts          title screen and the help overlay
     settings.ts       the SETTINGS overlay: sound, music, driving aids, menu song, way to the controls
-    setup.ts          new game: mode, players, cars, colours, names and the options of each mode
-    garage.ts         the garage of one player (the loadout screen in practice)
+    setup.ts          new game: mode, players, cars, colours, names and the options of each mode (the number of cars of a single race, the death race, a button to the controls)
+    garage.ts         the garage of one player (the loadout screen in practice), with a button to the controls
     results.ts        race results, single-race results and the end-of-season screen
     pause.ts          pause menu
-    controls.ts       key and pad settings
+    controls.ts       key and pad settings, an overlay opened from the settings, the pause menu, the garage and the setup
     credits.ts        the credits roll
     creditsRoll.ts    how the roll moves: where it starts, its speed, wrapping, moving it by hand (pure, tested)
     menu.ts, selector.ts, dom.ts   keyboard menu, value selector, tiny DOM helper
@@ -579,7 +596,7 @@ The simulation has no DOM dependencies, so full 15-car races run headless. `npm 
 | `trackgen`, `physics`, `weapons` | Valid tracks, collisions, every weapon (the flamethrower, oil slick and plasma cannon included), what the drop key fires (mines, bombs, oil), bounties and respawns, and the magnetic shield (how long it lasts, that it stops every weapon and bounces bullets but not bumps, that pressing it twice wastes nothing) |
 | `race` | Complete races, determinism, laps, the start lights, races with several humans (4 people, ending when every human has finished) |
 | `championship`, `season`, `cheats` | The economy, mounting weapons (the drop key and the shield included), the special equipment (wheels, nitro, turbo jumps and the canisters and charges that carry over), saving and loading, upgrading old saves (also those from before the newest weapons, before the drop key could carry bombs and oil, before the wheels and nitro, before the turbo jump, and before the rivals had wallets), whole short seasons (one and three people), the cheat names |
-| `modes` | Single races (cash, laps, scenery, the secret names), practice (the field, never ending, endless ammunition, nitro and jumps, computer cars that only shoot back when asked, swapping weapons) and who gets the plasma cannon |
+| `modes` | Single races (cash, laps, scenery, the secret names, the number of cars: from two to the whole grid, people first, a grid place for each, the same computer drivers in a smaller field, how the number follows the number of players), death races (nothing but people, over when the last player is home), practice (the field, never ending, endless ammunition, nitro and jumps, computer cars that only shoot back when asked, swapping weapons) and who gets the plasma cannon |
 | `handling`, `steering` | A keyboard-like bot (`tests/helpers/bot.ts`) laps every car; how far a tap or a hold turns the car. The constants live in `src/game/tuning.ts` |
 | `cars` | The 12 models: no car beats another at everything, the stat bars agree with the numbers, and every car paints inside its sprite (checked with a fake canvas, since there is no DOM) |
 | `powerup` | The all-terrain tires: no slowdown, the 12 seconds, pickup, respawn, wrecks and the computer drivers; the special wheels that do the same for good |
@@ -590,7 +607,7 @@ The simulation has no DOM dependencies, so full 15-car races run headless. `npm 
 | `keymap`, `input`, `gamepad` | The binding rules (swaps across players, upgrades of old key lists: one player, or four players without nitro or without the turbo jump), the key listener, pad mapping, dead zones, key repeat and assignment |
 | `layout`, `tilecache` | The split-screen geometry, the shared tile cache and how it spreads the building of tiles over frames, and stamping over the tiles that exist |
 | `trackgeometry` | The track painted tile by tile: every stretch is painted by some tile, the thinned points stay on the track, the dashes line up between tiles |
-| `skidmarks`, `hudlayer`, `hud`, `carsprites` | Tyre trails (they join up from one print to the next), the HUD picture (when it is repainted, that views take turns), the nitro and turbo jump gauges (checked with a fake canvas), and the car pictures (the weapon mounts stay on their sprite, the wheels and shadow have room, steering is shown in a few steps) |
+| `skidmarks`, `hudlayer`, `hud`, `carsprites` | Tyre trails (they join up from one print to the next), the HUD picture (when it is repainted, that views take turns), the position panel (it counts the cars on the grid) and the nitro and turbo jump gauges (checked with a fake canvas), and the car pictures (the weapon mounts stay on their sprite, the wheels and shadow have room, steering is shown in a few steps) |
 | `credits` | The credits roll: it starts with the logo in view, keeps moving, starts over after the last line, and cannot be moved out of sight by hand |
 | `engine`, `music`, `customsong`, `governor` | Synthesised audio, the songs' patterns and keys, the own-song checks, the resolution fallback |
 
@@ -622,7 +639,7 @@ Everything you hear is synthesised with the Web Audio API; there are no audio fi
 - Car handling: `src/game/tuning.ts` (grip, speed, steering ramp and turn limits, walls, driving aid), plus the models in `src/game/data.ts` and the constants at the top of `src/game/car.ts`.
 - A new car: add its id and numbers to `CAR_MODELS` and `CAR_MODEL_ORDER` in `src/game/data.ts`, an engine to `ENGINE_PROFILES`, and its outline, wheels and (for a shape that is not a saloon) painter to `LOOKS` in `src/render/sprites.ts` and `src/render/carPaint.ts`. `tests/cars.test.ts` tells you if the new car is better than another at everything, or draws off its sprite.
 - Weapons: prices, ammunition, damage and reload time in `WEAPONS` in `src/game/data.ts`; bolt speeds, reach, fuses and the oil slick's size and life at the top of `src/game/weapons.ts`. How reluctantly the computer fires a plasma cannon is `PLASMA_RESTRAINT` in `src/game/ai.ts`; which rivals buy one, and from which race, is `PLASMA_SHARE` and `PLASMA_FIRST_ROUND` in `src/game/rivals.ts`.
-- Single race and practice: the choices on the setup screen (`LAP_CHOICES`, `BUDGET_CHOICES`, `TARGET_CHOICES`) and the strength of the computer drivers are in `src/game/modes.ts`; how fast the practice targets drive is `PRACTICE_PACE` in `src/game/race.ts`.
+- Single race and practice: the choices on the setup screen (`LAP_CHOICES`, `BUDGET_CHOICES`, `TARGET_CHOICES`), the fewest cars of a race (`MIN_CARS`, and `clampCars`, `stepCars` and `carsAfterPlayersChange` for how the number of cars follows the players) and the strength of the computer drivers are in `src/game/modes.ts`; how fast the practice targets drive is `PRACTICE_PACE` in `src/game/race.ts`.
 - All-terrain tires: `ALL_TERRAIN_TIME` in `src/game/data.ts` (how long they last), `TIRES_RESPAWN` in `src/game/race.ts` (how long before the tire comes back) and the `kinds` list in `Race.makePickups` (how often it appears).
 - Special equipment: the prices of the wheels, of a canister and of a jump, how many canisters and jumps fit, and how hard, how fast and how long nitro pushes are `WHEELS_PRICE`, `NITRO_PRICE`, `JUMP_PRICE`, `MAX_NITRO`, `MAX_JUMPS`, `NITRO_TIME`, `NITRO_ACCEL`, `NITRO_SPEED` and `NITRO_FADE` in `src/game/data.ts`. How long a jump lasts and how it takes off are `JUMP_TIME`, `JUMP_BOOST` and `JUMP_MIN_SPEED` there; how far beyond the barrier a car may come down before it is put back on the road is `FAR_LANDING` in `src/game/race.ts`; how high the car looks in the air is `JUMP_LIFT` and `JUMP_GROW` in `src/render/raceView.ts`. The shield's time, price and charges are `SHIELD_TIME` and its entry in `WEAPONS` (`shield`); how far its bubble reaches beyond the car is `SHIELD_REACH`.
 - The rivals' wallets: how much of its winnings a rival gets to spend and what it starts with are `aiBudget` and `aiStart` in `DIFFICULTIES` (`src/game/data.ts`). What each style of rival wants, in what order and from which race (`WISHES`, `nitro()`, `jump()`, `shield()` and `wheels()`), how much of its money may go on nitro and jumps (`CONSUMABLE_SHARE`) and what a race with no record is taken to pay (`TYPICAL_PRIZE`, `TYPICAL_PICKUPS`) are at the top of `src/game/rivals.ts`. How readily they use it (`SPECIALS_START`, `NITRO_LOOK`, the chances and waits in `lightNitro`, `raiseShield` and `leap`) is in `src/game/ai.ts`.

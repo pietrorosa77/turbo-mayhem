@@ -37,6 +37,7 @@ import {
   type UpgradeId,
   type WeaponId,
 } from '../game/data';
+import { isDeathRace } from '../game/modes';
 import type { Track } from '../game/track';
 import { drawTrackPreview } from '../render/preview';
 import { SPECIAL_RIM_COLOR, carPreviewUrl, equipmentIconUrl, upgradeIconUrl, weaponIconUrl } from '../render/sprites';
@@ -110,6 +111,11 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 2600);
   };
+  /** The line of keys under the garage: it follows the player's own keys, which they can change from here. */
+  const hintEl = h('p', { class: 'hint' });
+  refreshers.push(() => {
+    hintEl.textContent = `↑ ↓ select  ·  ENTER ${loadout ? 'mount' : 'buy / upgrade'}  ·  ${keyOf('front')} mount front  ·  ${keyOf('rear')} mount rear  ·  ${keyOf('mine')} mount drop`;
+  });
 
   const moneyEl = h('div', { class: 'money' });
   const theme = THEMES[track.theme];
@@ -169,14 +175,16 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
 
   const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 });
   drawTrackPreview(mapCanvas, track);
-  const heading = rules ? (rules.practice ? 'PRACTICE' : 'SINGLE RACE') : `RACE ${champ.round + 1} OF ${champ.totalRaces}`;
+  const deathRace = isDeathRace(rules, champ.players.length);
+  const heading = rules ? (rules.practice ? 'PRACTICE' : deathRace ? 'DEATH RACE' : 'SINGLE RACE') : `RACE ${champ.round + 1} OF ${champ.totalRaces}`;
+  const raceInfo = [theme.name, rules?.practice ? 'endless' : `${laps} laps`, `${(track.length * 0.09 / 1000).toFixed(1)} km`, ...(rules?.mode === 'race' ? [`${rules.cars} cars`] : [])];
   const raceCard = h(
     'div',
     { class: 'race-card' },
     h('div', { class: 'race-round' }, heading),
     mapCanvas,
     h('div', { class: 'race-name' }, track.name),
-    h('div', { class: 'race-info' }, `${theme.name}  ·  ${rules?.practice ? 'endless' : `${laps} laps`}  ·  ${(track.length * 0.09 / 1000).toFixed(1)} km`),
+    h('div', { class: 'race-info' }, raceInfo.join('  ·  ')),
   );
 
   /* ----------------------------------------------------------------- shop */
@@ -197,6 +205,23 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     onActivate: () => {
       app.sfx('select');
       app.garageDone(index);
+    },
+  });
+
+  // The keys can be changed right here, before the race, without leaving for the main menu: the controls open over the garage
+  // (on this player's keys) and the garage is as it was when they close.
+  const controlsBtn = h(
+    'button',
+    { class: 'btn', type: 'button' },
+    h('span', { class: 'btn-label' }, 'CONTROLS'),
+    h('span', { class: 'btn-sub' }, many ? `P${index + 1}'s keys and game pad` : 'your keys and game pad'),
+  );
+  list.append(controlsBtn);
+  menu.add({
+    el: controlsBtn,
+    onActivate: () => {
+      app.sfx('select');
+      app.openControls(index);
     },
   });
 
@@ -451,6 +476,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
       priceEl.className = offer.kind === 'max' ? 'price max' : player.money < offer.cost ? 'price cant' : 'price';
       for (const { slot, badge } of slotBadges) {
         if (!badge) continue;
+        badge.textContent = `${keyOf(slot)} ${SLOT_NAMES[slot]}`;
         badge.classList.toggle('on', player[slot] === id);
         badge.classList.toggle('off', lvl === 0);
       }
@@ -516,13 +542,15 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
         'div',
         { class: 'footer' },
         toastEl,
-        h('p', { class: 'hint' }, `↑ ↓ select  ·  ENTER ${loadout ? 'mount' : 'buy / upgrade'}  ·  ${keyOf('front')} mount front  ·  ${keyOf('rear')} mount rear  ·  ${keyOf('mine')} mount drop`),
+        hintEl,
       ),
     ),
   );
 
   return {
     el,
+    // Back from the controls: the keys on the screen (the chips, the badges, the hint) are the ones the player has now.
+    onResume: refreshAll,
     onAction: (action: Action) => {
       if (action === 'front' || action === 'rear' || action === 'mine') {
         const id = weaponRows.get(menu.index);

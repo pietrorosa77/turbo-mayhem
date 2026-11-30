@@ -291,9 +291,9 @@ export function opponentSetup(champ: Championship, driver: DriverProfile, round:
   };
 }
 
-/** Pole to back, shuffled every round so a bad result never locks a player into the back of the pack. */
-export function gridOrder(champ: Championship): number[] {
-  const indices = Array.from({ length: FIELD_SIZE }, (_, i) => i);
+/** Pole to back, shuffled every round so a bad result never locks a player into the back of the pack. `cars` is how many are racing. */
+export function gridOrder(champ: Championship, cars: number = FIELD_SIZE): number[] {
+  const indices = Array.from({ length: cars }, (_, i) => i);
   return new Rng(hashInts(champ.seed, champ.round, 0x9e1d)).shuffle(indices);
 }
 
@@ -310,12 +310,14 @@ export function createRace(champ: Championship, track: Track, opts: RaceOptions 
   const practice = rules?.practice ?? null;
   const players = champ.players.map((_, i) => playerSetup(champ, i));
   if (opts.attract) for (const p of players) p.human = false;
-  // A practice session only has as many computer cars as the players asked for.
-  const drivers = practice ? champ.drivers.slice(0, practice.targets) : champ.drivers;
+  // A single race or a practice session may have fewer cars than the grid has places: the people come first, then as many
+  // computer drivers as it takes (none at all in a race between people only).
+  const cars = rules ? clamp(Math.round(rules.cars), players.length, FIELD_SIZE) : FIELD_SIZE;
+  const drivers = champ.drivers.slice(0, cars - players.length);
   const strength = rules?.strength ?? champ.round;
   const setups: CarSetup[] = [...players, ...drivers.map((d) => opponentSetup(champ, d, strength, practice !== null))];
   // In practice the targets start in front and the players at the back, with the whole pack to chase.
-  const grid = practice ? [...drivers.map((d) => d.slot), ...players.map((_, i) => i).reverse()] : gridOrder(champ);
+  const grid = practice ? [...drivers.map((d) => d.slot), ...players.map((_, i) => i).reverse()] : gridOrder(champ, cars);
   return new Race({
     track,
     laps: raceLaps(track, rules),

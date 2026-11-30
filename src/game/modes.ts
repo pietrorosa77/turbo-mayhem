@@ -23,7 +23,7 @@ export const MODE_ORDER: GameMode[] = ['championship', 'race', 'practice'];
 
 export const MODES: Record<GameMode, { name: string; blurb: string }> = {
   championship: { name: 'Championship', blurb: 'A season of races. Prize money pays for upgrades.' },
-  race: { name: 'Single race', blurb: 'One race on a track of your choice. Nothing is saved.' },
+  race: { name: 'Single race', blurb: 'One race on a track of your choice, with as many cars as you like. Nothing is saved.' },
   practice: { name: 'Practice', blurb: 'Endless driving with every weapon, to try on the computer cars.' },
 };
 
@@ -33,6 +33,33 @@ export const LAP_CHOICES = [0, 2, 3, 5, 8];
 export const BUDGET_CHOICES = [0, START_MONEY, 5000, 15000, 30000, INFINITE_MONEY];
 /** How many computer cars drive around as targets in practice. */
 export const TARGET_CHOICES = [3, 6, 10, 14];
+
+/** A race needs at least two cars: a person and an opponent, or two people. */
+export const MIN_CARS = 2;
+
+/** The fewest cars a field can have when `players` people share the screen: they all need one, and there are always two. */
+export const minCars = (players: number): number => Math.max(MIN_CARS, players);
+
+/** Puts a number of cars in the range the grid allows for that many people: from `minCars` to the whole grid. */
+export function clampCars(cars: number, players: number): number {
+  const wanted = Number.isFinite(cars) ? Math.round(cars) : FIELD_SIZE;
+  return Math.max(minCars(players), Math.min(FIELD_SIZE, wanted));
+}
+
+/** One step through the numbers of cars the setup offers, wrapping from the whole grid round to the fewest. */
+export function stepCars(cars: number, dir: number, players: number): number {
+  const lowest = minCars(players);
+  const choices = FIELD_SIZE - lowest + 1;
+  return lowest + ((((clampCars(cars, players) - lowest + dir) % choices) + choices) % choices);
+}
+
+/**
+ * The number of cars after the number of people changed. A field with nobody but people in it stays that way (it grows
+ * and shrinks with them); any other keeps its size, or as many cars as the people need.
+ */
+export function carsAfterPlayersChange(cars: number, before: number, after: number): number {
+  return clampCars(cars <= before ? after : cars, after);
+}
 
 export type ThemeChoice = ThemeId | 'random';
 export const THEME_CHOICES: ThemeChoice[] = ['random', ...THEME_ORDER];
@@ -49,9 +76,15 @@ export interface RaceRules {
   theme: ThemeId;
   /** How strong the computer drivers are, as a round of a season. */
   strength: number;
+  /** How many cars are on the grid: the people take the first places and computer drivers fill the rest. */
+  cars: number;
   /** Set for practice: how many computer cars are on the track and whether they shoot back. */
   practice: { targets: number; fightBack: boolean } | null;
 }
+
+/** Whether a single race has nothing but people in it, with two or more of them: a death race. */
+export const isDeathRace = (rules: Pick<RaceRules, 'mode' | 'cars'> | null, players: number): boolean =>
+  rules?.mode === 'race' && players >= 2 && rules.cars <= players;
 
 /** A game that is not a season: the people playing hold their cars in a throwaway championship. */
 export interface Session {
@@ -66,6 +99,8 @@ export interface SingleRaceOptions {
   theme: ThemeChoice;
   /** Cash each player has in the garage before the race. */
   budget: number;
+  /** How many cars race, the people included: two to the whole grid. As many as there are people leaves no computer drivers at all. */
+  cars?: number;
   seed?: number;
 }
 
@@ -90,7 +125,14 @@ export function createSingleRace(opts: SingleRaceOptions): Session {
   }
   return {
     champ,
-    rules: { mode: 'race', laps: opts.laps, theme: pickTheme(champ, opts.theme), strength: SINGLE_RACE_STRENGTH[opts.difficulty], practice: null },
+    rules: {
+      mode: 'race',
+      laps: opts.laps,
+      theme: pickTheme(champ, opts.theme),
+      strength: SINGLE_RACE_STRENGTH[opts.difficulty],
+      cars: clampCars(opts.cars ?? FIELD_SIZE, champ.players.length),
+      practice: null,
+    },
   };
 }
 
@@ -115,6 +157,7 @@ export function createPractice(opts: PracticeOptions): Session {
       laps: 0,
       theme: pickTheme(champ, opts.theme),
       strength: PRACTICE_STRENGTH,
+      cars: champ.players.length + targets,
       practice: { targets, fightBack: opts.fightBack },
     },
   };

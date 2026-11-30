@@ -293,6 +293,19 @@ h3 {
   text-transform: uppercase;
 }
 
+/* A heading with a small button in its corner. */
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.panel-head h2 {
+  margin: 0;
+}
+
 h3.section {
   margin: 18px 0 8px;
   color: var(--accent2);
@@ -330,6 +343,15 @@ h3.section {
 .btn.big {
   padding: 16px 24px;
   font-size: 20px;
+}
+
+/* A small button on its own, not a row of a list. */
+.btn.pill {
+  flex: none;
+  width: auto;
+  margin: 0;
+  padding: 8px 16px;
+  font-size: 14px;
 }
 
 .btn.primary {
@@ -535,7 +557,7 @@ kbd {
 
 /* Short windows: slimmer rows, so that more of the setup (it has up to a dozen rows) shows without scrolling. */
 @media (max-height: 820px) {
-  .setup h2 {
+  .setup .panel-head {
     margin-bottom: 10px;
   }
 

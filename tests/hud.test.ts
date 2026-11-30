@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTrack, createRace } from '../src/game/championship';
-import { JUMP_TIME } from '../src/game/data';
-import { createPractice } from '../src/game/modes';
+import { FIELD_SIZE, JUMP_TIME } from '../src/game/data';
+import { createPractice, createSingleRace } from '../src/game/modes';
 import type { Race } from '../src/game/race';
 import { drawHud, hudScale, type HudState } from '../src/render/hud';
 import { drawEquipmentIcon } from '../src/render/sprites';
@@ -72,6 +72,17 @@ const hud = (race: Race, hints = false): ReturnType<typeof fakeCtx> => {
   drawHud(out.ctx, 1280, 720, stateOf(race, hints));
   return out;
 };
+
+describe('the position panel', () => {
+  it('counts the cars that really are on the grid', () => {
+    expect(hud(raceWith({})).texts).toContain(`/${FIELD_SIZE}`);
+    const { champ, rules } = createSingleRace({ players: [{ name: 'T', modelId: 'rally', color: '#1d6fe5' }], difficulty: 'normal', laps: 0, theme: 'meadow', budget: 0, cars: 4, seed: 2 });
+    const small = createRace(champ, buildTrack(champ, 0, rules.theme), { rules });
+    const texts = hud(small).texts;
+    expect(texts).toContain('/4');
+    expect(texts).not.toContain(`/${FIELD_SIZE}`);
+  });
+});
 
 describe('the turbo jump on the HUD', () => {
   it('has a gauge for those who brought turbo jumps, with how many are left, and a hint for the key', () => {

@@ -1,6 +1,7 @@
 import type { Action } from '../core/input';
 import { championshipOver, driverInfo, standings, type RaceOutcome } from '../game/championship';
 import { CAR_MODELS, pointsFor } from '../game/data';
+import { isDeathRace } from '../game/modes';
 import type { RaceResultEntry } from '../game/race';
 import { formatTime } from '../render/hud';
 import { h, money } from './dom';
@@ -175,6 +176,7 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
   const { results, laps } = data;
   const humans = champ.players.length;
   const many = humans > 1;
+  const title = isDeathRace(app.rules(), humans) ? 'DEATH RACE RESULTS' : 'RACE RESULTS';
   const menu = new Menu((k) => app.sfx(k));
   const winnerTime = results.find((r) => r.finished)?.time ?? 0;
 
@@ -254,7 +256,7 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
     h(
       'div',
       { class: 'panel full' },
-      h('div', { class: 'garage-head' }, h('h2', null, 'RACE RESULTS'), h('div', { class: 'head-right' }, h('span', { class: 'label' }, data.trackName))),
+      h('div', { class: 'garage-head' }, h('h2', null, title), h('div', { class: 'head-right' }, h('span', { class: 'label' }, data.trackName))),
       h(
         'div',
         { class: 'results-body single' },

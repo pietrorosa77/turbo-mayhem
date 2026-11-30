@@ -35,14 +35,14 @@ interface KeyRow {
   item: MenuItem;
 }
 
-export function createControlsScreen(app: AppApi): Screen {
+export function createControlsScreen(app: AppApi, first = 0): Screen {
   const menu = new Menu((k) => app.sfx(k));
   const list = h('div', { class: 'controls-list' });
   const hint = h('p', { class: 'hint' });
   const toastEl = h('div', { class: 'toast' });
   let toastTimer = 0;
-  /** Whose keys are on screen: 0 is player 1. */
-  let player = 0;
+  /** Whose keys are on screen: 0 is player 1. It opens on `first`, the player whose garage or setup it was opened from. */
+  let player = Math.max(0, Math.min(MAX_PLAYERS - 1, Math.round(first) || 0));
   /** Which of its keys the player is working on: the first (0) or the second (1). */
   let position = 0;
   let listening: { action: BindAction; position: number } | null = null;

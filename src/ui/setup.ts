@@ -5,12 +5,25 @@ import {
   CAR_MODEL_ORDER,
   DIFFICULTIES,
   DIFFICULTY_ORDER,
+  FIELD_SIZE,
   INFINITE_MONEY,
   MAX_PLAYERS,
   SEASON_LENGTHS,
   THEMES,
 } from '../game/data';
-import { BUDGET_CHOICES, LAP_CHOICES, MODES, MODE_ORDER, TARGET_CHOICES, THEME_CHOICES, type GameMode } from '../game/modes';
+import {
+  BUDGET_CHOICES,
+  LAP_CHOICES,
+  MODES,
+  MODE_ORDER,
+  TARGET_CHOICES,
+  THEME_CHOICES,
+  carsAfterPlayersChange,
+  clampCars,
+  isDeathRace,
+  stepCars,
+  type GameMode,
+} from '../game/modes';
 import { carPreviewUrl } from '../render/sprites';
 import { append, clear, h, money } from './dom';
 import { Menu, type MenuItem } from './menu';
@@ -29,8 +42,10 @@ const wrap = (v: number, dir: number, n: number): number => (((v + dir) % n) + n
 const START_LABEL: Record<GameMode, string> = { championship: 'START CHAMPIONSHIP', race: 'START RACE', practice: 'START PRACTICE' };
 const TITLE: Record<GameMode, string> = { championship: 'NEW CHAMPIONSHIP', race: 'SINGLE RACE', practice: 'PRACTICE' };
 
-export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', players = 1): Screen {
+export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', players = 1, carsAtStart: number = FIELD_SIZE): Screen {
   let count = Math.min(MAX_PLAYERS, Math.max(1, Math.round(players)));
+  /** How many cars a single race has, the players included. */
+  let cars = clampCars(carsAtStart, count);
   /** The player whose car, color and name are on screen. */
   let who = 0;
   let diff = 1;
@@ -123,7 +138,9 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     'PLAYERS',
     () => [h('strong', null, count === 1 ? '1 PLAYER' : `${count} PLAYERS`), h('small', null, count === 1 ? 'against the computer' : 'split screen')],
     (d) => {
+      const before = count;
       count = wrap(count - 1, d, MAX_PLAYERS) + 1;
+      cars = carsAfterPlayersChange(cars, before, count);
       who = Math.min(who, count - 1);
       separateColors();
       nameInput.value = me().name;
@@ -177,6 +194,18 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     (d) => {
       lapsIx = wrap(lapsIx, d, LAP_CHOICES.length);
       lapsSel.refresh();
+      app.sfx('move');
+    },
+  );
+  const carsSel: Selector = selector(
+    'CARS',
+    () => {
+      const computer = cars - count;
+      return [h('strong', null, `${cars} CARS`), h('small', null, computer > 0 ? `${computer} computer ${computer === 1 ? 'driver' : 'drivers'}` : 'only the players: a death race')];
+    },
+    (d) => {
+      cars = stepCars(cars, d, count);
+      refreshAll();
       app.sfx('move');
     },
   );
@@ -242,6 +271,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
         laps: LAP_CHOICES[lapsIx]!,
         theme: THEME_CHOICES[themeIx]!,
         budget: BUDGET_CHOICES[budgetIx]!,
+        cars,
       });
     } else {
       app.startPractice({ players: people, theme: THEME_CHOICES[themeIx]!, targets: TARGET_CHOICES[targetsIx]!, fightBack });
@@ -262,13 +292,24 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     onActivate: nextRow,
   });
 
-  /** Rows that only matter in some of the modes. */
-  const modal: { sel: Selector; item: MenuItem; modes: GameMode[] }[] = [];
-  const addModal = (sel: Selector, modes: GameMode[]): void => {
-    modal.push({ sel, item: menu.add({ el: sel.el, ...arrows(sel) }), modes });
+  /** Rows that only matter in some of the modes (and, for some, only with some of the other choices). */
+  const modal: { sel: Selector; item: MenuItem; shown: () => boolean }[] = [];
+  const addModal = (sel: Selector, modes: GameMode[], also: () => boolean = () => true): void => {
+    modal.push({ sel, item: menu.add({ el: sel.el, ...arrows(sel) }), shown: () => modes.includes(mode) && also() });
   };
 
+  // The keys can be changed from here, without going back to the main menu. The button is drawn in the corner of the heading,
+  // so it comes first in the menu order: up from the first row (and down from BACK) lands on it.
+  const controlsBtn = h('button', { class: 'btn pill', type: 'button' }, 'CONTROLS');
+  menu.add({
+    el: controlsBtn,
+    onActivate: () => {
+      app.sfx('select');
+      app.openControls(who);
+    },
+  });
   menu.add({ el: modeSel.el, ...arrows(modeSel) });
+  menu.select(1, false);
   menu.add({ el: countSel.el, ...arrows(countSel) });
   // The player row only makes sense when there is more than one person to choose for.
   const playerItem = menu.add({ el: playerSel.el, ...arrows(playerSel) });
@@ -286,9 +327,11 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     },
     onActivate: nextRow,
   });
-  addModal(diffSel, ['championship', 'race']);
+  // The computer drivers' strength is moot when there are none.
+  addModal(diffSel, ['championship', 'race'], () => mode !== 'race' || cars > count);
   addModal(seasonSel, ['championship']);
   addModal(lapsSel, ['race']);
+  addModal(carsSel, ['race']);
   addModal(trackSel, ['race', 'practice']);
   addModal(budgetSel, ['race']);
   addModal(targetsSel, ['practice']);
@@ -300,13 +343,14 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
   const heading = h('h2', null, TITLE[mode]);
 
   const refreshAll = (): void => {
-    heading.textContent = TITLE[mode];
-    startBtn.textContent = START_LABEL[mode];
+    const deathRace = isDeathRace(mode === 'race' ? { mode, cars } : null, count);
+    heading.textContent = deathRace ? 'DEATH RACE' : TITLE[mode];
+    startBtn.textContent = deathRace ? 'START DEATH RACE' : START_LABEL[mode];
     modeSel.refresh();
-    for (const { sel, item, modes } of modal) {
-      const shown = modes.includes(mode);
-      item.disabled = !shown;
-      sel.el.style.display = shown ? '' : 'none';
+    for (const { sel, item, shown } of modal) {
+      const on = shown();
+      item.disabled = !on;
+      sel.el.style.display = on ? '' : 'none';
     }
     playerItem.disabled = count === 1;
     playerSel.el.style.display = count === 1 ? 'none' : '';
@@ -314,6 +358,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     playerSel.refresh();
     carSel.refresh();
     colorSel.refresh();
+    carsSel.refresh();
     refreshCar();
     clear(keysNote);
     keysNote.style.display = count > 1 ? '' : 'none';
@@ -324,7 +369,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
           const c = app.controlLabels(i);
           return h('div', { class: 'keys-line' }, h('b', null, `P${i + 1}`), h('span', null, `${c.accel} ${c.brake} ${c.steer}`), h('span', null, `${c.front} ${c.rear} ${c.mine} ${c.nitro} ${c.jump}`));
         }),
-        h('small', null, 'Drive · fire front, rear · drop · nitro · jump. Change them in CONTROLS (SETTINGS).'),
+        h('small', null, 'Drive · fire front, rear · drop · nitro · jump. Change them with CONTROLS.'),
       );
     }
   };
@@ -336,7 +381,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     h(
       'div',
       { class: 'panel wide' },
-      heading,
+      h('div', { class: 'panel-head' }, heading, controlsBtn),
       h(
         'div',
         { class: 'setup-grid' },
@@ -353,6 +398,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
           diffSel.el,
           seasonSel.el,
           lapsSel.el,
+          carsSel.el,
           trackSel.el,
           budgetSel.el,
           targetsSel.el,
@@ -366,6 +412,8 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
 
   return {
     el,
+    // Back from the controls: the keys shown for the players are the ones they have now.
+    onResume: refreshAll,
     onAction: (action: Action) => {
       if (action === 'back' && document.activeElement === nameInput) return false;
       if (action === 'pause') {

@@ -184,6 +184,15 @@ describe('championship setup', () => {
     expect(gridOrder(champ)).not.toEqual(first);
   });
 
+  it('shuffles the grid of a smaller field among its own cars, the same way each time', () => {
+    const champ = fresh();
+    for (const cars of [2, 5, 9]) {
+      const grid = gridOrder(champ, cars);
+      expect([...grid].sort((x, y) => x - y)).toEqual(Array.from({ length: cars }, (_, i) => i));
+      expect(gridOrder(champ, cars)).toEqual(grid);
+    }
+  });
+
   it('makes rivals stronger as the season goes on', () => {
     const champ = fresh();
     const driver = champ.drivers[3]!;

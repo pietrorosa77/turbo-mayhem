@@ -1,7 +1,7 @@
 import { clamp } from '../core/math';
 import type { ControlLabels } from '../core/controls';
 import type { Car } from '../game/car';
-import { ALL_TERRAIN_TIME, FIELD_SIZE, JUMP_TIME, MAX_JUMPS, MAX_NITRO, NITRO_TIME, SLOT_NAMES, SLOT_ORDER, WEAPONS, shieldDuration } from '../game/data';
+import { ALL_TERRAIN_TIME, JUMP_TIME, MAX_JUMPS, MAX_NITRO, NITRO_TIME, SLOT_NAMES, SLOT_ORDER, WEAPONS, shieldDuration } from '../game/data';
 import type { Race } from '../game/race';
 import { SPECIAL_RIM_COLOR, drawEquipmentIcon, drawWeaponIcon } from './sprites';
 import type { TrackView } from './trackView';
@@ -205,7 +205,7 @@ function drawPosition(ctx: CanvasRenderingContext2D, k: number, s: HudState): vo
   text(ctx, String(focus.position), x + 14 * k, y + 80 * k, 62 * k, '#ffffff');
   const nw = ctx.measureText(String(focus.position)).width;
   text(ctx, ordinal(focus.position), x + 20 * k + nw, y + 50 * k, 20 * k, '#ffd23f');
-  text(ctx, `/${FIELD_SIZE}`, x + 20 * k + nw, y + 78 * k, 16 * k, 'rgba(255,255,255,0.65)');
+  text(ctx, `/${race.cars.length}`, x + 20 * k + nw, y + 78 * k, 16 * k, 'rgba(255,255,255,0.65)');
 
   const cx = x + 186 * k;
   const lap = clamp(focus.lap + 1, 1, race.laps);

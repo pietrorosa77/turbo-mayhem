@@ -383,8 +383,8 @@ export class App implements AppApi {
     this.mount(createSettingsScreen(this), true);
   }
 
-  openControls(): void {
-    this.mount(createControlsScreen(this), true);
+  openControls(player = 0): void {
+    this.mount(createControlsScreen(this, player), true);
   }
 
   openCredits(): void {
@@ -411,11 +411,12 @@ export class App implements AppApi {
     top.el.remove();
     below.el.style.display = '';
     this.screen = below;
+    below.onResume?.();
   }
 
-  openSetup(mode: GameMode = 'championship', players = 1): void {
+  openSetup(mode: GameMode = 'championship', players = 1, cars?: number): void {
     this.backdrop(true);
-    this.mount(createSetupScreen(this, mode, players));
+    this.mount(createSetupScreen(this, mode, players, cars));
   }
 
   /* ------------------------------------------------------------------ flow */
