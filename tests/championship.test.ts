@@ -3,14 +3,17 @@ import { isChampionship, loadChampionship } from '../src/core/storage';
 import type { Car } from '../src/game/car';
 import {
   buildTrack,
+  buyNitro,
   buyOrUpgradeWeapon,
   buyUpgrade,
+  buyWheels,
   championshipOver,
   createChampionship,
   createRace,
   driverInfo,
   equipWeapon,
   gridOrder,
+  nitroOffer,
   opponentLevel,
   opponentSetup,
   playerSetup,
@@ -19,17 +22,22 @@ import {
   standings,
   upgradeCost,
   weaponOffer,
+  wheelsOffer,
   type Championship,
 } from '../src/game/championship';
+import { applyCheat } from '../src/game/cheats';
 import {
   CAR_MODEL_ORDER,
   FASTEST_LAP_BONUS,
   FIELD_SIZE,
+  MAX_NITRO,
   MAX_PLAYERS,
   MAX_UPGRADE_LEVEL,
   MAX_WEAPON_LEVEL,
+  NITRO_PRICE,
   UPGRADES,
   WEAPONS,
+  WHEELS_PRICE,
   pointsFor,
   prizeFor,
   weaponStats,
@@ -44,7 +52,7 @@ function fresh(seed = 100, totalRaces = 4): Championship {
 }
 
 /** Results where player `i` finishes in `places[i]` and the computer drivers fill the other places in order. */
-function fakeResults(places: number[], opts: { cash?: number[]; fastest?: number } = {}): RaceResultEntry[] {
+function fakeResults(places: number[], opts: { cash?: number[]; fastest?: number; nitro?: number[] } = {}): RaceResultEntry[] {
   const order = new Array<number>(FIELD_SIZE).fill(-1);
   places.forEach((place, car) => (order[place - 1] = car));
   let next = places.length;
@@ -61,6 +69,7 @@ function fakeResults(places: number[], opts: { cash?: number[]; fastest?: number
     kills: 0,
     cash: opts.cash?.[car] ?? 0,
     lapsDone: 3,
+    nitroLeft: opts.nitro?.[car] ?? 0,
   }));
 }
 
@@ -295,7 +304,91 @@ describe('garage economy', () => {
   });
 });
 
+describe('special equipment', () => {
+  it('has wheels that cost a fortune and are bought once and for all', () => {
+    const player = fresh().players[0]!;
+    expect(player.wheels).toBe(false);
+    expect(wheelsOffer(player)).toEqual({ kind: 'buy', cost: WHEELS_PRICE });
+    // Dearer than a fully upgraded engine, and by far the dearest thing in the garage.
+    expect(WHEELS_PRICE).toBeGreaterThan(UPGRADES.engine.costs.reduce((a, b) => a + b, 0));
+    const priciest = Math.max(...Object.values(WEAPONS).flatMap((w) => [w.buyPrice, ...w.upgradePrices]), ...Object.values(UPGRADES).flatMap((u) => u.costs));
+    expect(WHEELS_PRICE).toBeGreaterThan(priciest * 2);
+
+    expect(buyWheels(player)).toBe(false);
+    expect(player.wheels).toBe(false);
+    player.money = WHEELS_PRICE + 5;
+    expect(buyWheels(player)).toBe(true);
+    expect([player.wheels, player.money]).toEqual([true, 5]);
+    expect(wheelsOffer(player)).toEqual({ kind: 'owned', cost: 0 });
+    player.money = 1e6;
+    expect(buyWheels(player)).toBe(false);
+    expect(player.money).toBe(1e6);
+  });
+
+  it('sells nitro one canister at a time, up to ten', () => {
+    const player = fresh().players[0]!;
+    expect(player.nitro).toBe(0);
+    player.money = NITRO_PRICE * 3 + 10;
+    for (let i = 1; i <= 3; i++) {
+      expect(buyNitro(player)).toBe(true);
+      expect(player.nitro).toBe(i);
+    }
+    expect(player.money).toBe(10);
+    expect(buyNitro(player)).toBe(false);
+    expect(player.nitro).toBe(3);
+
+    player.money = 1e6;
+    while (player.nitro < MAX_NITRO) expect(buyNitro(player)).toBe(true);
+    expect(nitroOffer(player)).toEqual({ kind: 'full', cost: 0 });
+    expect(buyNitro(player)).toBe(false);
+    expect([player.nitro, player.money]).toEqual([MAX_NITRO, 1e6 - (MAX_NITRO - 3) * NITRO_PRICE]);
+  });
+
+  it('sells a magnetic shield that goes in any slot', () => {
+    const player = fresh().players[0]!;
+    player.money = 1e6;
+    expect(equipWeapon(player, 'front', 'shield')).toBe(false);
+    expect(buyOrUpgradeWeapon(player, 'shield')).toBe(true);
+    for (const slot of ['front', 'rear', 'mine'] as const) expect(equipWeapon(player, slot, 'shield'), slot).toBe(true);
+    expect([player.front, player.rear, player.mine]).toEqual(['shield', 'shield', 'shield']);
+  });
+
+  it('goes into the race car of the player who bought it, and nobody else’s', () => {
+    const champ = season({ players: 2 });
+    const [a, b] = champ.players as [(typeof champ.players)[number], (typeof champ.players)[number]];
+    a.wheels = true;
+    a.nitro = 6;
+    const race = createRace(champ, buildTrack(champ));
+    const [carA, carB] = race.humans.map((h) => h.car) as [Car, Car];
+    expect([carA.wheels, carA.nitro]).toEqual([true, 6]);
+    expect([carB.wheels, carB.nitro]).toEqual([b.wheels, b.nitro]);
+    expect([carB.wheels, carB.nitro]).toEqual([false, 0]);
+    // The computer drivers have to do without.
+    expect(race.cars.filter((c) => !c.human).every((c) => !c.wheels && c.nitro === 0)).toBe(true);
+  });
+});
+
 describe('race results', () => {
+  it('keeps the nitro that was not used for the next race', () => {
+    const champ = season({ players: 2, seed: 4 });
+    champ.players[0]!.nitro = 8;
+    champ.players[1]!.nitro = 2;
+    recordRace(champ, fakeResults([2, 9], { nitro: [5, 0] }), buildTrack(champ), 3);
+    expect(champ.players.map((p) => p.nitro)).toEqual([5, 0]);
+    // Never more than a car can carry, whatever the race says.
+    recordRace(champ, fakeResults([2, 9], { nitro: [99, 0] }), buildTrack(champ), 3);
+    expect(champ.players[0]!.nitro).toBe(MAX_NITRO);
+  });
+
+  it('refills the boot of the champion, and only the champion’s', () => {
+    const champ = season({ players: 2, seed: 4 });
+    champ.players[0]!.name = 'Champion';
+    applyCheat(champ.players[0]!, true);
+    expect(champ.players[0]!.nitro).toBe(MAX_NITRO);
+    recordRace(champ, fakeResults([2, 9], { nitro: [1, 3] }), buildTrack(champ), 3);
+    expect(champ.players.map((p) => p.nitro)).toEqual([MAX_NITRO, 3]);
+  });
+
   it('pays prize money, bonuses and points and advances the season', () => {
     const champ = fresh();
     const player = champ.players[0]!;
@@ -483,6 +576,32 @@ describe('saved championships', () => {
     old.players[0].weapons.gun = 99;
     store(old);
     expect(loadChampionship()).toBeNull();
+  });
+
+  it('from before the special wheels, the nitro and the shield load without them, and keep what was bought since', () => {
+    const champ = season({ players: 2, seed: 36 });
+    const old = JSON.parse(JSON.stringify(champ));
+    for (const player of old.players) {
+      delete player.wheels;
+      delete player.nitro;
+      delete player.weapons.shield;
+    }
+    store(old);
+    const loaded = loadChampionship();
+    expect(loaded).not.toBeNull();
+    expect(loaded!.players.map((p) => [p.wheels, p.nitro, p.weapons.shield])).toEqual([[false, 0, 0], [false, 0, 0]]);
+
+    old.players[0].wheels = true;
+    old.players[0].nitro = 7;
+    store(old);
+    expect(loadChampionship()!.players[0]).toMatchObject({ wheels: true, nitro: 7 });
+    // A boot that holds more than a car can carry, or wheels that are neither there nor not, is not a save of this game.
+    for (const [field, wrong] of [['nitro', 11], ['nitro', 1.5], ['nitro', -1], ['wheels', 'yes']] as const) {
+      const damaged = JSON.parse(JSON.stringify(old));
+      damaged.players[0][field] = wrong;
+      store(damaged);
+      expect(loadChampionship(), `${field} ${wrong}`).toBeNull();
+    }
   });
 
   it('from before the drop key could carry bombs and oil load with mines on it, and keep what was mounted since', () => {

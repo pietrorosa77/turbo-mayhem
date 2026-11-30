@@ -1,6 +1,11 @@
 import { clamp } from '../core/math';
 import {
   CAR_MODELS,
+  MAX_NITRO,
+  NITRO_ACCEL,
+  NITRO_FADE,
+  NITRO_SPEED,
+  NITRO_TIME,
   UPGRADE_EFFECTS,
   WEAPON_ORDER,
   weaponStats,
@@ -68,6 +73,8 @@ export interface CarInput {
   front: boolean;
   rear: boolean;
   mine: boolean;
+  /** The nitro key is down. One press burns one canister, however long it is held. */
+  nitro: boolean;
 }
 
 export interface Surface {
@@ -106,6 +113,10 @@ export interface CarSetup {
   levels: WeaponLevels;
   human: boolean;
   ai: AIProfile;
+  /** Special wheels fitted: the ground never slows the car down. */
+  wheels?: boolean;
+  /** Canisters of nitro on board (at most MAX_NITRO). */
+  nitro?: number;
 }
 
 const YAW_RESPONSE = 14;
@@ -137,7 +148,7 @@ export class Car {
   py = 0;
   pa = 0;
 
-  input: CarInput = { throttle: 0, brake: 0, steer: 0, front: false, rear: false, mine: false };
+  input: CarInput = { throttle: 0, brake: 0, steer: 0, front: false, rear: false, mine: false, nitro: false };
 
   front: WeaponId;
   rear: WeaponId;
@@ -159,9 +170,22 @@ export class Car {
   /** Seconds during which oil can't spin the car out again, so one slick never chains into endless spins. */
   slick = 0;
   flash = 0;
-  boost = 0;
   /** Seconds left of the all-terrain tires power-up: while it lasts, rough ground grips and drags like the road. */
   terrain = 0;
+  /** Special wheels from the garage: the same as the tires power-up, but for good. */
+  readonly wheels: boolean;
+  /** Canisters of nitro left. */
+  nitro: number;
+  /** How many canisters the car started the race with: the HUD only shows a nitro gauge to those who brought some. */
+  readonly nitroStart: number;
+  /** Seconds left of the canister that is burning now (0 when none is). */
+  nitroTime = 0;
+  /** Whether the nitro key was down at the last step, so that holding it burns one canister and not all of them. */
+  nitroKey = false;
+  /** Seconds left of the magnetic shield: while it is up, no weapon hurts or moves the car. */
+  shield = 0;
+  /** Seconds since the shield last stopped something, for the glow. */
+  shieldHitAgo = 9;
   lastHitBy = -1;
 
   loc = new TrackLocation();
@@ -204,6 +228,9 @@ export class Car {
     this.rear = setup.rear;
     this.mine = setup.mine;
     this.levels = { ...setup.levels };
+    this.wheels = setup.wheels ?? false;
+    this.nitro = clamp(Math.floor(setup.nitro ?? 0), 0, MAX_NITRO);
+    this.nitroStart = this.nitro;
     this.hp = spec.maxHp;
     this.refillAmmo();
   }
@@ -240,6 +267,17 @@ export class Car {
     this.refillAmmo();
   }
 
+  /**
+   * Lights a canister of nitro. Fails when there is none left, or when one is still burning (its last moments, which
+   * fade out anyway, do not count: a second press then starts the next canister right away).
+   */
+  igniteNitro(): boolean {
+    if (this.state !== 'racing' || this.nitro <= 0 || this.nitroTime > NITRO_FADE) return false;
+    this.nitro--;
+    this.nitroTime = NITRO_TIME;
+    return true;
+  }
+
   place(x: number, y: number, angle: number): void {
     this.x = x;
     this.y = y;
@@ -270,8 +308,8 @@ export class Car {
     const spec = this.spec;
     const onRoad = this.loc.dist <= this.loc.hw + 3;
     this.offroad = !onRoad;
-    // All-terrain tires make every surface behave like the road. `offroad` stays true to the map, for the effects.
-    const firm = onRoad || this.terrain > 0;
+    // All-terrain tires and special wheels make every surface behave like the road. `offroad` stays true to the map, for the effects.
+    const firm = onRoad || this.terrain > 0 || this.wheels;
     const surfGrip = firm ? surf.roadGrip : surf.offroadGrip;
     const extraDrag = firm ? 0 : surf.offroadDrag * spec.offroadFactor;
 
@@ -283,8 +321,10 @@ export class Car {
     this.firedAgo.mine += dt;
     this.invuln = Math.max(0, this.invuln - dt);
     this.flash = Math.max(0, this.flash - dt);
-    this.boost = Math.max(0, this.boost - dt);
+    this.nitroTime = Math.max(0, this.nitroTime - dt);
     this.terrain = Math.max(0, this.terrain - dt);
+    this.shield = Math.max(0, this.shield - dt);
+    this.shieldHitAgo += dt;
     this.slick = Math.max(0, this.slick - dt);
     if (this.spin > 0) this.spin = Math.max(0, this.spin - dt);
 
@@ -298,6 +338,10 @@ export class Car {
       steer = 0;
     }
     if (brake > 0) throttle = 0;
+    // Nitro pushes at full power whatever the pedal says. Braking still wins, so the driver (or the driving aid) can
+    // bring the car down for a corner. The last moments of a burn fade out instead of cutting off.
+    const burn = this.nitroTime > 0 && !wrecked && this.spin <= 0 ? Math.min(1, this.nitroTime / NITRO_FADE) : 0;
+    if (burn > 0 && brake <= 0) throttle = 1;
 
     let c = Math.cos(this.angle);
     let s = Math.sin(this.angle);
@@ -331,11 +375,14 @@ export class Car {
 
     const hpRatio = clamp(this.hp / (spec.maxHp * 0.3), 0, 1);
     const powerFactor = 0.85 + 0.15 * hpRatio;
-    const vmax = spec.topSpeed * (this.boost > 0 ? 1.3 : 1) * (0.94 + 0.06 * hpRatio);
+    const vmax = spec.topSpeed * (1 + (NITRO_SPEED - 1) * burn) * (0.94 + 0.06 * hpRatio);
 
     let a = 0;
     if (throttle > 0) {
-      a = vf < -5 ? spec.brake * 0.8 * throttle : spec.accel * throttle * powerFactor * clamp(1 - vf / vmax, -0.6, 1);
+      a =
+        vf < -5
+          ? spec.brake * 0.8 * throttle
+          : spec.accel * (1 + (NITRO_ACCEL - 1) * burn) * throttle * powerFactor * clamp(1 - vf / vmax, -0.6, 1);
     }
     let brakeEffect = 0;
     if (brake > 0) {

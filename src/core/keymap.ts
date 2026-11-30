@@ -4,13 +4,13 @@
  * A key is identified by a "token": the typed letter for a-z (so the key labelled Z is Z on Dvorak or AZERTY too),
  * otherwise the physical key name from KeyboardEvent.code ("ArrowUp", "Space", "Digit5", "Numpad4"...).
  *
- * Up to four players can share the keyboard. Every player has the eight driving actions; players 2-4 name theirs with
+ * Up to four players can share the keyboard. Every player has the nine driving actions; players 2-4 name theirs with
  * their number on the end (accel2, front3...), and pausing, muting and the frame rate belong to everybody. All of
  * them live in one list, so a key can only ever do one thing, whoever it belongs to.
  */
 import { MAX_PLAYERS } from '../game/data';
 
-export const DRIVE_ACTIONS = ['accel', 'brake', 'steerL', 'steerR', 'front', 'rear', 'mine', 'reset'] as const;
+export const DRIVE_ACTIONS = ['accel', 'brake', 'steerL', 'steerR', 'front', 'rear', 'mine', 'nitro', 'reset'] as const;
 export type DriveAction = (typeof DRIVE_ACTIONS)[number];
 
 export const SYSTEM_ACTIONS = ['pause', 'mute', 'fps'] as const;
@@ -59,6 +59,7 @@ export const BIND_LABELS: Readonly<Record<DriveAction | SystemAction, string>> =
   front: 'FRONT WEAPON',
   rear: 'REAR WEAPON',
   mine: 'DROP WEAPON',
+  nitro: 'NITRO',
   reset: 'RESET CAR',
   pause: 'PAUSE',
   mute: 'SOUND ON / OFF',
@@ -77,8 +78,9 @@ export const MAX_KEYS_PER_ACTION = 2;
 export type KeyBindings = { readonly [A in BindAction]: readonly string[] };
 
 /**
- * Player 1: arrows and Z X C. Player 2: W A S D with Q E V. Player 3: I J K L with U O and the comma. Player 4: the
- * numpad. Everyone gets a different corner of the keyboard (and a game pad is better still for three or four).
+ * Player 1: arrows and Z X C, with the space bar for nitro. Player 2: W A S D with Q E V and G. Player 3: I J K L with
+ * U O the comma and H. Player 4: the numpad, with its plus key. Everyone gets a different corner of the keyboard (and a
+ * game pad is better still for three or four).
  */
 export const DEFAULT_BINDINGS: KeyBindings = {
   accel: ['ArrowUp'],
@@ -88,6 +90,7 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   front: ['z'],
   rear: ['x'],
   mine: ['c'],
+  nitro: ['Space'],
   reset: ['r'],
   pause: ['p'],
   mute: ['m'],
@@ -99,6 +102,7 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   front2: ['q'],
   rear2: ['e'],
   mine2: ['v'],
+  nitro2: ['g'],
   reset2: ['t'],
   accel3: ['i'],
   brake3: ['k'],
@@ -107,6 +111,7 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   front3: ['u'],
   rear3: ['o'],
   mine3: ['Comma'],
+  nitro3: ['h'],
   reset3: ['Period'],
   accel4: ['Numpad8'],
   brake4: ['Numpad5'],
@@ -115,6 +120,7 @@ export const DEFAULT_BINDINGS: KeyBindings = {
   front4: ['Numpad7'],
   rear4: ['Numpad9'],
   mine4: ['Numpad0'],
+  nitro4: ['NumpadAdd'],
   reset4: ['NumpadDecimal'],
 };
 
@@ -270,8 +276,14 @@ export function clearKey(map: KeyBindings, action: BindAction, position: number)
   return { ok: true, bindings: draft, note: null };
 }
 
-/** The actions that existed before there were four players: those of player 1 and the shared ones. */
-const LEGACY_ACTIONS: readonly BindAction[] = [...DRIVE_ACTIONS, ...SYSTEM_ACTIONS];
+/** The actions that existed before there were four players: those of player 1, without nitro, and the shared ones. */
+const LEGACY_ACTIONS: readonly BindAction[] = ['accel', 'brake', 'steerL', 'steerR', 'front', 'rear', 'mine', 'reset', ...SYSTEM_ACTIONS];
+
+/** The nitro key of every player: the only actions the keys saved with four players, but before there was nitro, lack. */
+const NITRO_ACTIONS: readonly BindAction[] = Array.from({ length: MAX_PLAYERS }, (_, player) => slotAction(player, 'nitro'));
+
+/** Where a nitro key goes when the key it would have by default is taken: the first of these that nothing else uses. */
+const SPARE_KEYS: readonly string[] = [...'abcdefghijklmnopqrstuvwxyz', ...Array.from({ length: 10 }, (_, i) => `Digit${i}`)];
 
 /** The keys of one action as stored, or null when they are not one or two usable keys. */
 function storedKeys(source: Record<string, unknown>, action: BindAction): string[] | null {
@@ -305,15 +317,43 @@ function upgradeLegacy(source: Record<string, unknown>): KeyBindings {
 }
 
 /**
+ * Keys saved by the version that had four players but no nitro. Every key stays where the player put it; each nitro
+ * gets its default key, or a spare one when something else already uses that key.
+ */
+function upgradeBeforeNitro(source: Record<string, unknown>): KeyBindings {
+  const seen = new Set<string>();
+  const out = {} as Draft;
+  for (const action of BIND_ACTIONS) {
+    if (NITRO_ACTIONS.includes(action)) continue;
+    const keys = storedKeys(source, action);
+    if (!keys) return defaultBindings();
+    for (const key of keys) {
+      if (seen.has(key)) return defaultBindings();
+      seen.add(key);
+    }
+    out[action] = [...keys];
+  }
+  for (const action of NITRO_ACTIONS) {
+    const key = [DEFAULT_BINDINGS[action][0]!, ...SPARE_KEYS].find((k) => !seen.has(k));
+    if (!key) return defaultBindings();
+    seen.add(key);
+    out[action] = [key];
+  }
+  return out;
+}
+
+/**
  * Checks bindings that came from storage. Anything off at all gives the defaults back, never a half-broken setup.
- * Bindings saved before there were four players are upgraded rather than thrown away.
+ * Bindings saved before there were four players, or before there was nitro, are upgraded rather than thrown away.
  */
 export function sanitizeBindings(value: unknown): KeyBindings {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return defaultBindings();
   const source = value as Record<string, unknown>;
-  const extra = BIND_ACTIONS.filter((action) => !LEGACY_ACTIONS.includes(action));
+  const has = (action: BindAction): boolean => Object.hasOwn(source, action);
   // Saved before there were four players: only the actions of player 1 and the shared ones.
-  if (extra.every((action) => !Object.hasOwn(source, action))) return upgradeLegacy(source);
+  if (BIND_ACTIONS.every((action) => LEGACY_ACTIONS.includes(action) || !has(action))) return upgradeLegacy(source);
+  // Saved before there was nitro: everything but the nitro keys.
+  if (NITRO_ACTIONS.every((action) => !has(action))) return upgradeBeforeNitro(source);
 
   const seen = new Set<string>();
   const out = {} as Draft;

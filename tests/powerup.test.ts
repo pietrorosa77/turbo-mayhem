@@ -77,6 +77,40 @@ describe('all-terrain tires', () => {
   });
 });
 
+describe('special wheels', () => {
+  function withWheels(seed: number, round: number, wheels: boolean): Race {
+    const champ = season({ seed });
+    champ.round = round;
+    champ.players[0]!.wheels = wheels;
+    return createRace(champ, buildTrack(champ));
+  }
+
+  it('keep a car at the speed of the road on every kind of rough ground, with no time limit', () => {
+    for (let round = 0; round < THEME_ORDER.length; round++) {
+      const fitted = withWheels(5, round, true);
+      const bare = withWheels(5, round, false);
+      const [on, off] = [fitted.cars[0]!, bare.cars[0]!];
+      expect([on.wheels, off.wheels]).toEqual([true, false]);
+      const road = drive(fitted, on, { offroad: false, seconds: 5 });
+      // The same speed as on the road, to the last digit, however long the car stays on the rough.
+      expect(drive(fitted, on, { offroad: true, seconds: 5 }), `${fitted.track.theme} rough ground`).toBeCloseTo(road, 6);
+      const longRoad = drive(fitted, on, { offroad: false, seconds: 40 });
+      expect(drive(fitted, on, { offroad: true, seconds: 40 }), `${fitted.track.theme} for a long time`).toBeCloseTo(longRoad, 6);
+      expect(drive(bare, off, { offroad: true, seconds: 5 }), `${bare.track.theme} without them`).toBeLessThan(road * 0.97);
+    }
+  });
+
+  it('are not lost when the car is wrecked', () => {
+    const race = withWheels(14, 0, true);
+    while (race.phase === 'countdown') race.step(SIM_DT);
+    const car = race.cars[0]!;
+    race.wreck(car, -1);
+    for (let t = 0; t < 3; t += SIM_DT) race.step(SIM_DT);
+    expect(car.state).toBe('racing');
+    expect(drive(race, car, { offroad: true, seconds: 5 })).toBeCloseTo(drive(race, car, { offroad: false, seconds: 5 }), 6);
+  });
+});
+
 describe('the tire power-up on the road', () => {
   it('lies along every track, among the other pickups', () => {
     for (let seed = 1; seed <= 6; seed++) {

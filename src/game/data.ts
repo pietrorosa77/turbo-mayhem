@@ -12,7 +12,7 @@ export type SlotId = 'front' | 'rear' | 'mine';
 export const SLOT_ORDER: readonly SlotId[] = ['front', 'rear', 'mine'];
 /** What each slot is called on screen. */
 export const SLOT_NAMES: Readonly<Record<SlotId, string>> = { front: 'FRONT', rear: 'REAR', mine: 'DROP' };
-export type WeaponId = 'gun' | 'laser' | 'missile' | 'bomb' | 'mine' | 'flame' | 'oil' | 'plasma';
+export type WeaponId = 'gun' | 'laser' | 'missile' | 'bomb' | 'mine' | 'flame' | 'oil' | 'plasma' | 'shield';
 export type UpgradeId = 'engine' | 'tires' | 'armor';
 export type ThemeId = 'meadow' | 'desert' | 'arctic' | 'volcano' | 'city';
 export type Difficulty = 'easy' | 'normal' | 'hard';
@@ -144,9 +144,21 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     range: 900,
     effect: 'Destroys on a hit',
   },
+  shield: {
+    id: 'shield',
+    name: 'Magnetic Shield',
+    blurb: 'A field that bounces bullets away and stops every weapon for a few seconds, the plasma cannon too. Fits any slot.',
+    mounts: ['front', 'rear', 'mine'],
+    buyPrice: 3000,
+    upgradePrices: [1000, 1600, 2400, 3400],
+    baseAmmo: 2,
+    baseDamage: 0,
+    baseCooldown: 9,
+    range: 0,
+  },
 };
 
-export const WEAPON_ORDER: WeaponId[] = ['gun', 'laser', 'flame', 'missile', 'bomb', 'oil', 'plasma', 'mine'];
+export const WEAPON_ORDER: WeaponId[] = ['gun', 'laser', 'flame', 'missile', 'bomb', 'oil', 'plasma', 'shield', 'mine'];
 
 export interface WeaponStats {
   damage: number;
@@ -168,6 +180,22 @@ export function weaponStats(id: WeaponId, level: number): WeaponStats {
 
 export function weaponsForSlot(slot: SlotId): WeaponId[] {
   return WEAPON_ORDER.filter((id) => WEAPONS[id].mounts.includes(slot));
+}
+
+/** Seconds the magnetic shield stays up: four at the first level, five at the last. */
+export const SHIELD_TIME = 4;
+const SHIELD_TIME_PER_LEVEL = 0.25;
+/** How far the shield reaches beyond the body of the car (world units): bullets bounce off this far out. */
+export const SHIELD_REACH = 9;
+
+export function shieldDuration(level: number): number {
+  return SHIELD_TIME + SHIELD_TIME_PER_LEVEL * (Math.max(1, level) - 1);
+}
+
+/** What a weapon does besides damage, for the garage: the same text for every level, except where the level matters. */
+export function weaponEffect(id: WeaponId, level: number): string | undefined {
+  if (id === 'shield') return `Stops every weapon for ${+shieldDuration(level).toFixed(2)}s`;
+  return WEAPONS[id].effect;
 }
 
 /* ----------------------------------------------------------------- upgrades */
@@ -508,6 +536,25 @@ export const FASTEST_LAP_BONUS = 300;
 export const START_MONEY = 1500;
 /** Seconds the all-terrain tires power-up lasts: for that long the ground slows a car down nowhere. */
 export const ALL_TERRAIN_TIME = 12;
+
+/* ---------------------------------------------------------------- equipment */
+
+/** Wheels that grip everywhere for good, like the tire power-up that never runs out: by far the dearest thing in the garage. */
+export const WHEELS_PRICE = 20000;
+/** One canister of nitro, and how many a car can carry. Whatever is left after a race is kept for the next. */
+export const NITRO_PRICE = 500;
+export const MAX_NITRO = 10;
+/** A canister burns for this many seconds, pushing this many times harder and letting the car go this many times faster. */
+export const NITRO_TIME = 3;
+export const NITRO_ACCEL = 3;
+export const NITRO_SPEED = 1.5;
+/** The last part of a burn dies away instead of cutting off. */
+export const NITRO_FADE = 0.7;
+/** The special equipment as the garage names it. */
+export const EQUIPMENT = {
+  wheels: { name: 'All-Terrain Wheels', blurb: 'Grass, sand and mud grip like tarmac, for good: leaving the track never slows you down.' },
+  nitro: { name: 'Nitro', blurb: `A massive push for ${NITRO_TIME} seconds. A canister each, ${MAX_NITRO} at most.` },
+} as const;
 /** What the "pietro" cheat gives. Any balance at or above INFINITE_MONEY_SHOWN is displayed as infinity. */
 export const INFINITE_MONEY = 1e15;
 export const INFINITE_MONEY_SHOWN = 1e12;

@@ -1,6 +1,6 @@
 import { TAU } from '../core/math';
 import type { Car } from '../game/car';
-import { THEMES } from '../game/data';
+import { NITRO_FADE, THEMES } from '../game/data';
 import type { Race, RaceEvent } from '../game/race';
 import { SkidTrails, type Trail } from './skidMarks';
 import type { ViewRect } from './trackView';
@@ -94,6 +94,13 @@ export class Effects {
           this.spawn('ring', e.x, e.y, 0, 0, 0.32, 8, 100, '#a56bff', 0.9);
         } else if (e.weapon === 'oil') {
           for (let i = 0; i < 5; i++) this.spawn('dust', e.x, e.y, rnd(-40, 40), rnd(-40, 40), rnd(0.3, 0.6), 4, 14, '#2b2540', 0.6);
+        } else if (e.weapon === 'shield') {
+          this.spawn('ring', e.x, e.y, 0, 0, 0.5, 10, 90, '#59e0ff', 0.9);
+          this.spawn('flash', e.x, e.y, 0, 0, 0.2, 18, -70, '#bff3ff', 0.7);
+          for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * TAU;
+            this.spawn('spark', e.x, e.y, Math.cos(a) * 170, Math.sin(a) * 170, 0.3, 2, 0, '#8fe8ff', 1, 3);
+          }
         } else {
           for (let i = 0; i < 4; i++) this.spawn('dust', e.x, e.y, rnd(-40, 40), rnd(-40, 40), rnd(0.3, 0.6), 4, 14, '#bdb6a8', 0.5);
         }
@@ -158,6 +165,21 @@ export class Effects {
       }
       case 'respawn':
         this.spawn('ring', e.x, e.y, 0, 0, 0.6, 14, 120, '#ffffff', 0.8);
+        break;
+      case 'shield': {
+        // Bullets and flames land many times a second: a couple of sparks each, the bubble does the rest.
+        const n = e.source === 'flame' || e.source === 'gun' ? 2 : 7;
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * TAU;
+          const s = rnd(80, 240);
+          this.spawn('spark', e.x, e.y, Math.cos(a) * s, Math.sin(a) * s, rnd(0.1, 0.25), 2, 0, i % 2 ? '#8fe8ff' : '#e6fbff', 1, 2);
+        }
+        this.spawn('flash', e.x, e.y, 0, 0, 0.1, 7, -40, '#aef0ff', 0.9);
+        break;
+      }
+      case 'nitro':
+        this.spawn('flash', e.x, e.y, 0, 0, 0.2, 28, -100, '#d6f1ff', 0.9);
+        this.spawn('ring', e.x, e.y, 0, 0, 0.45, 10, 130, '#6fd2ff', 0.85);
         break;
       default:
         break;
@@ -276,6 +298,8 @@ export class Effects {
       this.spawn('dust', rx, ry, rnd(-25, 25), rnd(-25, 25), rnd(0.5, 1), 5, 18, dustColor, 0.45);
     }
 
+    if (car.nitroTime > 0 && car.state === 'racing') this.nitroJet(car, dt, c, s, half);
+
     const hpRatio = car.hp / car.spec.maxHp;
     if (car.state === 'racing' && hpRatio < 0.38) {
       const rate = (0.38 - hpRatio) * 100;
@@ -293,6 +317,29 @@ export class Effects {
         const g = Math.round(rnd(20, 50));
         this.spawn('smoke', car.x + rnd(-10, 10), car.y + rnd(-8, 8), rnd(-20, 20), rnd(-40, -10), rnd(0.9, 1.6), 8, 20, `rgb(${g},${g},${g})`, 0.75);
       }
+    }
+  }
+
+  /**
+   * A burning canister: the flame itself is a picture drawn with the car (see `drawNitroFlame`), so all that is made here is
+   * a thin trail of blue-white sparks thrown out behind it. The more particles, the more drawing calls a frame.
+   */
+  private nitroJet(car: Car, dt: number, c: number, s: number, half: number): void {
+    const burn = Math.min(1, car.nitroTime / NITRO_FADE);
+    const ex = car.x - c * (half + 1);
+    const ey = car.y - s * (half + 1);
+    const lateral = car.spec.width * 0.18;
+    let n = dt * 26 * burn;
+    while (n > 0) {
+      if (n < 1 && Math.random() >= n) break;
+      n--;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const jx = ex - s * lateral * side * Math.random();
+      const jy = ey + c * lateral * side * Math.random();
+      const back = rnd(220, 380);
+      const vx = -c * back + car.vx * 0.5 + rnd(-40, 40);
+      const vy = -s * back + car.vy * 0.5 + rnd(-40, 40);
+      this.spawn('flash', jx, jy, vx, vy, rnd(0.18, 0.3), rnd(2.5, 4.5), -rnd(4, 8), Math.random() < 0.6 ? '#9fe6ff' : '#ffd6a0', 0.9, 2);
     }
   }
 

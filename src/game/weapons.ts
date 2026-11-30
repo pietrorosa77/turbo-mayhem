@@ -1,6 +1,6 @@
 import { clamp, closestSegmentPoints, makeSegmentClosest, pointSegmentDist2, rayCircle, wrapAngle } from '../core/math';
 import type { Car } from './car';
-import type { SlotId, WeaponId } from './data';
+import { SHIELD_REACH, shieldDuration, type SlotId, type WeaponId } from './data';
 import type { HitSource, Projectile, Race } from './race';
 import { TrackLocation } from './track';
 
@@ -35,6 +35,54 @@ const OIL_IMMUNITY = 3;
 
 const scratch = makeSegmentClosest();
 const wallLoc = new TrackLocation();
+/** Outward normal of a shield bubble at the point a shot struck it (see `snapToBubble`). */
+const bubble = { nx: 0, ny: 0 };
+
+/** How much wider than the car the weapons see it: the bubble of a magnetic shield that is up. */
+const shieldReach = (car: Car): number => (car.shield > 0 ? SHIELD_REACH : 0);
+
+/**
+ * A shot reached the bubble of a shield. Puts it on the surface, on the side it came from, and leaves the outward
+ * normal in `bubble`. Needs `scratch` to be the result of the `hitsCar` that found the shot inside the bubble.
+ */
+function snapToBubble(car: Car, p: Projectile, gap: number): void {
+  let nx = scratch.c1x - scratch.c2x;
+  let ny = scratch.c1y - scratch.c2y;
+  let l = Math.hypot(nx, ny);
+  if (l < 1e-3) {
+    // The path crossed the car's axis: send the shot straight back the way it came.
+    nx = -p.vx;
+    ny = -p.vy;
+    l = Math.hypot(nx, ny) || 1;
+  }
+  bubble.nx = nx / l;
+  bubble.ny = ny / l;
+  const reach = car.spec.radius + SHIELD_REACH + gap;
+  p.x = scratch.c2x + bubble.nx * reach;
+  p.y = scratch.c2y + bubble.ny * reach;
+}
+
+/** A shield stopped something: lights up the bubble where the hit is (on its surface, towards (x, y)). */
+function absorb(race: Race, car: Car, source: HitSource, x: number, y: number): void {
+  car.shieldHitAgo = 0;
+  const c = Math.cos(car.angle);
+  const s = Math.sin(car.angle);
+  const u = clamp((x - car.x) * c + (y - car.y) * s, -car.spec.half, car.spec.half);
+  const ax = car.x + c * u;
+  const ay = car.y + s * u;
+  let nx = x - ax;
+  let ny = y - ay;
+  const l = Math.hypot(nx, ny);
+  if (l < 1e-3) {
+    nx = c;
+    ny = s;
+  } else {
+    nx /= l;
+    ny /= l;
+  }
+  const reach = car.spec.radius + SHIELD_REACH;
+  race.emit({ type: 'shield', car: car.index, x: ax + nx * reach, y: ay + ny * reach, source });
+}
 
 function projectile(race: Race, kind: Projectile['kind'], owner: Car, slot: SlotId, x: number, y: number, vx: number, vy: number, life: number, damage: number): Projectile {
   return {
@@ -64,6 +112,8 @@ export function fireWeapon(race: Race, car: Car, slot: SlotId): boolean {
   if (car.cooldown[slot] > 0 || car.ammo[slot] <= 0) return false;
 
   const id = car.weaponId(slot);
+  // A shield that is still up can't be topped up, so pressing its key again costs nothing.
+  if (id === 'shield' && car.shield > 0) return false;
   const st = car.stats(slot);
   car.ammo[slot] -= 1;
   car.cooldown[slot] = st.cooldown;
@@ -150,6 +200,12 @@ export function fireWeapon(race: Race, car: Car, slot: SlotId): boolean {
       my = by;
       break;
     }
+    case 'shield':
+      car.shield = shieldDuration(car.levels.shield);
+      car.shieldHitAgo = 9;
+      mx = car.x;
+      my = car.y;
+      break;
   }
   race.emit({ type: 'shot', weapon: id, slot, car: car.index, x: mx, y: my });
   return true;
@@ -165,8 +221,9 @@ function fireLaser(race: Race, car: Car, mx: number, my: number, dx: number, dy:
     if (ox * ox + oy * oy > (range + 60) * (range + 60)) continue;
     const c = Math.cos(o.angle);
     const s = Math.sin(o.angle);
+    const r = o.spec.radius + shieldReach(o);
     for (const k of [-1, 0, 1]) {
-      const hit = rayCircle(mx, my, dx, dy, t, o.x + c * o.spec.half * k, o.y + s * o.spec.half * k, o.spec.radius);
+      const hit = rayCircle(mx, my, dx, dy, t, o.x + c * o.spec.half * k, o.y + s * o.spec.half * k, r);
       if (hit >= 0 && hit < t) {
         t = hit;
         victim = o;
@@ -259,7 +316,7 @@ function hitsCar(car: Car, x0: number, y0: number, x1: number, y1: number, pad: 
   const s = Math.sin(car.angle);
   const h = car.spec.half;
   closestSegmentPoints(x0, y0, x1, y1, car.x + c * h, car.y + s * h, car.x - c * h, car.y - s * h, scratch);
-  const r = car.spec.radius + pad;
+  const r = car.spec.radius + shieldReach(car) + pad;
   return scratch.d2 <= r * r;
 }
 
@@ -275,6 +332,10 @@ function updateBullet(race: Race, p: Projectile, dt: number): boolean {
   for (const car of race.cars) {
     if (car.index === p.owner || car.state !== 'racing') continue;
     if (!hitsCar(car, p.px, p.py, p.x, p.y, 1.5)) continue;
+    if (car.shield > 0) {
+      deflect(race, p, car);
+      return false;
+    }
     damageCar(race, car, p.damage, p.owner, 'gun', scratch.c1x, scratch.c1y);
     car.vx += p.vx * 0.0012;
     car.vy += p.vy * 0.0012;
@@ -285,6 +346,24 @@ function updateBullet(race: Race, p: Projectile, dt: number): boolean {
     return true;
   }
   return p.life <= 0;
+}
+
+/** A bullet meets the bubble of a magnetic shield and ricochets off it. It keeps its owner, so it can still hurt other cars. */
+function deflect(race: Race, p: Projectile, car: Car): void {
+  const x = p.x;
+  const y = p.y;
+  snapToBubble(car, p, 2);
+  const into = p.vx * bubble.nx + p.vy * bubble.ny;
+  if (into >= 0) {
+    // Already on its way out (the shield came up around it): nothing to deflect.
+    p.x = x;
+    p.y = y;
+    return;
+  }
+  p.vx -= 2 * into * bubble.nx;
+  p.vy -= 2 * into * bubble.ny;
+  p.angle = Math.atan2(p.vy, p.vx);
+  absorb(race, car, 'gun', p.x, p.y);
 }
 
 function updateMissile(race: Race, p: Projectile, dt: number): boolean {
@@ -309,6 +388,7 @@ function updateMissile(race: Race, p: Projectile, dt: number): boolean {
       if (car.state !== 'racing') continue;
       if (car.index === p.owner && p.age < 0.35) continue;
       if (hitsCar(car, p.px, p.py, p.x, p.y, 6)) {
+        if (car.shield > 0) snapToBubble(car, p, 0);
         detonate = true;
         break;
       }
@@ -332,7 +412,7 @@ function updateBomb(race: Race, p: Projectile, dt: number): boolean {
       const c = Math.cos(car.angle);
       const s = Math.sin(car.angle);
       const h = car.spec.half;
-      const r = car.spec.radius + 14;
+      const r = car.spec.radius + 14 + shieldReach(car);
       if (pointSegmentDist2(p.x, p.y, car.x + c * h, car.y + s * h, car.x - c * h, car.y - s * h) < r * r) {
         detonate = true;
         break;
@@ -356,7 +436,7 @@ function updateMine(race: Race, p: Projectile, dt: number): boolean {
       const c = Math.cos(car.angle);
       const s = Math.sin(car.angle);
       const h = car.spec.half;
-      const r = car.spec.radius + 10;
+      const r = car.spec.radius + 10 + shieldReach(car);
       if (pointSegmentDist2(p.x, p.y, car.x + c * h, car.y + s * h, car.x - c * h, car.y - s * h) < r * r) {
         explode(race, p.x, p.y, p.radius, p.damage, p.owner, 'mine', true, 380, false);
         return true;
@@ -373,8 +453,13 @@ function updatePlasma(race: Race, p: Projectile, dt: number): boolean {
     // The bolt flies through its owner and through cars that are still flashing after a respawn.
     if (car.index === p.owner || car.state !== 'racing' || car.invuln > 0) continue;
     if (!hitsCar(car, p.px, p.py, p.x, p.y, 8)) continue;
-    // Enough damage to finish the car whatever its armor.
-    damageCar(race, car, car.hp / (1 - car.spec.damageReduction) + 1, p.owner, 'plasma', scratch.c1x, scratch.c1y);
+    if (car.shield > 0) {
+      // The bolt bursts on the bubble; the shield takes the blast like any other.
+      snapToBubble(car, p, 0);
+    } else {
+      // Enough damage to finish the car whatever its armor.
+      damageCar(race, car, car.hp / (1 - car.spec.damageReduction) + 1, p.owner, 'plasma', scratch.c1x, scratch.c1y);
+    }
     explode(race, p.x, p.y, p.radius, PLASMA_SPLASH, p.owner, 'plasma', false, 300, true);
     return true;
   }
@@ -407,7 +492,7 @@ function updateOil(race: Race, p: Projectile, dt: number): boolean {
   p.y += p.vy * dt;
   if (p.age >= OIL_ARM) {
     for (const car of race.cars) {
-      if (car.state !== 'racing' || car.invuln > 0 || car.slick > 0) continue;
+      if (car.state !== 'racing' || car.invuln > 0 || car.slick > 0 || car.shield > 0) continue;
       if (car.index === p.owner && p.age < OIL_OWNER_SAFE) continue;
       const c = Math.cos(car.angle);
       const s = Math.sin(car.angle);
@@ -434,6 +519,10 @@ export function explode(
     const d = Math.sqrt(pointSegmentDist2(x, y, car.x + c * h, car.y + s * h, car.x - c * h, car.y - s * h)) - car.spec.radius;
     if (d > radius) continue;
     if (ownerImmune && car.index === owner) continue;
+    if (car.shield > 0 && car.state === 'racing') {
+      absorb(race, car, weapon, x, y);
+      continue;
+    }
     const falloff = clamp(1 - Math.max(0, d) / radius, 0.25, 1);
     const wasRacing = car.state === 'racing';
     damageCar(race, car, damage * falloff, owner, weapon, x, y);
@@ -458,6 +547,11 @@ function startSpin(race: Race, car: Car): void {
 
 export function damageCar(race: Race, car: Car, amount: number, owner: number, source: HitSource, x: number, y: number): void {
   if (car.state !== 'racing' || car.invuln > 0 || amount <= 0) return;
+  // A magnetic shield stops every weapon. Cars bumping into each other or the barrier still hurt.
+  if (car.shield > 0 && source !== 'ram' && source !== 'wall') {
+    absorb(race, car, source, x, y);
+    return;
+  }
   const dmg = amount * (1 - car.spec.damageReduction);
   car.hp -= dmg;
   car.flash = 0.12;

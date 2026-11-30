@@ -16,7 +16,7 @@ export interface MusicOptions {
 }
 
 export type Sfx =
-  | 'gun' | 'laser' | 'missile' | 'bomb' | 'mine' | 'flame' | 'oil' | 'plasma' | 'vaporize'
+  | 'gun' | 'laser' | 'missile' | 'bomb' | 'mine' | 'flame' | 'oil' | 'plasma' | 'vaporize' | 'shield' | 'deflect' | 'nitro'
   | 'explosion' | 'bigExplosion' | 'hit' | 'bump' | 'wall'
   | 'cash' | 'ammo' | 'repair' | 'beep' | 'go' | 'lap' | 'finish' | 'wreck' | 'spin'
   | 'move' | 'select' | 'buy' | 'error';
@@ -52,7 +52,7 @@ interface EngineChannel {
 
 /** Minimum gap between two plays of the same effect (seconds) so crowded races stay readable. */
 const MIN_GAP: Partial<Record<Sfx, number>> = {
-  gun: 0.045, hit: 0.05, bump: 0.08, wall: 0.1, explosion: 0.06, laser: 0.08, spin: 0.3, cash: 0.05, flame: 0.11,
+  gun: 0.045, hit: 0.05, bump: 0.08, wall: 0.1, explosion: 0.06, laser: 0.08, spin: 0.3, cash: 0.05, flame: 0.11, deflect: 0.07, shield: 0.25, nitro: 0.25,
 };
 
 const MUSIC_LEVEL: Record<MusicKind, number> = { menu: 0.6, race: 0.5 };
@@ -264,6 +264,23 @@ export class AudioEngine {
         this.tone('sawtooth', 120, 1500, 0.22, 0.14 * v, 0, p);
         this.burst(0.7, 0.5 * v, 'lowpass', 4200, 120, 0.05, p);
         this.tone('sine', 140, 28, 0.8, 0.5 * v, 0.05, p);
+        break;
+      case 'shield':
+        // The field switching on: a rising hum with a shimmer on top.
+        this.tone('sine', 180, 760, 0.42, 0.22 * v, 0, p);
+        this.tone('triangle', 360, 1520, 0.4, 0.1 * v, 0.02, p);
+        this.tone('sine', 1900, 2600, 0.3, 0.06 * v, 0.12, p);
+        break;
+      case 'deflect':
+        // A shot bouncing off the field: a bright ping and a short crackle.
+        this.tone('sine', 2600, 1500, 0.1, 0.14 * v, 0, p);
+        this.burst(0.05, 0.1 * v, 'bandpass', 3800, 2200, 0, p);
+        break;
+      case 'nitro':
+        // A rush of gas and a roar climbing as the car lunges forward.
+        this.burst(0.95, 0.4 * v, 'bandpass', 450, 3200, 0, p);
+        this.tone('sawtooth', 70, 340, 0.8, 0.2 * v, 0, p);
+        this.tone('square', 140, 520, 0.6, 0.07 * v, 0.05, p);
         break;
       case 'explosion':
         this.burst(0.55, 0.45 * v, 'lowpass', 2600, 140, 0, p);

@@ -3,7 +3,8 @@ import type { Action } from './input';
 /**
  * Game pads, read from the browser's Gamepad API. Only pads with the standard layout (every Xbox, PlayStation and
  * Switch pad the browsers know) are used: the triggers are the pedals, the left stick or the d-pad steers, X and Y
- * fire the weapons, B drops a mine (or a bomb or oil), BACK puts the car back on the road and START pauses.
+ * fire the weapons, B drops a mine (or a bomb or oil), the right bumper lights the nitro, BACK puts the car back on
+ * the road and START pauses.
  */
 
 /** The parts of a browser Gamepad this needs, so that tests can make one up. */
@@ -17,7 +18,7 @@ export interface PadLike {
 }
 
 /** Button numbers of the standard layout. */
-const BUTTON = { a: 0, b: 1, x: 2, y: 3, lt: 6, rt: 7, back: 8, start: 9, up: 12, down: 13, left: 14, right: 15 } as const;
+const BUTTON = { a: 0, b: 1, x: 2, y: 3, rb: 5, lt: 6, rt: 7, back: 8, start: 9, up: 12, down: 13, left: 14, right: 15 } as const;
 
 /** A stick closer to the middle than this is not touched. */
 const DEADZONE = 0.16;
@@ -64,6 +65,7 @@ export function readPad(pad: PadLike): PadState | null {
   hold('front', down(BUTTON.x));
   hold('rear', down(BUTTON.y));
   hold('mine', down(BUTTON.b));
+  hold('nitro', down(BUTTON.rb));
   hold('reset', down(BUTTON.back));
   hold('pause', down(BUTTON.start));
   hold('confirm', down(BUTTON.a));

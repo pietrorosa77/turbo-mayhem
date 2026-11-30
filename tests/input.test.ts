@@ -28,23 +28,24 @@ describe('the default keys', () => {
     expect(racing('KeyZ', 'z')).toEqual(press('front', 0));
     expect(racing('KeyX', 'X')).toEqual(press('rear', 0));
     expect(racing('KeyC', 'c')).toEqual(press('mine', 0));
+    expect(racing('Space', ' ')).toEqual(press('nitro', 0));
     expect(racing('KeyR', 'r')).toEqual(press('reset', 0));
   });
 
   it('give each of the other players a corner of the keyboard', () => {
     const second: [string, string, DriveAction][] = [
       ['KeyW', 'w', 'accel'], ['KeyS', 's', 'brake'], ['KeyA', 'a', 'steerL'], ['KeyD', 'd', 'steerR'],
-      ['KeyQ', 'q', 'front'], ['KeyE', 'e', 'rear'], ['KeyV', 'v', 'mine'], ['KeyT', 't', 'reset'],
+      ['KeyQ', 'q', 'front'], ['KeyE', 'e', 'rear'], ['KeyV', 'v', 'mine'], ['KeyG', 'g', 'nitro'], ['KeyT', 't', 'reset'],
     ];
     for (const [code, key, action] of second) expect(racing(code, key), code).toEqual(press(action, 1));
     const third: [string, string, DriveAction][] = [
       ['KeyI', 'i', 'accel'], ['KeyK', 'k', 'brake'], ['KeyJ', 'j', 'steerL'], ['KeyL', 'l', 'steerR'],
-      ['KeyU', 'u', 'front'], ['KeyO', 'o', 'rear'], ['Comma', ',', 'mine'], ['Period', '.', 'reset'],
+      ['KeyU', 'u', 'front'], ['KeyO', 'o', 'rear'], ['Comma', ',', 'mine'], ['KeyH', 'h', 'nitro'], ['Period', '.', 'reset'],
     ];
     for (const [code, key, action] of third) expect(racing(code, key), code).toEqual(press(action, 2));
     const fourth: [string, string, DriveAction][] = [
       ['Numpad8', '8', 'accel'], ['Numpad5', '5', 'brake'], ['Numpad4', '4', 'steerL'], ['Numpad6', '6', 'steerR'],
-      ['Numpad7', '7', 'front'], ['Numpad9', '9', 'rear'], ['Numpad0', '0', 'mine'], ['NumpadDecimal', '.', 'reset'],
+      ['Numpad7', '7', 'front'], ['Numpad9', '9', 'rear'], ['Numpad0', '0', 'mine'], ['NumpadAdd', '+', 'nitro'], ['NumpadDecimal', '.', 'reset'],
     ];
     for (const [code, key, action] of fourth) expect(racing(code, key), code).toEqual(press(action, 3));
   });
@@ -127,8 +128,8 @@ describe('keys the player chose', () => {
     expect(racing('KeyA', 'a', wasd)).toEqual(press('steerL', 0));
     expect(racing('KeyD', 'd', wasd)).toEqual(press('steerR', 0));
     expect(racing('Space', ' ', wasd)).toEqual(press('front', 0));
-    // The Z that player 1 gave up is free now.
-    expect(racing('KeyZ', 'z', wasd)).toBeNull();
+    // The space bar was the nitro key, so it and the Z that player 1 gave up traded places.
+    expect(racing('KeyZ', 'z', wasd)).toEqual(press('nitro', 0));
     // Player 2 traded places with player 1 and drives with the arrows now.
     expect(racing('ArrowUp', 'ArrowUp', wasd)).toEqual(press('accel', 1));
     expect(racing('ArrowDown', 'ArrowDown', wasd)).toEqual(press('brake', 1));
@@ -152,9 +153,9 @@ describe('keys the player chose', () => {
   });
 
   it('use their second key as well', () => {
-    const both = custom(['accel', 1, 'g']);
+    const both = custom(['accel', 1, 'b']);
     expect(racing('ArrowUp', 'ArrowUp', both)).toEqual(press('accel', 0));
-    expect(racing('KeyG', 'g', both)).toEqual(press('accel', 0));
+    expect(racing('KeyB', 'b', both)).toEqual(press('accel', 0));
   });
 
   it('give every player the same action names, told apart by the player number', () => {

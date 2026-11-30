@@ -1,7 +1,7 @@
 import type { AudioEngine, EngineFeed } from '../core/audio';
 import { clamp, lerp, wrapAngle } from '../core/math';
 import type { Car } from '../game/car';
-import { ALL_TERRAIN_TIME, KILL_BOUNTY, SIM_DT, THEMES } from '../game/data';
+import { ALL_TERRAIN_TIME, KILL_BOUNTY, NITRO_FADE, SIM_DT, THEMES } from '../game/data';
 import type { HumanDriver, Pickup, Projectile, Race, RaceEvent } from '../game/race';
 import { TrackPoint } from '../game/track';
 import { drawMounts, type Mounts } from './carMounts';
@@ -9,7 +9,9 @@ import { Effects } from './effects';
 import { TIRE_COLOR, drawHud, drawHudBanner, drawSpare, formatTime, type Banner, type FeedItem, type HudKeys, type HudMode, type HudState } from './hud';
 import { HudLayer } from './hudLayer';
 import { splitLayout, viewScale, type Rect } from './layout';
-import { drawCarShadow, drawCarSprite, prepareCarSprites, traceCarBody } from './sprites';
+import { drawCarShadow, drawCarSprite, prepareCarSprites, SPRITE_SCALE, traceCarBody } from './sprites';
+import { drawNitroFlame } from './nitroFlame';
+import { drawShieldBubble } from './shieldBubble';
 import { tilesPerView } from './tileCache';
 import { TrackView, type ViewRect } from './trackView';
 
@@ -226,6 +228,8 @@ export class RaceView {
     cam.y += (ty - cam.y) * k;
     cam.zoom += (zoomTarget - cam.zoom) * (1 - Math.exp(-2.2 * dt));
     cam.shake *= Math.exp(-9 * dt);
+    // A burning canister makes the whole picture rumble.
+    if (f.nitroTime > 0 && f.state === 'racing') cam.shake = Math.max(cam.shake, 1.3 * Math.min(1, f.nitroTime / NITRO_FADE));
   }
 
   private updateMessages(dt: number): void {
@@ -397,6 +401,9 @@ export class RaceView {
           case 'flame':
             a.play('flame', { volume: vol * 0.8, pan: s.pan });
             break;
+          case 'shield':
+            a.play('shield', { volume: vol, pan: s.pan });
+            break;
           default:
             a.play('mine', { volume: vol, pan: s.pan });
         }
@@ -496,6 +503,21 @@ export class RaceView {
         const car = cars[e.car]!;
         const s = this.spatial(car.x, car.y);
         a?.play('spin', { volume: s.volume * 0.7, pan: s.pan });
+        break;
+      }
+      case 'shield': {
+        const s = this.spatial(e.x, e.y);
+        const vp = this.viewFor(e.car);
+        a?.play('deflect', { volume: vp ? 0.7 : s.volume * 0.5, pan: s.pan });
+        // Bullets and flames hit many times a second: only the heavier blows rattle the screen.
+        if (vp && e.source !== 'gun' && e.source !== 'flame') this.shake(vp, 2);
+        break;
+      }
+      case 'nitro': {
+        const s = this.spatial(e.x, e.y);
+        const vp = this.viewFor(e.car);
+        a?.play('nitro', { volume: vp ? 1 : s.volume * 0.8, pan: s.pan });
+        if (vp) this.shake(vp, 4);
         break;
       }
       default:
@@ -903,8 +925,9 @@ export class RaceView {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(a);
+    if (car.nitroTime > 0 && car.state === 'racing') drawNitroFlame(ctx, car.spec.length, Math.min(1, car.nitroTime / NITRO_FADE));
     if (car.invuln > 0 && Math.floor(this.time * 12) % 2 === 0) ctx.globalAlpha = 0.45;
-    drawCarSprite(ctx, car.modelId, car.color, car.number, car.steerVis);
+    drawCarSprite(ctx, car.modelId, car.color, car.number, car.steerVis, SPRITE_SCALE, car.wheels);
     drawMounts(ctx, this.mountsOf(car));
     if (car.state === 'wrecked') {
       ctx.fillStyle = 'rgba(8,8,8,0.62)';
@@ -914,6 +937,12 @@ export class RaceView {
       ctx.fillStyle = `rgba(255,255,255,${clamp(car.flash * 5, 0, 0.7)})`;
       traceCarBody(ctx, car.modelId);
       ctx.fill();
+    }
+    if (car.shield > 0 && car.state === 'racing') {
+      // The bubble blinks over its last second, and lights up whenever it stops something.
+      const fading = car.shield < 1 && Math.floor(this.time * 10) % 2 === 0;
+      const shimmer = 0.82 + 0.18 * Math.sin(this.time * 9 + car.index);
+      drawShieldBubble(ctx, car.spec, fading ? 0.35 : shimmer, clamp(1 - car.shieldHitAgo / 0.22, 0, 1));
     }
     ctx.restore();
   }

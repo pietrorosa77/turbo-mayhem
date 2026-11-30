@@ -1,9 +1,9 @@
 import { clamp } from '../core/math';
 import type { ControlLabels } from '../core/controls';
 import type { Car } from '../game/car';
-import { ALL_TERRAIN_TIME, FIELD_SIZE, SLOT_NAMES, SLOT_ORDER, WEAPONS } from '../game/data';
+import { ALL_TERRAIN_TIME, FIELD_SIZE, MAX_NITRO, NITRO_TIME, SLOT_NAMES, SLOT_ORDER, WEAPONS, shieldDuration } from '../game/data';
 import type { Race } from '../game/race';
-import { drawWeaponIcon } from './sprites';
+import { SPECIAL_RIM_COLOR, drawEquipmentIcon, drawWeaponIcon } from './sprites';
 import type { TrackView } from './trackView';
 
 export interface FeedItem {
@@ -130,6 +130,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
   }
   drawSpeedometer(ctx, H, k, focus);
   drawBadges(ctx, H, k, s);
+  drawNitro(ctx, W, H, k, focus, s.time, s.keys.nitro, race.practice !== null);
   drawWeapons(ctx, W, H, k, focus, s.time, s.keys);
   if (!race.practice) drawCash(ctx, W, k, focus, race);
   drawFeed(ctx, W, k, s.feed);
@@ -320,15 +321,30 @@ function drawLeaderboard(ctx: CanvasRenderingContext2D, x: number, y: number, w:
   });
 }
 
-/** Little pills above the speedometer: the all-terrain tires with their time left, and the driving aid braking. */
+/** Little pills above the speedometer: the all-terrain tires with their time left, the special wheels at work, and the driving aid braking. */
 function drawBadges(ctx: CanvasRenderingContext2D, H: number, k: number, s: HudState): void {
   let bottom = H - 96 * k - 16 * k - 8 * k;
   if (s.focus.terrain > 0) bottom -= drawTerrainBadge(ctx, 16 * k, bottom, k, s.focus.terrain, s.time);
+  else if (s.focus.wheels && s.focus.offroad && s.focus.state === 'racing') bottom -= drawWheelsBadge(ctx, 16 * k, bottom, k);
   if (s.autoBrake) drawAutoBrake(ctx, bottom, k);
 }
 
 /** The colour of the all-terrain tires, on the road, on the HUD and around the car. */
-export const TIRE_COLOR = '#b57bff';
+export const TIRE_COLOR = SPECIAL_RIM_COLOR;
+/** The colour of the magnetic shield and of its bubble. */
+export const SHIELD_COLOR = '#59e0ff';
+const NITRO_COLOR = '#6fd2ff';
+
+/** The special wheels, shown while the car is off the road and they are doing their job. */
+function drawWheelsBadge(ctx: CanvasRenderingContext2D, x: number, bottom: number, k: number): number {
+  const w = 178 * k;
+  const h = 30 * k;
+  const y = bottom - h;
+  panel(ctx, x, y, w, h, h / 2, 0.72);
+  drawEquipmentIcon(ctx, 'wheels', x + 17 * k, y + h / 2, 20 * k, TIRE_COLOR);
+  text(ctx, 'SPECIAL WHEELS', x + 34 * k, y + h * 0.65, 12 * k, '#ffffff', 'left', '800');
+  return h + 6 * k;
+}
 
 function drawTerrainBadge(ctx: CanvasRenderingContext2D, x: number, bottom: number, k: number, left: number, time: number): number {
   const w = 178 * k;
@@ -403,6 +419,18 @@ function drawSpeedometer(ctx: CanvasRenderingContext2D, H: number, k: number, ca
   text(ctx, `${Math.ceil(car.hp)}`, bx + bw, by - 4 * k, 12 * k, 'rgba(255,255,255,0.85)', 'right', '700', false);
 }
 
+/** The key (or button) of a control as a white chip in the corner of a panel; a long name (SPACE, L-SHIFT...) gets a smaller print and a wider chip. Returns the chip's width. */
+function keyChip(ctx: CanvasRenderingContext2D, k: number, key: string, x: number, y: number): number {
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  const keySize = key.length <= 1 ? 16 : key.length <= 3 ? 13 : 10;
+  const chipW = key.length <= 1 ? 22 * k : Math.max(22 * k, textWidth(ctx, key, keySize * k) + 10 * k);
+  ctx.beginPath();
+  ctx.roundRect(x + 8 * k, y + 8 * k, chipW, 22 * k, 6 * k);
+  ctx.fill();
+  text(ctx, key, x + 8 * k + chipW / 2, y + (19 + keySize * 0.36) * k, keySize * k, '#15151a', 'center', '900', false);
+  return chipW;
+}
+
 function drawWeapons(ctx: CanvasRenderingContext2D, W: number, H: number, k: number, car: Car, time: number, keys: HudKeys): void {
   const bw = 118 * k;
   const bh = 88 * k;
@@ -415,7 +443,9 @@ function drawWeapons(ctx: CanvasRenderingContext2D, W: number, H: number, k: num
     const id = car.weaponId(slot);
     const st = car.stats(slot);
     const ammo = car.ammo[slot];
-    const empty = ammo <= 0;
+    // A shield that is up shows how long it has left instead of running dry.
+    const shielded = id === 'shield' && car.shield > 0;
+    const empty = ammo <= 0 && !shielded;
     const firing = car.firedAgo[slot] < 0.12;
     panel(ctx, x, y, bw, bh, 12 * k, empty ? 0.7 : 0.55);
     if (firing) {
@@ -425,37 +455,75 @@ function drawWeapons(ctx: CanvasRenderingContext2D, W: number, H: number, k: num
       ctx.roundRect(x, y, bw, bh, 12 * k);
       ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    // A key with a longer name (SPACE, L-SHIFT...) gets a smaller print and a wider chip.
-    const keySize = key.length <= 1 ? 16 : key.length <= 3 ? 13 : 10;
-    const chipW = key.length <= 1 ? 22 * k : Math.max(22 * k, textWidth(ctx, key, keySize * k) + 10 * k);
-    ctx.beginPath();
-    ctx.roundRect(x + 8 * k, y + 8 * k, chipW, 22 * k, 6 * k);
-    ctx.fill();
-    text(ctx, key, x + 8 * k + chipW / 2, y + (19 + keySize * 0.36) * k, keySize * k, '#15151a', 'center', '900', false);
+    keyChip(ctx, k, key, x, y);
     text(ctx, label, x + bw - 10 * k, y + 22 * k, 11 * k, 'rgba(255,255,255,0.55)', 'right');
 
-    drawWeaponIcon(ctx, id, x + 30 * k, y + 52 * k, 34 * k, empty ? '#7a7f8c' : '#ffffff');
+    drawWeaponIcon(ctx, id, x + 30 * k, y + 52 * k, 34 * k, empty ? '#7a7f8c' : shielded ? SHIELD_COLOR : '#ffffff');
     const count = String(Math.max(0, ammo));
     text(ctx, count, x + bw - 10 * k, y + 56 * k, 28 * k, empty ? '#ff6b6b' : '#ffffff', 'right');
-    text(ctx, WEAPONS[id].name.toUpperCase(), x + 10 * k, y + bh - 8 * k, 10.5 * k, 'rgba(255,255,255,0.7)', 'left', '700', false);
+    // A shield that is up shows its time left where the name of the weapon goes.
+    if (shielded) text(ctx, `ACTIVE ${car.shield.toFixed(1)}s`, x + 10 * k, y + bh - 8 * k, 11 * k, SHIELD_COLOR, 'left', '900', false);
+    else text(ctx, WEAPONS[id].name.toUpperCase(), x + 10 * k, y + bh - 8 * k, 10.5 * k, 'rgba(255,255,255,0.7)', 'left', '700', false);
 
-    const frac = clamp(ammo / st.maxAmmo, 0, 1);
+    const frac = shielded ? clamp(car.shield / shieldDuration(car.levels.shield), 0, 1) : clamp(ammo / st.maxAmmo, 0, 1);
     ctx.fillStyle = 'rgba(255,255,255,0.15)';
     ctx.fillRect(x + 10 * k, y + bh - 24 * k, bw - 20 * k, 4 * k);
-    ctx.fillStyle = empty ? '#ff6b6b' : frac < 0.25 ? '#ffb347' : '#7ad7ff';
+    ctx.fillStyle = shielded ? SHIELD_COLOR : empty ? '#ff6b6b' : frac < 0.25 ? '#ffb347' : '#7ad7ff';
     ctx.fillRect(x + 10 * k, y + bh - 24 * k, (bw - 20 * k) * frac, 4 * k);
 
+    // The reload shows as a shade running down the panel, but not over a shield that is still up.
     const cd = car.cooldown[slot];
-    if (cd > 0 && st.cooldown > 0.2) {
+    if (cd > 0 && st.cooldown > 0.2 && !shielded) {
       ctx.fillStyle = 'rgba(0,0,0,0.38)';
       ctx.beginPath();
       ctx.roundRect(x, y, bw, bh * clamp(cd / st.cooldown, 0, 1), 12 * k);
       ctx.fill();
     }
     if (empty && Math.floor(time * 3) % 2 === 0) text(ctx, 'EMPTY', x + bw / 2, y + 74 * k, 11 * k, '#ff6b6b', 'center');
+    if (shielded) {
+      ctx.strokeStyle = SHIELD_COLOR;
+      ctx.lineWidth = 2.5 * k;
+      ctx.beginPath();
+      ctx.roundRect(x, y, bw, bh, 12 * k);
+      ctx.stroke();
+    }
     x += bw + gap;
   }
+}
+
+/** The nitro gauge, to the left of the weapons: how many canisters are left, and how much of the one that is burning. */
+function drawNitro(ctx: CanvasRenderingContext2D, W: number, H: number, k: number, car: Car, time: number, key: string, practice: boolean): void {
+  // Only those who brought nitro get a gauge; it stays for the whole race so the HUD does not shift when the last one goes.
+  if (car.nitroStart <= 0 && !practice) return;
+  const bw = 96 * k;
+  const bh = 88 * k;
+  const gap = 8 * k;
+  const weapons = SLOT_ORDER.length * 118 * k + (SLOT_ORDER.length - 1) * gap;
+  const x = W - weapons - 16 * k - gap - bw;
+  const y = H - bh - 16 * k;
+  const burning = car.nitroTime > 0;
+  const stock = practice ? MAX_NITRO : car.nitro;
+  const empty = stock <= 0 && !burning;
+  panel(ctx, x, y, bw, bh, 12 * k, empty ? 0.7 : 0.55);
+  if (burning) {
+    ctx.strokeStyle = 'rgba(255,190,90,0.95)';
+    ctx.lineWidth = 2 * k;
+    ctx.beginPath();
+    ctx.roundRect(x, y, bw, bh, 12 * k);
+    ctx.stroke();
+  }
+  keyChip(ctx, k, key, x, y);
+
+  drawEquipmentIcon(ctx, 'nitro', x + 28 * k, y + 52 * k, 34 * k, empty ? '#7a7f8c' : burning ? '#ffc866' : NITRO_COLOR);
+  text(ctx, practice ? '∞' : String(stock), x + bw - 10 * k, y + 56 * k, 28 * k, empty ? '#ff6b6b' : '#ffffff', 'right');
+  text(ctx, burning ? 'BOOSTING' : 'NITRO', x + 10 * k, y + bh - 8 * k, 10.5 * k, burning ? '#ffc866' : 'rgba(255,255,255,0.7)', 'left', '700', false);
+
+  const frac = burning ? clamp(car.nitroTime / NITRO_TIME, 0, 1) : clamp(stock / MAX_NITRO, 0, 1);
+  ctx.fillStyle = 'rgba(255,255,255,0.15)';
+  ctx.fillRect(x + 10 * k, y + bh - 24 * k, bw - 20 * k, 4 * k);
+  ctx.fillStyle = burning ? '#ffc866' : empty ? '#ff6b6b' : NITRO_COLOR;
+  ctx.fillRect(x + 10 * k, y + bh - 24 * k, (bw - 20 * k) * frac, 4 * k);
+  if (empty && Math.floor(time * 3) % 2 === 0) text(ctx, 'EMPTY', x + bw / 2, y + 74 * k, 11 * k, '#ff6b6b', 'center');
 }
 
 function drawCash(ctx: CanvasRenderingContext2D, W: number, k: number, car: Car, race: Race): void {
@@ -487,6 +555,7 @@ function drawHints(ctx: CanvasRenderingContext2D, W: number, H: number, k: numbe
     `${keys.front} FRONT GUN`,
     `${keys.rear} REAR GUN`,
     `${keys.mine} DROP ${WEAPONS[car.mine].name.toUpperCase()}`,
+    ...(car.nitroStart > 0 || practice ? [`${keys.nitro} NITRO`] : []),
     ...(practice ? ['ENTER CHANGE WEAPONS'] : []),
   ];
   ctx.font = `700 ${13 * k}px ${FONT}`;

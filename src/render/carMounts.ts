@@ -19,8 +19,8 @@ export interface Mounts {
   hasDrop: boolean;
 }
 
-/** The little dispensers at the back of a car, in the colour of what the drop key carries: mines, bombs or oil. */
-const DROP_COLORS: Readonly<Record<string, string>> = { mine: '#ffb347', bomb: '#ff5a47', oil: '#7a74ff' };
+/** The little dispensers at the back of a car, in the colour of what the drop key carries: mines, bombs, oil or a shield. */
+const DROP_COLORS: Readonly<Record<string, string>> = { mine: '#ffb347', bomb: '#ff5a47', oil: '#7a74ff', shield: '#59e0ff' };
 
 /** Paints the mounts with the middle of the car at the origin and its nose along +x, in world units. */
 export function paintMounts(ctx: CanvasRenderingContext2D, mounts: Mounts): void {
@@ -67,6 +67,23 @@ export function paintMounts(ctx: CanvasRenderingContext2D, mounts: Mounts): void
     }
   };
 
+  // The projector of a magnetic shield: a small dish that glows cyan while the shield is ready.
+  const emitter = (x: number, lit: boolean): void => {
+    ctx.fillStyle = '#17171c';
+    ctx.beginPath();
+    ctx.arc(x, 0, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = lit ? '#59e0ff' : '#245560';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(x, 0, 2.6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = lit ? '#d9f7ff' : '#1d3b44';
+    ctx.beginPath();
+    ctx.arc(x, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
   switch (front) {
     case 'gun': {
       const y = apart(0.2, L / 2 - 2, 0.8);
@@ -88,6 +105,9 @@ export function paintMounts(ctx: CanvasRenderingContext2D, mounts: Mounts): void
       break;
     case 'plasma':
       cannon(L / 2 - 4, 1, frontReady);
+      break;
+    case 'shield':
+      emitter(L / 2 - 4, frontReady);
       break;
     default: {
       const y = apart(0.27, L * 0.08 + 5, 0.85);
@@ -122,6 +142,9 @@ export function paintMounts(ctx: CanvasRenderingContext2D, mounts: Mounts): void
       break;
     case 'plasma':
       cannon(-L / 2 + 4, -1, rearReady);
+      break;
+    case 'shield':
+      emitter(-L / 2 + 4, rearReady);
       break;
     case 'oil': {
       // A little tank with a spout over the back bumper.

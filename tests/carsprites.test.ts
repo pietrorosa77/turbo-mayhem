@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CAR_MODELS, CAR_MODEL_ORDER, type CarModelId, type WeaponId } from '../src/game/data';
 import { paintMounts, type Mounts } from '../src/render/carMounts';
-import { STEER_LEVELS, carSpriteSize, carUnderSize, drawCarSprite, getShadowSprite, getWheelSprite, prepareCarSprites, wheelLayout } from '../src/render/sprites';
+import { SPRITE_SCALE, STEER_LEVELS, carSpriteSize, carUnderSize, drawCarSprite, getShadowSprite, getWheelSprite, prepareCarSprites, wheelLayout } from '../src/render/sprites';
 
 /** Records how far from the origin everything painted reaches. */
 class Reach {
@@ -40,8 +40,8 @@ class Reach {
   stroke(): void {}
 }
 
-const WEAPONS: WeaponId[] = ['gun', 'laser', 'missile', 'bomb', 'mine', 'flame', 'oil', 'plasma'];
-const DROPS: WeaponId[] = ['mine', 'bomb', 'oil'];
+const WEAPONS: WeaponId[] = ['gun', 'laser', 'missile', 'bomb', 'mine', 'flame', 'oil', 'plasma', 'shield'];
+const DROPS: WeaponId[] = ['mine', 'bomb', 'oil', 'shield'];
 
 describe('weapon mounts', () => {
   it('stay inside the picture they are painted on, for every car, weapon and state', () => {
@@ -137,11 +137,21 @@ describe('the wheels and the shadow of a car', () => {
     }
   });
 
-  it('are painted once and kept', () => {
+  it('are painted once and kept, the special ones apart from the plain ones', () => {
     const id: CarModelId = 'cruiser';
     expect(getWheelSprite(id, 0)).toBe(getWheelSprite(id, 0));
     expect(getWheelSprite(id, 1)).not.toBe(getWheelSprite(id, 0));
     expect(getShadowSprite(id)).toBe(getShadowSprite(id));
+    expect(getWheelSprite(id, 0, SPRITE_SCALE, true)).toBe(getWheelSprite(id, 0, SPRITE_SCALE, true));
+    expect(getWheelSprite(id, 0, SPRITE_SCALE, true)).not.toBe(getWheelSprite(id, 0));
+  });
+
+  it('are the special ones for a car that has them', () => {
+    const id: CarModelId = 'cruiser';
+    const target = { drawn: [] as unknown[] };
+    drawCarSprite(spriteCtx(target), id, '#e63946', 7, 0, SPRITE_SCALE, true);
+    expect(target.drawn[0]).toBe(getWheelSprite(id, 0, SPRITE_SCALE, true));
+    expect(target.drawn).toHaveLength(2);
   });
 
   it('show steering in a few steps, so a car does not need a picture for every angle', () => {
@@ -175,6 +185,14 @@ describe('the wheels and the shadow of a car', () => {
     expect(made).toBeLessThanOrEqual(3 + 2 * (1 + 2 * STEER_LEVELS + 1));
     const before = fakeCanvases.length;
     prepareCarSprites([{ modelId: ids[1]!, color: '#0000aa', number: 5 }]);
+    expect(fakeCanvases.length).toBe(before);
+  });
+
+  it('are made ahead of the race in the special kind too, for the cars that have the special wheels', () => {
+    const id: CarModelId = 'phantom';
+    prepareCarSprites([{ modelId: id, color: '#123456', number: 9, wheels: true }]);
+    const before = fakeCanvases.length;
+    for (let level = -STEER_LEVELS; level <= STEER_LEVELS; level++) getWheelSprite(id, level, SPRITE_SCALE, true);
     expect(fakeCanvases.length).toBe(before);
   });
 });

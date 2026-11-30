@@ -269,22 +269,32 @@ function underSprite(key: string, modelId: CarModelId, scale: number, paint: (ct
   return cv;
 }
 
+/** The rims of the special all-terrain wheels. */
+export const SPECIAL_RIM_COLOR = '#b57bff';
+
 /** The four wheels as one picture, the front pair turned by `level` steps (-STEER_LEVELS to STEER_LEVELS). */
-export function getWheelSprite(modelId: CarModelId, level: number, scale: number = SPRITE_SCALE): HTMLCanvasElement {
-  return underSprite(`wheels|${modelId}|${level}|${scale}`, modelId, scale, (ctx) => {
+export function getWheelSprite(modelId: CarModelId, level: number, scale: number = SPRITE_SCALE, special = false): HTMLCanvasElement {
+  return underSprite(`wheels|${modelId}|${level}|${scale}|${special ? 'special' : ''}`, modelId, scale, (ctx) => {
     const m = CAR_MODELS[modelId];
     const wheel = LOOKS[modelId].wheel;
     const wl = wheel.len * m.length;
     const ww = wheel.wid * m.width;
-    ctx.fillStyle = '#121214';
     for (const axle of [1, -1]) {
       for (const side of [1, -1]) {
         ctx.save();
         ctx.translate(axle * wheel.axle * m.length, side * wheel.track * m.width);
         if (axle === 1) ctx.rotate((level / STEER_LEVELS) * WHEEL_LOCK);
+        ctx.fillStyle = '#121214';
         ctx.beginPath();
         ctx.roundRect(-wl / 2, -ww / 2, wl, ww, ww * 0.3);
         ctx.fill();
+        if (special) {
+          // A glowing stripe down the tread, so a car on the special wheels can be told from afar.
+          ctx.fillStyle = SPECIAL_RIM_COLOR;
+          ctx.beginPath();
+          ctx.roundRect(-wl * 0.36, -ww * 0.16, wl * 0.72, ww * 0.32, ww * 0.16);
+          ctx.fill();
+        }
         ctx.restore();
       }
     }
@@ -310,15 +320,21 @@ export function drawCarShadow(ctx: CanvasRenderingContext2D, modelId: CarModelId
  * Makes the pictures a race will need up front (the bodies of its cars, and the shadows and wheels of their models), so
  * that none of them has to be painted in the middle of a frame while the cars are on the move.
  */
-export function prepareCarSprites(cars: readonly { modelId: CarModelId; color: string; number: number }[]): void {
-  const models = new Set<CarModelId>();
+export function prepareCarSprites(cars: readonly { modelId: CarModelId; color: string; number: number; wheels?: boolean }[]): void {
+  const models = new Map<CarModelId, { plain: boolean; special: boolean }>();
   for (const c of cars) {
     getCarSprite(c.modelId, c.color, c.number);
-    models.add(c.modelId);
+    const need = models.get(c.modelId) ?? { plain: false, special: false };
+    if (c.wheels) need.special = true;
+    else need.plain = true;
+    models.set(c.modelId, need);
   }
-  for (const id of models) {
+  for (const [id, need] of models) {
     getShadowSprite(id);
-    for (let level = -STEER_LEVELS; level <= STEER_LEVELS; level++) getWheelSprite(id, level);
+    for (let level = -STEER_LEVELS; level <= STEER_LEVELS; level++) {
+      if (need.plain) getWheelSprite(id, level);
+      if (need.special) getWheelSprite(id, level, SPRITE_SCALE, true);
+    }
   }
 }
 
@@ -623,6 +639,22 @@ export function drawWeaponIcon(ctx: CanvasRenderingContext2D, id: WeaponId, cx: 
       ctx.arc(4.5, 0, 9.2, -1.0, 1.0);
       ctx.stroke();
       break;
+    case 'shield':
+      // A car inside its bubble, with the field lines bending round it.
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 10.4, 0, TAU);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(-6, -3.4, 12, 6.8, 3);
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 7.4, -2.3, -0.9);
+      ctx.moveTo(Math.cos(0.9) * 7.4, Math.sin(0.9) * 7.4);
+      ctx.arc(0, 0, 7.4, 0.9, 2.3);
+      ctx.stroke();
+      break;
   }
   ctx.restore();
 }
@@ -630,6 +662,55 @@ export function drawWeaponIcon(ctx: CanvasRenderingContext2D, id: WeaponId, cx: 
 export function weaponIconUrl(id: WeaponId, size = 48, color = '#ffffff'): string {
   const [cv, ctx] = createCanvas(size, size);
   drawWeaponIcon(ctx, id, size / 2, size / 2, size * 0.85, color);
+  return cv.toDataURL();
+}
+
+export type EquipmentId = 'wheels' | 'nitro';
+
+/** The icons of the special equipment: the all-terrain wheels and the nitro canisters. Drawn in 24 units, centred. */
+export function drawEquipmentIcon(ctx: CanvasRenderingContext2D, id: EquipmentId, cx: number, cy: number, size: number, color = '#ffffff'): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  const u = size / 24;
+  ctx.scale(u, u);
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (id === 'wheels') {
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 8.6, 0, TAU);
+    ctx.stroke();
+    ctx.lineWidth = 1.7;
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU - Math.PI / 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 2.6, Math.sin(a) * 2.6);
+      ctx.lineTo(Math.cos(a) * 6.2, Math.sin(a) * 6.2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.2, 0, TAU);
+    ctx.fill();
+  } else {
+    // A bolt of lightning.
+    ctx.beginPath();
+    ctx.moveTo(3.2, -11.5);
+    ctx.lineTo(-6.6, 1.4);
+    ctx.lineTo(-0.9, 1.4);
+    ctx.lineTo(-3.4, 11.5);
+    ctx.lineTo(6.8, -2.2);
+    ctx.lineTo(1.1, -2.2);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+export function equipmentIconUrl(id: EquipmentId, size = 48, color = '#ffffff'): string {
+  const [cv, ctx] = createCanvas(size, size);
+  drawEquipmentIcon(ctx, id, size / 2, size / 2, size * 0.85, color);
   return cv.toDataURL();
 }
 
@@ -690,7 +771,7 @@ export function upgradeIconUrl(id: 'engine' | 'tires' | 'armor', size = 48, colo
   return cv.toDataURL();
 }
 
-export function carPreviewUrl(modelId: CarModelId, color: string, number: number, px = 240): string {
+export function carPreviewUrl(modelId: CarModelId, color: string, number: number, px = 240, specialWheels = false): string {
   const m = CAR_MODELS[modelId];
   const wheel = LOOKS[modelId].wheel;
   const height = Math.round(px * 0.55);
@@ -700,7 +781,7 @@ export function carPreviewUrl(modelId: CarModelId, color: string, number: number
   const scale = Math.min((px * 0.82) / m.length, (height * 0.46) / reach);
   ctx.translate(px / 2, height / 2);
   ctx.scale(scale, scale);
-  drawCarSprite(ctx, modelId, color, number, 0, Math.min(10, Math.ceil(scale * 1.5)));
+  drawCarSprite(ctx, modelId, color, number, 0, Math.min(10, Math.ceil(scale * 1.5)), specialWheels);
   return cv.toDataURL();
 }
 
@@ -712,10 +793,11 @@ export function drawCarSprite(
   number: number,
   steer: number,
   spriteScale: number = SPRITE_SCALE,
+  specialWheels = false,
 ): void {
   const level = Math.round(clamp(steer, -1, 1) * STEER_LEVELS);
   const under = carUnderSize(modelId);
-  ctx.drawImage(getWheelSprite(modelId, level, spriteScale), -under.w / 2, -under.h / 2, under.w, under.h);
+  ctx.drawImage(getWheelSprite(modelId, level, spriteScale, specialWheels), -under.w / 2, -under.h / 2, under.w, under.h);
   const sprite = getCarSprite(modelId, color, number, spriteScale);
   const size = carSpriteSize(modelId);
   ctx.drawImage(sprite, -size.w / 2, -size.h / 2, size.w, size.h);

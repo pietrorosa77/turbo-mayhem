@@ -4,6 +4,7 @@ import { createChampionship, type Championship, type PlayerOptions } from './cha
 import {
   FIELD_SIZE,
   INFINITE_MONEY,
+  MAX_NITRO,
   MAX_UPGRADE_LEVEL,
   MAX_WEAPON_LEVEL,
   START_MONEY,
@@ -27,8 +28,8 @@ export const MODES: Record<GameMode, { name: string; blurb: string }> = {
 
 /** Laps of a single race. 0 lets the track decide how many. */
 export const LAP_CHOICES = [0, 2, 3, 5, 8];
-/** The cash a player starts a single race with, to spend in the garage. */
-export const BUDGET_CHOICES = [0, START_MONEY, 5000, 15000, INFINITE_MONEY];
+/** The cash a player starts a single race with, to spend in the garage. The special wheels cost more than the middle choices. */
+export const BUDGET_CHOICES = [0, START_MONEY, 5000, 15000, 30000, INFINITE_MONEY];
 /** How many computer cars drive around as targets in practice. */
 export const TARGET_CHOICES = [3, 6, 10, 14];
 
@@ -94,10 +95,12 @@ export function createSingleRace(opts: SingleRaceOptions): Session {
 
 export function createPractice(opts: PracticeOptions): Session {
   const champ = createChampionship({ players: opts.players, difficulty: 'normal', totalRaces: 1, seed: opts.seed });
-  // Nothing to buy: every car is fully upgraded and every weapon owned at its top level.
+  // Nothing to buy: every car is fully upgraded and every weapon owned at its top level, with special wheels and nitro to spare.
   for (const player of champ.players) {
     for (const id of UPGRADE_ORDER) player.upgrades[id] = MAX_UPGRADE_LEVEL;
     for (const id of WEAPON_ORDER) player.weapons[id] = MAX_WEAPON_LEVEL;
+    player.wheels = true;
+    player.nitro = MAX_NITRO;
     player.front = 'missile';
     player.rear = 'bomb';
     player.money = 0;

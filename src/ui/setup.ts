@@ -322,9 +322,9 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
         h('div', { class: 'keys-title' }, 'KEYS'),
         ...Array.from({ length: count }, (_, i) => {
           const c = app.controlLabels(i);
-          return h('div', { class: 'keys-line' }, h('b', null, `P${i + 1}`), h('span', null, `${c.accel} ${c.brake} ${c.steer}`), h('span', null, `${c.front} ${c.rear} ${c.mine}`));
+          return h('div', { class: 'keys-line' }, h('b', null, `P${i + 1}`), h('span', null, `${c.accel} ${c.brake} ${c.steer}`), h('span', null, `${c.front} ${c.rear} ${c.mine} ${c.nitro}`));
         }),
-        h('small', null, 'Drive · fire front, rear · drop. Change them in CONTROLS (SETTINGS).'),
+        h('small', null, 'Drive · fire front, rear · drop · nitro. Change them in CONTROLS (SETTINGS).'),
       );
     }
   };

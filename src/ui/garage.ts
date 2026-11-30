@@ -2,16 +2,22 @@ import type { Action } from '../core/input';
 import { clamp } from '../core/math';
 import { buildSpec } from '../game/car';
 import {
+  buyNitro,
   buyOrUpgradeWeapon,
   buyUpgrade,
+  buyWheels,
   canMount,
   equipWeapon,
+  nitroOffer,
   raceLaps,
   upgradeCost,
   weaponOffer,
+  wheelsOffer,
 } from '../game/championship';
 import {
   CAR_MODELS,
+  EQUIPMENT,
+  MAX_NITRO,
   MAX_UPGRADE_LEVEL,
   MAX_WEAPON_LEVEL,
   SLOT_NAMES,
@@ -22,6 +28,7 @@ import {
   UPGRADE_ORDER,
   WEAPONS,
   WEAPON_ORDER,
+  weaponEffect,
   weaponStats,
   type SlotId,
   type UpgradeId,
@@ -29,7 +36,7 @@ import {
 } from '../game/data';
 import type { Track } from '../game/track';
 import { drawTrackPreview } from '../render/preview';
-import { carPreviewUrl, upgradeIconUrl, weaponIconUrl } from '../render/sprites';
+import { SPECIAL_RIM_COLOR, carPreviewUrl, equipmentIconUrl, upgradeIconUrl, weaponIconUrl } from '../render/sprites';
 import { clear, h, money, pips } from './dom';
 import { Menu } from './menu';
 import type { AppApi, Screen } from './types';
@@ -51,10 +58,10 @@ function effectText(id: UpgradeId, level: number): string {
 
 /** One line about a weapon: what it does to a car, how much there is of it, how fast it comes. */
 function weaponLine(id: WeaponId, level: number, infiniteAmmo: boolean): string {
-  const def = WEAPONS[id];
   const st = weaponStats(id, Math.max(1, level));
-  const parts = [def.effect ?? `Damage ${fmt(st.damage)}`, infiniteAmmo ? 'Ammo ∞' : `Ammo ${st.maxAmmo}`];
-  if (def.rapid) parts.push(`${(1 / st.cooldown).toFixed(0)}/s`);
+  const stock = id === 'shield' ? 'Charges' : 'Ammo';
+  const parts = [weaponEffect(id, Math.max(1, level)) ?? `Damage ${fmt(st.damage)}`, infiniteAmmo ? `${stock} ∞` : `${stock} ${st.maxAmmo}`];
+  if (WEAPONS[id].rapid) parts.push(`${(1 / st.cooldown).toFixed(0)}/s`);
   else if (st.cooldown >= 1.5) parts.push(`reload ${st.cooldown.toFixed(1)}s`);
   return parts.join('  ·  ');
 }
@@ -85,6 +92,8 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
   const weaponRows = new Map<number, WeaponId>();
   /** What this player's front, rear and drop controls are called. */
   const keyOf = (action: SlotId): string => app.controlLabels(index)[action];
+  /** The key (or button) that lights the nitro. */
+  const nitroKey = (): string => app.controlLabels(index).nitro;
   /** A slot as the player sees it: its name and the key that fires it. */
   const slotText = (slot: SlotId): string => `${SLOT_NAMES[slot]} (${keyOf(slot)})`;
 
@@ -116,7 +125,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     const spec = buildSpec(player.modelId, player.upgrades);
     // How tightly the car can still turn at top speed; speed without grip is what makes cars hard to keep on the road.
     const control = Math.round(clamp(((spec.grip * 0.92) / spec.topSpeed - 1) / 1.2 * 9 + 1, 1, 10) * 10) / 10;
-    preview.src = carPreviewUrl(player.modelId, player.color, 1, 360);
+    preview.src = carPreviewUrl(player.modelId, player.color, 1, 360, player.wheels);
     carName.textContent = `${CAR_MODELS[player.modelId].name}`;
     clear(statsEl);
     statsEl.append(
@@ -132,6 +141,16 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     const chip = (key: string, label: string, id: WeaponId): HTMLElement =>
       h('div', { class: 'chip' }, h('kbd', null, key), h('span', null, label), h('img', { src: weaponIconUrl(id, 40), alt: '' }), h('b', null, `${WEAPONS[id].name} L${player.weapons[id]}`));
     loadoutEl.append(...SLOT_ORDER.map((slot) => chip(keyOf(slot), SLOT_NAMES[slot], player[slot])));
+    loadoutEl.append(
+      h(
+        'div',
+        { class: 'chip' },
+        h('kbd', null, nitroKey()),
+        h('span', null, 'NITRO'),
+        h('img', { src: equipmentIconUrl('nitro', 40), alt: '' }),
+        h('b', null, loadout ? '∞' : `${player.nitro} / ${MAX_NITRO}`),
+      ),
+    );
     moneyEl.textContent = money(player.money);
   });
 
@@ -214,6 +233,87 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     }
   }
 
+  if (!loadout) {
+    list.append(h('h3', { class: 'section' }, 'SPECIAL EQUIPMENT'));
+
+    const wheelsEffect = h('div', { class: 'row-effect' }, EQUIPMENT.wheels.blurb);
+    const wheelsLevel = h('div', { class: 'row-level' });
+    const wheelsPrice = h('div', { class: 'price' });
+    const wheelsRow = h(
+      'div',
+      { class: 'shop-row upgrade' },
+      h('img', { class: 'row-icon', src: equipmentIconUrl('wheels', 56, SPECIAL_RIM_COLOR), alt: '' }),
+      h('div', { class: 'row-title' }, EQUIPMENT.wheels.name, wheelsLevel),
+      wheelsEffect,
+      wheelsPrice,
+    );
+    list.append(wheelsRow);
+    menu.add({
+      el: wheelsRow,
+      onActivate: () => {
+        const offer = wheelsOffer(player);
+        if (offer.kind === 'owned') {
+          app.sfx('error');
+          toast('You already have the all-terrain wheels');
+        } else if (buyWheels(player)) {
+          app.sfx('buy');
+          app.save();
+          toast('All-terrain wheels fitted: the ground never slows you down now');
+          refreshAll();
+        } else {
+          app.sfx('error');
+          toast(`You need ${money(offer.cost - player.money)} more`);
+        }
+      },
+    });
+    refreshers.push(() => {
+      const offer = wheelsOffer(player);
+      clear(wheelsLevel);
+      if (offer.kind === 'buy') wheelsLevel.append(h('span', { class: 'unowned' }, 'NOT OWNED'));
+      wheelsPrice.textContent = offer.kind === 'owned' ? 'OWNED' : `BUY ${money(offer.cost)}`;
+      wheelsPrice.className = offer.kind === 'owned' ? 'price max' : player.money < offer.cost ? 'price cant' : 'price';
+    });
+
+    const nitroEffect = h('div', { class: 'row-effect' });
+    const nitroLevel = h('div', { class: 'row-level' });
+    const nitroPrice = h('div', { class: 'price' });
+    const nitroRow = h(
+      'div',
+      { class: 'shop-row upgrade' },
+      h('img', { class: 'row-icon', src: equipmentIconUrl('nitro', 56), alt: '' }),
+      h('div', { class: 'row-title' }, EQUIPMENT.nitro.name, nitroLevel),
+      nitroEffect,
+      nitroPrice,
+    );
+    list.append(nitroRow);
+    menu.add({
+      el: nitroRow,
+      onActivate: () => {
+        const offer = nitroOffer(player);
+        if (offer.kind === 'full') {
+          app.sfx('error');
+          toast(`You can only carry ${MAX_NITRO} canisters of nitro`);
+        } else if (buyNitro(player)) {
+          app.sfx('buy');
+          app.save();
+          toast(`Nitro bought: ${player.nitro} of ${MAX_NITRO} canisters`);
+          refreshAll();
+        } else {
+          app.sfx('error');
+          toast(`You need ${money(offer.cost - player.money)} more`);
+        }
+      },
+    });
+    refreshers.push(() => {
+      const offer = nitroOffer(player);
+      nitroEffect.textContent = `${EQUIPMENT.nitro.blurb}  ·  press ${nitroKey()}`;
+      clear(nitroLevel);
+      nitroLevel.append(pips(player.nitro, MAX_NITRO));
+      nitroPrice.textContent = offer.kind === 'full' ? 'FULL' : `BUY 1 · ${money(offer.cost)}`;
+      nitroPrice.className = offer.kind === 'full' ? 'price max' : player.money < offer.cost ? 'price cant' : 'price';
+    });
+  }
+
   list.append(h('h3', { class: 'section' }, loadout ? 'CHOOSE YOUR WEAPONS' : 'WEAPONS'));
   for (const id of WEAPON_ORDER) {
     const def = WEAPONS[id];
@@ -271,7 +371,10 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
         }
         app.sfx('buy');
         let message = wasOwned ? `${def.name} upgraded to level ${player.weapons[id]}` : `${def.name} purchased`;
-        if (!wasOwned) {
+        if (!wasOwned && id === 'shield') {
+          // A shield doesn't replace a gun on its own: where it goes is for the player to say.
+          message += `: mount it with ${keyOf('front')}, ${keyOf('rear')} or ${keyOf('mine')}`;
+        } else if (!wasOwned) {
           if (canMount(player, 'front', id) && player.front === 'gun') {
             equipWeapon(player, 'front', id);
             message += ` and mounted on ${slotText('front')}`;

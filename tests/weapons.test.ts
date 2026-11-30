@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { buildTrack, createRace } from '../src/game/championship';
-import { KILL_BOUNTY, SIM_DT, type SlotId, type WeaponId } from '../src/game/data';
+import { KILL_BOUNTY, SHIELD_REACH, SIM_DT, shieldDuration, type SlotId, type WeaponId } from '../src/game/data';
 import type { Projectile, Race, RaceEvent } from '../src/game/race';
 import { TrackPoint } from '../src/game/track';
-import { fireWeapon, updateProjectiles } from '../src/game/weapons';
+import { damageCar, fireWeapon, updateProjectiles } from '../src/game/weapons';
 import { season } from './helpers/champ';
 
 function newRace(seed = 5, round = 0): Race {
@@ -377,5 +377,166 @@ describe('the drop key', () => {
     race.step(SIM_DT);
     expect(race.projectiles.filter((p) => p.kind === 'bomb')).toHaveLength(1);
     expect(race.projectiles.some((p) => p.kind === 'mine')).toBe(false);
+  });
+});
+
+describe('magnetic shield', () => {
+  /** One weapon aimed at the second car from a spot where it hits; true when that car comes to harm. */
+  function harmedBy(weapon: WeaponId, shielded: boolean): boolean {
+    const race = newRace();
+    const gaps: Partial<Record<WeaponId, number>> = { flame: 110, laser: 300, plasma: 400, missile: 350 };
+    faceOff(race, gaps[weapon] ?? 220);
+    const [a, b] = [race.cars[0]!, race.cars[1]!];
+    if (shielded) b.shield = 5;
+    const before = b.hp;
+    switch (weapon) {
+      case 'gun':
+        arm(race, 'gun', 'front');
+        for (let i = 0; i < 10; i++) {
+          a.cooldown.front = 0;
+          fireWeapon(race, a, 'front');
+          advance(race, 0.06);
+        }
+        advance(race, 0.5);
+        break;
+      case 'laser':
+      case 'missile':
+      case 'plasma':
+        arm(race, weapon, 'front');
+        fireWeapon(race, a, 'front');
+        advance(race, 1.5);
+        break;
+      case 'flame':
+        arm(race, 'flame', 'front');
+        for (let i = 0; i < 30; i++) {
+          a.cooldown.front = 0;
+          fireWeapon(race, a, 'front');
+          advance(race, 0.055);
+        }
+        advance(race, 0.5);
+        break;
+      case 'bomb':
+      case 'mine':
+      case 'oil': {
+        // Dropped behind the first car, where the second one is then put.
+        arm(race, weapon, 'mine');
+        fireWeapon(race, a, 'mine');
+        const dropped = race.projectiles.find((p) => p.kind === weapon)!;
+        b.place(dropped.x, dropped.y, b.angle);
+        advance(race, 2);
+        break;
+      }
+    }
+    return b.hp < before || b.state !== 'racing' || b.spin > 0;
+  }
+
+  it('goes up for four seconds at the first level and five at the last, and uses a charge', () => {
+    const race = newRace();
+    faceOff(race, 300);
+    const a = race.cars[0]!;
+    arm(race, 'shield', 'front');
+    const events: RaceEvent[] = [];
+    race.onEvent = (e) => events.push(e);
+    const charges = a.ammo.front;
+    expect(fireWeapon(race, a, 'front')).toBe(true);
+    expect(a.shield).toBe(4);
+    expect(shieldDuration(5)).toBe(5);
+    expect(a.ammo.front).toBe(charges - 1);
+    expect(a.cooldown.front).toBeGreaterThan(5);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'shot', weapon: 'shield', car: a.index }));
+    // It is not a projectile: it is the car that is protected.
+    expect(race.projectiles).toHaveLength(0);
+  });
+
+  it('fits every slot, the drop key included', () => {
+    const race = newRace();
+    faceOff(race, 300);
+    const a = race.cars[0]!;
+    for (const slot of ['front', 'rear', 'mine'] as const) {
+      a.shield = 0;
+      arm(race, 'shield', slot);
+      expect(fireWeapon(race, a, slot), slot).toBe(true);
+      expect(a.shield, slot).toBeGreaterThan(0);
+    }
+  });
+
+  it('costs nothing to press again while it is still up', () => {
+    const race = newRace();
+    faceOff(race, 300);
+    const a = race.cars[0]!;
+    arm(race, 'shield', 'front');
+    expect(fireWeapon(race, a, 'front')).toBe(true);
+    a.cooldown.front = 0;
+    const charges = a.ammo.front;
+    expect(fireWeapon(race, a, 'front')).toBe(false);
+    expect(a.ammo.front).toBe(charges);
+    expect(a.shield).toBe(4);
+  });
+
+  it('runs out after its time', () => {
+    const race = newRace();
+    faceOff(race, 300);
+    const a = race.cars[0]!;
+    arm(race, 'shield', 'front');
+    fireWeapon(race, a, 'front');
+    for (let t = 0; t < 3.9; t += SIM_DT) a.integrate(SIM_DT, race.surface);
+    expect(a.shield).toBeGreaterThan(0);
+    for (let t = 0; t < 0.3; t += SIM_DT) a.integrate(SIM_DT, race.surface);
+    expect(a.shield).toBe(0);
+  });
+
+  it('stops every weapon there is, which all do harm without it', () => {
+    const weapons: WeaponId[] = ['gun', 'laser', 'missile', 'bomb', 'mine', 'flame', 'plasma', 'oil'];
+    for (const weapon of weapons) {
+      expect(harmedBy(weapon, false), `${weapon} against a bare car`).toBe(true);
+      expect(harmedBy(weapon, true), `${weapon} against the shield`).toBe(false);
+    }
+  });
+
+  it('bounces bullets off the bubble, back the way they came, without harming the car', () => {
+    const race = newRace();
+    faceOff(race, 300);
+    const [a, b] = [race.cars[0]!, race.cars[1]!];
+    b.shield = 5;
+    arm(race, 'gun', 'front');
+    const events: RaceEvent[] = [];
+    race.onEvent = (e) => events.push(e);
+    fireWeapon(race, a, 'front');
+    const bullet = race.projectiles.find((p) => p.kind === 'bullet')!;
+    const along = (): number => bullet.vx * Math.cos(a.angle) + bullet.vy * Math.sin(a.angle);
+    expect(along()).toBeGreaterThan(0);
+    for (let t = 0; t < 1 && !events.some((e) => e.type === 'shield'); t += SIM_DT) advance(race, SIM_DT);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'shield', car: b.index, source: 'gun' }));
+    expect(race.projectiles).toContain(bullet);
+    expect(along()).toBeLessThan(0);
+    // It is on the outside of the bubble, and it is still the first car's bullet.
+    expect(Math.hypot(bullet.x - b.x, bullet.y - b.y)).toBeGreaterThanOrEqual(b.spec.radius + SHIELD_REACH);
+    expect(bullet.owner).toBe(a.index);
+    expect(b.hp).toBe(b.spec.maxHp);
+  });
+
+  it('does not soften bumps: ramming and the walls still hurt', () => {
+    const race = newRace();
+    faceOff(race, 300);
+    const [a, b] = [race.cars[0]!, race.cars[1]!];
+    b.shield = 5;
+    const start = b.hp;
+    damageCar(race, b, 10, a.index, 'ram', b.x, b.y);
+    expect(b.hp).toBeLessThan(start);
+    const rammed = b.hp;
+    damageCar(race, b, 10, -1, 'wall', b.x, b.y);
+    expect(b.hp).toBeLessThan(rammed);
+    const bumped = b.hp;
+    damageCar(race, b, 10, a.index, 'gun', b.x, b.y);
+    expect(b.hp).toBe(bumped);
+  });
+
+  it('is lost with the car when it is wrecked', () => {
+    const race = newRace();
+    faceOff(race, 300);
+    const [a, b] = [race.cars[0]!, race.cars[1]!];
+    b.shield = 5;
+    race.wreck(b, a.index);
+    expect(b.shield).toBe(0);
   });
 });

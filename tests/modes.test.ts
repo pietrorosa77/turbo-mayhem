@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildTrack, createRace, lapsFor, opponentSetup, raceLaps } from '../src/game/championship';
-import { FIELD_SIZE, MAX_UPGRADE_LEVEL, MAX_WEAPON_LEVEL, THEME_ORDER, UPGRADE_ORDER, WEAPON_ORDER, isInfiniteMoney, type ThemeId } from '../src/game/data';
+import { FIELD_SIZE, INFINITE_MONEY, MAX_NITRO, MAX_UPGRADE_LEVEL, MAX_WEAPON_LEVEL, THEME_ORDER, UPGRADE_ORDER, WEAPON_ORDER, WHEELS_PRICE, isInfiniteMoney, type ThemeId } from '../src/game/data';
 import { BUDGET_CHOICES, TARGET_CHOICES, createPractice, createSingleRace, type RaceRules } from '../src/game/modes';
 import type { Race, RaceEvent } from '../src/game/race';
 import { fireWeapon } from '../src/game/weapons';
@@ -40,6 +40,13 @@ describe('single race', () => {
     expect(isInfiniteMoney(rich.champ.players[0]!.money)).toBe(true);
     const maxed = createSingleRace({ players: [{ ...LOOKS[0]!, name: 'champion' }], difficulty: 'normal', laps: 0, theme: 'random', budget: 0 });
     expect(WEAPON_ORDER.every((id) => maxed.champ.players[0]!.weapons[id] === MAX_WEAPON_LEVEL)).toBe(true);
+    expect([maxed.champ.players[0]!.wheels, maxed.champ.players[0]!.nitro]).toEqual([true, MAX_NITRO]);
+  });
+
+  it('lets the players afford the special wheels with one of the cash choices, and starts nobody with them', () => {
+    expect(Math.max(...BUDGET_CHOICES.filter((budget) => budget < INFINITE_MONEY))).toBeGreaterThanOrEqual(WHEELS_PRICE);
+    const { champ } = singleRace({ budget: 0, players: LOOKS.slice(0, 2) });
+    expect(champ.players.map((p) => [p.wheels, p.nitro])).toEqual([[false, 0], [false, 0]]);
   });
 
   it('runs the number of laps that was chosen, or what the track suggests', () => {
@@ -102,13 +109,26 @@ describe('the plasma cannon among the computer drivers', () => {
 });
 
 describe('practice', () => {
-  it('gives every player a fully upgraded car with every weapon', () => {
+  it('gives every player a fully upgraded car with every weapon, the special wheels and nitro', () => {
     const { champ, rules } = practice(2);
     expect(rules.mode).toBe('practice');
     for (const player of champ.players) {
       expect(WEAPON_ORDER.every((id) => player.weapons[id] === MAX_WEAPON_LEVEL)).toBe(true);
       expect(UPGRADE_ORDER.every((id) => player.upgrades[id] === MAX_UPGRADE_LEVEL)).toBe(true);
+      expect([player.wheels, player.nitro]).toEqual([true, MAX_NITRO]);
     }
+  });
+
+  it('never runs out of nitro', () => {
+    const { race } = practice();
+    go(race);
+    const car = race.humans[0]!.car;
+    for (let i = 0; i < 15; i++) {
+      car.igniteNitro();
+      car.nitroTime = 0;
+      race.step();
+    }
+    expect(car.nitro).toBe(MAX_NITRO);
   });
 
   it('has the players and as many computer cars as were asked for, and the players start at the back', () => {

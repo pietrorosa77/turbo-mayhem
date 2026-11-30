@@ -11,12 +11,15 @@ import {
   FASTEST_LAP_BONUS,
   FIELD_SIZE,
   MAX_PLAYERS,
+  MAX_NITRO,
   MAX_UPGRADE_LEVEL,
   MAX_WEAPON_LEVEL,
+  NITRO_PRICE,
   START_MONEY,
   THEME_ORDER,
   UPGRADES,
   WEAPONS,
+  WHEELS_PRICE,
   pointsFor,
   prizeFor,
   type CarModelId,
@@ -48,6 +51,10 @@ export interface PlayerProfile {
   rear: WeaponId;
   /** What the drop key carries: mines, or bombs or oil slicks instead. */
   mine: WeaponId;
+  /** The special all-terrain wheels, which never lose their grip off the road. Bought once. */
+  wheels: boolean;
+  /** Canisters of nitro in the boot, 0 to MAX_NITRO. */
+  nitro: number;
 }
 
 export interface DriverProfile {
@@ -163,6 +170,8 @@ export function createChampionship(opts: NewChampionshipOptions): Championship {
     front: 'gun',
     rear: 'gun',
     mine: 'mine',
+    wheels: false,
+    nitro: 0,
   }));
   for (const player of players) applyCheat(player, true);
 
@@ -234,6 +243,8 @@ export function playerSetup(champ: Championship, index = 0): CarSetup {
     rear: p.rear,
     mine: p.mine,
     levels: mapWeaponLevels((id) => Math.max(1, p.weapons[id])),
+    wheels: p.wheels,
+    nitro: p.nitro,
     human: true,
     ai: PLAYER_AUTOPILOT,
   };
@@ -365,6 +376,36 @@ export function equipWeapon(player: PlayerProfile, slot: SlotId, id: WeaponId): 
   return true;
 }
 
+/** The special wheels are bought once; they are never lost. */
+export type WheelsOffer = { kind: 'buy'; cost: number } | { kind: 'owned'; cost: 0 };
+
+export function wheelsOffer(player: PlayerProfile): WheelsOffer {
+  return player.wheels ? { kind: 'owned', cost: 0 } : { kind: 'buy', cost: WHEELS_PRICE };
+}
+
+export function buyWheels(player: PlayerProfile): boolean {
+  const offer = wheelsOffer(player);
+  if (offer.kind === 'owned' || player.money < offer.cost) return false;
+  player.money -= offer.cost;
+  player.wheels = true;
+  return true;
+}
+
+/** Nitro is sold one canister at a time, up to what the boot holds. */
+export type NitroOffer = { kind: 'buy'; cost: number } | { kind: 'full'; cost: 0 };
+
+export function nitroOffer(player: PlayerProfile): NitroOffer {
+  return player.nitro >= MAX_NITRO ? { kind: 'full', cost: 0 } : { kind: 'buy', cost: NITRO_PRICE };
+}
+
+export function buyNitro(player: PlayerProfile): boolean {
+  const offer = nitroOffer(player);
+  if (offer.kind === 'full' || player.money < offer.cost) return false;
+  player.money -= offer.cost;
+  player.nitro += 1;
+  return true;
+}
+
 /* ------------------------------------------------------------------ results */
 
 /** Scores a finished race: points for everybody, prize money for each human. Returns what each human earned. */
@@ -388,6 +429,10 @@ export function recordRace(champ: Championship, results: RaceResultEntry[], trac
     };
     player.money += outcome.total;
     player.earnings += outcome.total;
+    // What is left in the boot carries over to the next race.
+    player.nitro = clamp(Math.floor(mine.nitroLeft), 0, MAX_NITRO);
+    // The secret names keep the boot full as well.
+    applyCheat(player, false);
     return outcome;
   });
   champ.history.push({

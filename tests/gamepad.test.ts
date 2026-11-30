@@ -3,7 +3,7 @@ import { assignPad, padName, PadInput, readPad, type PadLike } from '../src/core
 import type { Action } from '../src/core/input';
 
 /** Button numbers of the standard layout. */
-const B = { a: 0, b: 1, x: 2, y: 3, lt: 6, rt: 7, back: 8, start: 9, up: 12, down: 13, left: 14, right: 15 };
+const B = { a: 0, b: 1, x: 2, y: 3, rb: 5, lt: 6, rt: 7, back: 8, start: 9, up: 12, down: 13, left: 14, right: 15 };
 
 interface Make {
   index?: number;
@@ -42,6 +42,11 @@ describe('reading a pad', () => {
     expect([...state.held].sort()).toEqual(['accel', 'back', 'front', 'mine', 'pause', 'reset'].sort());
     const other = readPad(pad({ held: [B.y, B.a], values: { [B.lt]: 0.6 } }))!;
     expect([...other.held].sort()).toEqual(['brake', 'confirm', 'rear'].sort());
+  });
+
+  it('lights the nitro with the right bumper', () => {
+    expect([...readPad(pad({ held: [B.rb] }))!.held]).toEqual(['nitro']);
+    expect(readPad(pad({ held: [B.x] }))!.held.has('nitro')).toBe(false);
   });
 
   it('ignores a trigger that is only resting, and takes a light squeeze as a press', () => {

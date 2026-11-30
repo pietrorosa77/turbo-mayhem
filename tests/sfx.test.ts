@@ -28,13 +28,25 @@ function silentEngine(): { engine: AudioEngine; started: () => number } {
 }
 
 describe('sound effects', () => {
-  it('make a sound for every weapon, including the flamethrower, the oil slick and the plasma cannon', () => {
-    const sfx: Sfx[] = ['gun', 'laser', 'missile', 'bomb', 'mine', 'flame', 'oil', 'plasma', 'vaporize'];
+  it('make a sound for every weapon, including the flamethrower, the oil slick, the plasma cannon and the shield', () => {
+    const sfx: Sfx[] = ['gun', 'laser', 'missile', 'bomb', 'mine', 'flame', 'oil', 'plasma', 'vaporize', 'shield', 'deflect'];
     for (const name of sfx) {
       const { engine, started } = silentEngine();
       engine.play(name);
       expect(started(), name).toBeGreaterThan(0);
     }
+  });
+
+  it('make a sound for the nitro, and play a stream of deflected bullets as one ping, not ten', () => {
+    const nitro = silentEngine();
+    nitro.engine.play('nitro');
+    expect(nitro.started()).toBeGreaterThan(0);
+
+    const once = silentEngine();
+    once.engine.play('deflect');
+    const many = silentEngine();
+    for (let i = 0; i < 10; i++) many.engine.play('deflect');
+    expect(many.started()).toBe(once.started());
   });
 
   it('are skipped, without touching the audio device, while the sound is off', () => {

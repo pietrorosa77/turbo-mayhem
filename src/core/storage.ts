@@ -4,6 +4,7 @@ import {
   CAR_MODELS,
   DIFFICULTIES,
   FIELD_SIZE,
+  MAX_NITRO,
   MAX_PLAYERS,
   MAX_UPGRADE_LEVEL,
   MAX_WEAPON_LEVEL,
@@ -85,7 +86,9 @@ function isPlayer(p: unknown): boolean {
     isKeyOf(WEAPONS, p.front) &&
     isKeyOf(WEAPONS, p.rear) &&
     isKeyOf(WEAPONS, p.mine) &&
-    WEAPONS[p.mine as WeaponId].mounts.includes('mine')
+    WEAPONS[p.mine as WeaponId].mounts.includes('mine') &&
+    typeof p.wheels === 'boolean' &&
+    isLevel(p.nitro, MAX_NITRO)
   );
 }
 
@@ -168,7 +171,8 @@ function upgradeSave(data: unknown): unknown {
 
 /**
  * Saves from before a weapon existed don't list it: the player just doesn't own that weapon yet. Saves from before the
- * drop key could carry bombs and oil don't say what it carries: mines, as it always did.
+ * drop key could carry bombs and oil don't say what it carries: mines, as it always did. Saves from before the special
+ * wheels and the nitro have neither.
  */
 function addNewWeapons(data: unknown): unknown {
   if (!isObj(data) || !Array.isArray(data.players)) return data;
@@ -178,7 +182,7 @@ function addNewWeapons(data: unknown): unknown {
       if (!isObj(player) || !isObj(player.weapons)) return player;
       const weapons = { ...player.weapons };
       for (const id of WEAPON_ORDER) if (weapons[id] === undefined) weapons[id] = 0;
-      return { ...player, weapons, mine: player.mine ?? 'mine' };
+      return { ...player, weapons, mine: player.mine ?? 'mine', wheels: player.wheels ?? false, nitro: player.nitro ?? 0 };
     }),
   };
 }

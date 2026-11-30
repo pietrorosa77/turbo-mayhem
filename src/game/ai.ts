@@ -74,6 +74,8 @@ export class AIDriver {
     inp.front = false;
     inp.rear = false;
     inp.mine = false;
+    // The computer cars have no nitro: it is something to buy.
+    inp.nitro = false;
     if (race.phase !== 'running' || car.state !== 'racing' || race.time < this.startDelay) {
       inp.throttle = 0;
       inp.brake = 0;

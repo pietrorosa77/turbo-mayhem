@@ -2,7 +2,7 @@ import { clamp, moveToward } from '../core/math';
 import { Rng, hashInts } from '../core/rng';
 import { AIDriver } from './ai';
 import { Car, buildSpec, maxTurnRate, type CarSetup, type Surface } from './car';
-import { ALL_TERRAIN_TIME, DIFFICULTIES, KILL_BOUNTY, SIM_DT, THEMES, type Difficulty, type SlotId, type WeaponId } from './data';
+import { ALL_TERRAIN_TIME, DIFFICULTIES, KILL_BOUNTY, MAX_NITRO, SIM_DT, THEMES, type Difficulty, type SlotId, type WeaponId } from './data';
 import { collideCars, collideWalls, makeContact } from './physics';
 import { cornerSpeedLimit } from './planning';
 import { Track, TrackLocation, TrackPoint } from './track';
@@ -66,7 +66,10 @@ export type RaceEvent =
   | { type: 'lap'; car: number; lap: number; time: number; best: boolean }
   | { type: 'finish'; car: number; position: number }
   | { type: 'respawn'; car: number; x: number; y: number }
-  | { type: 'spin'; car: number };
+  | { type: 'spin'; car: number }
+  /** A magnetic shield stopped a shot; (x, y) is the spot on the bubble. */
+  | { type: 'shield'; car: number; x: number; y: number; source: HitSource }
+  | { type: 'nitro'; car: number; x: number; y: number };
 
 export interface HumanKeys {
   up: boolean;
@@ -76,12 +79,13 @@ export interface HumanKeys {
   front: boolean;
   rear: boolean;
   mine: boolean;
+  nitro: boolean;
   /** Analog steering from a game pad stick (-1 full left, 1 full right), or null to steer with the left and right keys. */
   stick: number | null;
 }
 
 export function emptyKeys(): HumanKeys {
-  return { up: false, down: false, left: false, right: false, front: false, rear: false, mine: false, stick: null };
+  return { up: false, down: false, left: false, right: false, front: false, rear: false, mine: false, nitro: false, stick: null };
 }
 
 /** One person at the controls of a car. */
@@ -129,6 +133,8 @@ export interface RaceResultEntry {
   kills: number;
   cash: number;
   lapsDone: number;
+  /** Canisters of nitro the car still has, which carry over to the next race of a championship. */
+  nitroLeft: number;
 }
 
 export const COUNTDOWN_TIME = 4;
@@ -255,7 +261,12 @@ export class Race {
     this.time += dt;
     this.readInputs(dt);
     // Practice is for trying weapons: nobody runs dry, the computer cars included, so a fight stays lively however long it lasts.
-    if (this.practice) for (const car of this.cars) car.refillAmmo();
+    if (this.practice) {
+      for (const car of this.cars) {
+        car.refillAmmo();
+        if (car.human) car.nitro = MAX_NITRO;
+      }
+    }
     for (const car of this.cars) car.integrate(dt, this.surface);
     this.collide(dt);
     this.updateTracking();
@@ -307,6 +318,7 @@ export class Race {
     car.input.front = k.front;
     car.input.rear = k.rear;
     car.input.mine = k.mine;
+    car.input.nitro = k.nitro;
     human.assisting = Math.max(0, human.assisting - SIM_DT);
     if (this.assist && !k.down && car.state === 'racing') this.autoBrake(human);
   }
@@ -413,10 +425,17 @@ export class Race {
 
   private handleWeapons(): void {
     for (const car of this.cars) {
-      if (car.state !== 'racing') continue;
+      const nitro = car.input.nitro;
+      if (car.state !== 'racing') {
+        car.nitroKey = nitro;
+        continue;
+      }
       if (car.input.front) fireWeapon(this, car, 'front');
       if (car.input.rear) fireWeapon(this, car, 'rear');
       if (car.input.mine) fireWeapon(this, car, 'mine');
+      // One canister per press: holding the key down doesn't burn through the lot.
+      if (nitro && !car.nitroKey && car.igniteNitro()) this.emit({ type: 'nitro', car: car.index, x: car.x, y: car.y });
+      car.nitroKey = nitro;
     }
   }
 
@@ -493,11 +512,14 @@ export class Race {
     car.wreckTimer = source === 'plasma' ? PLASMA_WRECK_TIME : WRECK_TIME;
     car.hp = 0;
     car.wrecks++;
-    // The tires go up in the explosion with everything else.
+    // The tires go up in the explosion with everything else, and so do the shield and a burning canister.
     car.terrain = 0;
+    car.shield = 0;
+    car.nitroTime = 0;
     car.input.front = false;
     car.input.rear = false;
     car.input.mine = false;
+    car.input.nitro = false;
     const killer = by >= 0 && by !== car.index ? this.cars[by] : undefined;
     if (killer) {
       killer.kills++;
@@ -574,6 +596,7 @@ export class Race {
       kills: c.kills,
       cash: c.cash,
       lapsDone: Math.max(0, Math.min(this.laps, c.lap)),
+      nitroLeft: c.nitro,
     }));
   }
 }
