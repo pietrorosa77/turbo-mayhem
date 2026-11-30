@@ -2,12 +2,14 @@ import type { Action } from '../core/input';
 import { clamp } from '../core/math';
 import { buildSpec } from '../game/car';
 import {
+  buyCar,
   buyJump,
   buyNitro,
   buyOrUpgradeWeapon,
   buyUpgrade,
   buyWheels,
   canMount,
+  carOffer,
   equipWeapon,
   jumpOffer,
   nitroOffer,
@@ -18,6 +20,7 @@ import {
 } from '../game/championship';
 import {
   CAR_MODELS,
+  CAR_MODEL_ORDER,
   EQUIPMENT,
   MAX_JUMPS,
   MAX_NITRO,
@@ -47,6 +50,14 @@ import type { AppApi, Screen } from './types';
 
 const pct = (v: number): string => `+${Math.round(v * 100)}%`;
 const fmt = (n: number): string => (n < 10 ? n.toFixed(1) : String(Math.round(n)));
+
+/** The four ratings of a car (1 to 10), as the dealership shows them. */
+const RATINGS = [
+  ['speed', 'SPEED'],
+  ['accel', 'ACCEL'],
+  ['handling', 'HANDLING'],
+  ['armor', 'ARMOR'],
+] as const;
 
 function effectText(id: UpgradeId, level: number): string {
   const fx = UPGRADE_EFFECTS;
@@ -277,6 +288,81 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
         priceEl.className = cost === null ? 'price max' : player.money < cost ? 'price cant' : 'price';
       });
     }
+  }
+
+  if (!loadout) {
+    list.append(h('h3', { class: 'section' }, 'DEALERSHIP'));
+    let shown = Math.max(0, CAR_MODEL_ORDER.indexOf(player.modelId));
+    const dealerIcon = h('img', { class: 'row-icon', alt: '' });
+    const dealerName = h('span', { class: 'dealer-name' });
+    const dealerEffect = h('div', { class: 'row-effect' });
+    const dealerPrice = h('div', { class: 'price' });
+    const refreshDealer = (): void => {
+      const id = CAR_MODEL_ORDER[shown]!;
+      const model = CAR_MODELS[id];
+      const mine = CAR_MODELS[player.modelId].stats;
+      dealerIcon.src = carPreviewUrl(id, player.color, 1, 120, player.wheels);
+      dealerName.textContent = model.name;
+      clear(dealerEffect);
+      dealerEffect.append(
+        model.blurb,
+        h(
+          'div',
+          { class: 'deltas' },
+          ...RATINGS.map(([key, label]) => {
+            const gap = model.stats[key] - mine[key];
+            return h('span', null, `${label} ${model.stats[key]}`, gap === 0 ? null : h('b', { class: gap > 0 ? 'up' : 'down' }, gap > 0 ? ` ▲${gap}` : ` ▼${-gap}`));
+          }),
+        ),
+      );
+      const offer = carOffer(player, id);
+      dealerPrice.textContent = offer.kind === 'owned' ? 'YOUR CAR' : `SWAP ${money(offer.cost)}`;
+      dealerPrice.className = offer.kind === 'owned' ? 'price max' : player.money < offer.cost ? 'price cant' : 'price';
+    };
+    const browse = (dir: number): void => {
+      shown = (shown + dir + CAR_MODEL_ORDER.length) % CAR_MODEL_ORDER.length;
+      app.sfx('move');
+      refreshDealer();
+    };
+    const arrow = (dir: number, glyph: string): HTMLElement =>
+      h(
+        'button',
+        {
+          class: 'arrow',
+          type: 'button',
+          tabindex: -1,
+          onclick: (e: Event) => {
+            e.stopPropagation();
+            browse(dir);
+            (e.currentTarget as HTMLElement).blur();
+          },
+        },
+        glyph,
+      );
+    const dealerRow = h('div', { class: 'shop-row upgrade dealer' }, dealerIcon, h('div', { class: 'row-title' }, 'CAR', arrow(-1, '◀'), dealerName, arrow(1, '▶')), dealerEffect, dealerPrice);
+    list.append(dealerRow);
+    menu.add({
+      el: dealerRow,
+      onLeft: () => browse(-1),
+      onRight: () => browse(1),
+      onActivate: () => {
+        const id = CAR_MODEL_ORDER[shown]!;
+        const offer = carOffer(player, id);
+        if (offer.kind === 'owned') {
+          app.sfx('error');
+          toast(`The ${CAR_MODELS[id].name} is the car you drive already`);
+        } else if (buyCar(player, id)) {
+          app.sfx('buy');
+          app.save();
+          toast(`${CAR_MODELS[id].name} is yours, with everything you had fitted to the old car`);
+          refreshAll();
+        } else {
+          app.sfx('error');
+          toast(`You need ${money(offer.cost - player.money)} more`);
+        }
+      },
+    });
+    refreshers.push(refreshDealer);
   }
 
   if (!loadout) {

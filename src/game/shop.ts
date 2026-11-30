@@ -3,6 +3,7 @@
  * computer drivers, who shop here too (see `rivals.ts`), so what a rival can afford is what a player could.
  */
 import {
+  CAR_SWAP_PRICE,
   JUMP_PRICE,
   MAX_JUMPS,
   MAX_NITRO,
@@ -12,6 +13,7 @@ import {
   UPGRADES,
   WEAPONS,
   WHEELS_PRICE,
+  type CarModelId,
   type SlotId,
   type UpgradeId,
   type WeaponId,
@@ -20,6 +22,24 @@ import type { PlayerProfile } from './championship';
 
 /** What a car owns, which is all the shop needs to know about the buyer. */
 export type Buyer = PlayerProfile;
+
+/**
+ * The dealership: any model of car can be had for a flat fee, and the upgrades, weapons and equipment go across to it, so a
+ * change of car is a change of taste and handling and never a step back. Nothing is paid back for the old car.
+ */
+export type CarOffer = { kind: 'swap'; cost: number } | { kind: 'owned'; cost: 0 };
+
+export function carOffer(player: Buyer, id: CarModelId): CarOffer {
+  return player.modelId === id ? { kind: 'owned', cost: 0 } : { kind: 'swap', cost: CAR_SWAP_PRICE };
+}
+
+export function buyCar(player: Buyer, id: CarModelId): boolean {
+  const offer = carOffer(player, id);
+  if (offer.kind === 'owned' || player.money < offer.cost) return false;
+  player.money -= offer.cost;
+  player.modelId = id;
+  return true;
+}
 
 export function upgradeCost(player: Buyer, id: UpgradeId): number | null {
   const level = player.upgrades[id];

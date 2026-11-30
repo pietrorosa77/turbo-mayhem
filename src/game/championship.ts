@@ -338,18 +338,21 @@ export function createRace(champ: Championship, track: Track, opts: RaceOptions 
 
 // The garage lives in `shop.ts`, so that the computer drivers can shop by the same rules (see `rivals.ts`).
 export {
+  buyCar,
   buyJump,
   buyNitro,
   buyOrUpgradeWeapon,
   buyUpgrade,
   buyWheels,
   canMount,
+  carOffer,
   equipWeapon,
   jumpOffer,
   nitroOffer,
   upgradeCost,
   weaponOffer,
   wheelsOffer,
+  type CarOffer,
   type JumpOffer,
   type NitroOffer,
   type WeaponOffer,

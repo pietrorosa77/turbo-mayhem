@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isChampionship, loadChampionship } from '../src/core/storage';
-import type { Car } from '../src/game/car';
+import { buildSpec, type Car } from '../src/game/car';
 import {
   buildTrack,
+  buyCar,
   buyJump,
   buyNitro,
   buyOrUpgradeWeapon,
   buyUpgrade,
   buyWheels,
+  carOffer,
   championshipOver,
   createChampionship,
   createRace,
@@ -29,6 +31,7 @@ import {
 import { applyCheat } from '../src/game/cheats';
 import {
   CAR_MODEL_ORDER,
+  CAR_SWAP_PRICE,
   FASTEST_LAP_BONUS,
   FIELD_SIZE,
   JUMP_PRICE,
@@ -41,6 +44,7 @@ import {
   UPGRADES,
   WEAPONS,
   WHEELS_PRICE,
+  isInfiniteMoney,
   pointsFor,
   prizeFor,
   weaponStats,
@@ -399,6 +403,75 @@ describe('special equipment', () => {
     expect([carB.wheels, carB.nitro, carB.jumps]).toEqual([false, 0, 0]);
     // In the first race the computer drivers have not earned any of it yet.
     expect(race.cars.filter((c) => !c.human).every((c) => !c.wheels && c.nitro === 0 && c.jumps === 0)).toBe(true);
+  });
+});
+
+describe('dealership', () => {
+  it('swaps the car for any other model for a flat fee, and the car you drive is not for sale', () => {
+    const player = fresh().players[0]!;
+    expect(player.modelId).toBe('rally');
+    expect(carOffer(player, 'rally')).toEqual({ kind: 'owned', cost: 0 });
+    for (const id of CAR_MODEL_ORDER.filter((m) => m !== 'rally')) expect(carOffer(player, id), id).toEqual({ kind: 'swap', cost: CAR_SWAP_PRICE });
+
+    player.money = CAR_SWAP_PRICE - 1;
+    expect(buyCar(player, 'phantom')).toBe(false);
+    expect([player.modelId, player.money]).toEqual(['rally', CAR_SWAP_PRICE - 1]);
+    player.money = CAR_SWAP_PRICE;
+    expect(buyCar(player, 'phantom')).toBe(true);
+    expect([player.modelId, player.money]).toEqual(['phantom', 0]);
+
+    player.money = 1e6;
+    expect(buyCar(player, 'phantom')).toBe(false);
+    expect(player.money).toBe(1e6);
+  });
+
+  it('pays nothing back for the old car, so going back is another fee', () => {
+    const player = fresh().players[0]!;
+    player.money = CAR_SWAP_PRICE * 3;
+    expect(buyCar(player, 'monster')).toBe(true);
+    expect(buyCar(player, 'rally')).toBe(true);
+    expect([player.modelId, player.money]).toEqual(['rally', CAR_SWAP_PRICE]);
+  });
+
+  it('carries everything fitted to the old car over to the new one', () => {
+    const player = fresh().players[0]!;
+    player.money = 1e6;
+    for (const id of ['engine', 'engine', 'tires', 'armor', 'armor', 'armor'] as const) expect(buyUpgrade(player, id)).toBe(true);
+    for (const id of ['laser', 'missile', 'shield', 'laser'] as const) expect(buyOrUpgradeWeapon(player, id)).toBe(true);
+    expect([equipWeapon(player, 'front', 'missile'), equipWeapon(player, 'rear', 'laser'), equipWeapon(player, 'mine', 'shield')]).toEqual([true, true, true]);
+    expect(buyWheels(player)).toBe(true);
+    for (let i = 0; i < 4; i++) expect(buyNitro(player)).toBe(true);
+    for (let i = 0; i < 2; i++) expect(buyJump(player)).toBe(true);
+    const fitted = (): unknown =>
+      structuredClone({ upgrades: player.upgrades, weapons: player.weapons, slots: [player.front, player.rear, player.mine], wheels: player.wheels, nitro: player.nitro, jumps: player.jumps });
+    const before = fitted();
+
+    expect(buyCar(player, 'stiletto')).toBe(true);
+    expect(fitted()).toEqual(before);
+  });
+
+  it('puts the new car on the grid with the upgrades on it, and names it in the standings', () => {
+    const champ = fresh();
+    const player = champ.players[0]!;
+    player.money = 1e6;
+    buyUpgrade(player, 'engine');
+    buyUpgrade(player, 'engine');
+    expect(buyCar(player, 'phantom')).toBe(true);
+    const car = createRace(champ, buildTrack(champ)).humans[0]!.car;
+    expect(car.spec.modelId).toBe('phantom');
+    expect(car.spec.topSpeed).toBeCloseTo(buildSpec('phantom', player.upgrades).topSpeed, 6);
+    expect(driverInfo(champ, 0).modelId).toBe('phantom');
+  });
+
+  it('is saved with the championship, and a driver with endless money stays rich', () => {
+    const champ = season({ players: [{ name: 'Pietro', modelId: 'rally', color: '#1d6fe5' }], seed: 100 });
+    const player = champ.players[0]!;
+    applyCheat(player, true);
+    expect(buyCar(player, 'bubble')).toBe(true);
+    expect(isInfiniteMoney(player.money)).toBe(true);
+    const saved = JSON.parse(JSON.stringify(champ)) as unknown;
+    expect(isChampionship(saved)).toBe(true);
+    expect((saved as Championship).players[0]!.modelId).toBe('bubble');
   });
 });
 
