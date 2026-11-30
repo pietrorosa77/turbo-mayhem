@@ -3,6 +3,7 @@ import { buyOrUpgradeWeapon, buyUpgrade, canMount, createChampionship, upgradeCo
 import { applyCheat, cheatFor } from '../src/game/cheats';
 import {
   INFINITE_MONEY,
+  MAX_JUMPS,
   MAX_NITRO,
   MAX_UPGRADE_LEVEL,
   MAX_WEAPON_LEVEL,
@@ -61,7 +62,7 @@ describe('the pietro cheat', () => {
     const player = driver('pietro');
     expect(player.upgrades).toEqual({ engine: 0, tires: 0, armor: 0 });
     expect(player.weapons.laser).toBe(0);
-    expect([player.wheels, player.nitro]).toEqual([false, 0]);
+    expect([player.wheels, player.nitro, player.jumps]).toEqual([false, 0, 0]);
   });
 
   it('is not given to anyone else', () => {
@@ -85,9 +86,10 @@ describe('the champion cheat', () => {
     expect(canMount(player, 'rear', player.rear)).toBe(true);
     // Nothing is left to buy.
     for (const id of UPGRADE_ORDER) expect(buyUpgrade(player, id)).toBe(false);
-    // The special wheels are on and the boot is full of nitro.
+    // The special wheels are on and the boot is full of nitro and turbo jumps.
     expect(player.wheels).toBe(true);
     expect(player.nitro).toBe(MAX_NITRO);
+    expect(player.jumps).toBe(MAX_JUMPS);
     // Money is not part of this cheat.
     expect(player.money).toBe(START_MONEY);
   });

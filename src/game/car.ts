@@ -1,6 +1,10 @@
 import { clamp } from '../core/math';
 import {
   CAR_MODELS,
+  JUMP_BOOST,
+  JUMP_MIN_SPEED,
+  JUMP_TIME,
+  MAX_JUMPS,
   MAX_NITRO,
   NITRO_ACCEL,
   NITRO_FADE,
@@ -75,6 +79,8 @@ export interface CarInput {
   mine: boolean;
   /** The nitro key is down. One press burns one canister, however long it is held. */
   nitro: boolean;
+  /** The jump key is down. One press makes one jump, however long it is held. */
+  jump: boolean;
 }
 
 export interface Surface {
@@ -117,6 +123,23 @@ export interface CarSetup {
   wheels?: boolean;
   /** Canisters of nitro on board (at most MAX_NITRO). */
   nitro?: number;
+  /** Turbo jumps on board (at most MAX_JUMPS). */
+  jumps?: number;
+}
+
+/**
+ * The velocity of a car the moment it takes off: the turbo kick makes it leave a little faster than it was going, and a car
+ * that is slow or standing is kicked forward along its nose, so a jump always gets somewhere.
+ */
+export function launchVelocity(vx: number, vy: number, angle: number, out: { x: number; y: number } = { x: 0, y: 0 }): { x: number; y: number } {
+  if (Math.hypot(vx, vy) * JUMP_BOOST >= JUMP_MIN_SPEED) {
+    out.x = vx * JUMP_BOOST;
+    out.y = vy * JUMP_BOOST;
+  } else {
+    out.x = Math.cos(angle) * JUMP_MIN_SPEED;
+    out.y = Math.sin(angle) * JUMP_MIN_SPEED;
+  }
+  return out;
 }
 
 const YAW_RESPONSE = 14;
@@ -148,7 +171,7 @@ export class Car {
   py = 0;
   pa = 0;
 
-  input: CarInput = { throttle: 0, brake: 0, steer: 0, front: false, rear: false, mine: false, nitro: false };
+  input: CarInput = { throttle: 0, brake: 0, steer: 0, front: false, rear: false, mine: false, nitro: false, jump: false };
 
   front: WeaponId;
   rear: WeaponId;
@@ -186,6 +209,16 @@ export class Car {
   shield = 0;
   /** Seconds since the shield last stopped something, for the glow. */
   shieldHitAgo = 9;
+  /** Turbo jumps left. */
+  jumps: number;
+  /** How many the car started the race with: the HUD only shows a jump panel to those who brought some. */
+  readonly jumpsStart: number;
+  /** Seconds left in the air; 0 on the ground. In the air nothing touches the car and the car touches nothing. */
+  air = 0;
+  /** Set on the step a jump ends, so that the race can announce the landing. */
+  landed = false;
+  /** Whether the jump key was down at the last step, so that holding it makes one jump and not five. */
+  jumpKey = false;
   lastHitBy = -1;
 
   loc = new TrackLocation();
@@ -231,6 +264,8 @@ export class Car {
     this.wheels = setup.wheels ?? false;
     this.nitro = clamp(Math.floor(setup.nitro ?? 0), 0, MAX_NITRO);
     this.nitroStart = this.nitro;
+    this.jumps = clamp(Math.floor(setup.jumps ?? 0), 0, MAX_JUMPS);
+    this.jumpsStart = this.jumps;
     this.hp = spec.maxHp;
     this.refillAmmo();
   }
@@ -278,6 +313,21 @@ export class Car {
     return true;
   }
 
+  /**
+   * Takes off. The car leaves with a turbo kick (see `launchVelocity`) and flies on the way it was going for JUMP_TIME seconds,
+   * unable to steer or push, and out of reach of the cars, the walls and what lies on the road. Fails when there is no charge
+   * left, in the air already, or when the car is spinning or wrecked.
+   */
+  igniteJump(): boolean {
+    if (this.state !== 'racing' || this.jumps <= 0 || this.air > 0 || this.spin > 0) return false;
+    this.jumps--;
+    this.air = JUMP_TIME;
+    const v = launchVelocity(this.vx, this.vy, this.angle);
+    this.vx = v.x;
+    this.vy = v.y;
+    return true;
+  }
+
   place(x: number, y: number, angle: number): void {
     this.x = x;
     this.y = y;
@@ -307,7 +357,7 @@ export class Car {
 
     const spec = this.spec;
     const onRoad = this.loc.dist <= this.loc.hw + 3;
-    this.offroad = !onRoad;
+    this.offroad = !onRoad && this.air <= 0;
     // All-terrain tires and special wheels make every surface behave like the road. `offroad` stays true to the map, for the effects.
     const firm = onRoad || this.terrain > 0 || this.wheels;
     const surfGrip = firm ? surf.roadGrip : surf.offroadGrip;
@@ -329,6 +379,20 @@ export class Car {
     if (this.spin > 0) this.spin = Math.max(0, this.spin - dt);
 
     const wrecked = this.state === 'wrecked';
+    if (this.air > 0 && !wrecked) {
+      // Up in the air nothing grips: the car coasts on, steady, with whatever speed and spin it took off with.
+      this.air = Math.max(0, this.air - dt);
+      this.w *= Math.exp(-4 * dt);
+      this.angle += this.w * dt;
+      this.steerVis += (0 - this.steerVis) * Math.min(1, 6 * dt);
+      this.slip = 0;
+      this.skid = 0;
+      this.speed = Math.min(Math.hypot(this.vx, this.vy), MAX_SPEED);
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      if (this.air === 0) this.landed = true;
+      return;
+    }
     let throttle = this.input.throttle;
     let brake = this.input.brake;
     let steer = this.input.steer;

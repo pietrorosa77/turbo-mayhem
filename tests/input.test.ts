@@ -29,23 +29,24 @@ describe('the default keys', () => {
     expect(racing('KeyX', 'X')).toEqual(press('rear', 0));
     expect(racing('KeyC', 'c')).toEqual(press('mine', 0));
     expect(racing('Space', ' ')).toEqual(press('nitro', 0));
+    expect(racing('KeyB', 'b')).toEqual(press('jump', 0));
     expect(racing('KeyR', 'r')).toEqual(press('reset', 0));
   });
 
   it('give each of the other players a corner of the keyboard', () => {
     const second: [string, string, DriveAction][] = [
       ['KeyW', 'w', 'accel'], ['KeyS', 's', 'brake'], ['KeyA', 'a', 'steerL'], ['KeyD', 'd', 'steerR'],
-      ['KeyQ', 'q', 'front'], ['KeyE', 'e', 'rear'], ['KeyV', 'v', 'mine'], ['KeyG', 'g', 'nitro'], ['KeyT', 't', 'reset'],
+      ['KeyQ', 'q', 'front'], ['KeyE', 'e', 'rear'], ['KeyV', 'v', 'mine'], ['KeyG', 'g', 'nitro'], ['KeyN', 'n', 'jump'], ['KeyT', 't', 'reset'],
     ];
     for (const [code, key, action] of second) expect(racing(code, key), code).toEqual(press(action, 1));
     const third: [string, string, DriveAction][] = [
       ['KeyI', 'i', 'accel'], ['KeyK', 'k', 'brake'], ['KeyJ', 'j', 'steerL'], ['KeyL', 'l', 'steerR'],
-      ['KeyU', 'u', 'front'], ['KeyO', 'o', 'rear'], ['Comma', ',', 'mine'], ['KeyH', 'h', 'nitro'], ['Period', '.', 'reset'],
+      ['KeyU', 'u', 'front'], ['KeyO', 'o', 'rear'], ['Comma', ',', 'mine'], ['KeyH', 'h', 'nitro'], ['KeyY', 'y', 'jump'], ['Period', '.', 'reset'],
     ];
     for (const [code, key, action] of third) expect(racing(code, key), code).toEqual(press(action, 2));
     const fourth: [string, string, DriveAction][] = [
       ['Numpad8', '8', 'accel'], ['Numpad5', '5', 'brake'], ['Numpad4', '4', 'steerL'], ['Numpad6', '6', 'steerR'],
-      ['Numpad7', '7', 'front'], ['Numpad9', '9', 'rear'], ['Numpad0', '0', 'mine'], ['NumpadAdd', '+', 'nitro'], ['NumpadDecimal', '.', 'reset'],
+      ['Numpad7', '7', 'front'], ['Numpad9', '9', 'rear'], ['Numpad0', '0', 'mine'], ['NumpadAdd', '+', 'nitro'], ['NumpadSubtract', '-', 'jump'], ['NumpadDecimal', '.', 'reset'],
     ];
     for (const [code, key, action] of fourth) expect(racing(code, key), code).toEqual(press(action, 3));
   });
@@ -91,10 +92,10 @@ describe('the default keys', () => {
   });
 
   it('do nothing for keys that mean nothing', () => {
-    expect(racing('KeyB', 'b')).toBeNull();
+    expect(racing('Digit1', '1')).toBeNull();
     expect(racing('Tab', 'Tab')).toBeNull();
     expect(racing('F5', 'F5')).toBeNull();
-    expect(inMenu('KeyB', 'b')).toBeNull();
+    expect(inMenu('Digit1', '1')).toBeNull();
   });
 });
 
@@ -153,14 +154,14 @@ describe('keys the player chose', () => {
   });
 
   it('use their second key as well', () => {
-    const both = custom(['accel', 1, 'b']);
+    const both = custom(['accel', 1, 'Digit1']);
     expect(racing('ArrowUp', 'ArrowUp', both)).toEqual(press('accel', 0));
-    expect(racing('KeyB', 'b', both)).toEqual(press('accel', 0));
+    expect(racing('Digit1', '1', both)).toEqual(press('accel', 0));
   });
 
   it('give every player the same action names, told apart by the player number', () => {
-    const swapped = custom([slotAction(2, 'front'), 0, 'b']);
-    expect(racing('KeyB', 'b', swapped)).toEqual(press('front', 2));
+    const swapped = custom([slotAction(2, 'front'), 0, 'Digit1']);
+    expect(racing('Digit1', '1', swapped)).toEqual(press('front', 2));
   });
 });
 
@@ -241,7 +242,7 @@ describe('the keyboard listener', () => {
 
   it('ignores the keys that are no longer bound', () => {
     const k = keyboard(custom(['accel', 0, 'g']));
-    k.down('KeyB', 'b');
+    k.down('Digit1', '1');
     expect(k.input.isDown(0, 'accel')).toBe(false);
     expect(k.pressed).toEqual([]);
   });

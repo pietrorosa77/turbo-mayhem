@@ -1,7 +1,7 @@
 import type { AudioEngine, EngineFeed } from '../core/audio';
 import { clamp, lerp, wrapAngle } from '../core/math';
 import type { Car } from '../game/car';
-import { ALL_TERRAIN_TIME, KILL_BOUNTY, NITRO_FADE, SIM_DT, THEMES } from '../game/data';
+import { ALL_TERRAIN_TIME, JUMP_TIME, KILL_BOUNTY, NITRO_FADE, SIM_DT, THEMES } from '../game/data';
 import type { HumanDriver, Pickup, Projectile, Race, RaceEvent } from '../game/race';
 import { TrackPoint } from '../game/track';
 import { drawMounts, type Mounts } from './carMounts';
@@ -35,6 +35,14 @@ const RIVAL_ENGINES = 3;
 const RIVAL_ENGINE_GAIN = 0.55;
 /** Colour of the dividing lines between the views of a shared screen. */
 const DIVIDER = '#05070d';
+/** At the top of its arc a car in the air is this far above its shadow (world units) and this much bigger. */
+const JUMP_LIFT = 34;
+const JUMP_GROW = 0.4;
+
+/** What is painted first: wrecks, then the cars on the ground, then those in the air. */
+function drawLayer(car: Car): number {
+  return car.state === 'wrecked' ? 0 : car.air > 0 ? 2 : 1;
+}
 
 interface Camera {
   x: number;
@@ -520,6 +528,22 @@ export class RaceView {
         if (vp) this.shake(vp, 4);
         break;
       }
+      case 'jump': {
+        const s = this.spatial(e.x, e.y);
+        const vp = this.viewFor(e.car);
+        a?.play('jump', { volume: vp ? 1 : s.volume * 0.8, pan: s.pan });
+        if (vp) this.shake(vp, 3);
+        break;
+      }
+      case 'land': {
+        const s = this.spatial(e.x, e.y);
+        const vp = this.viewFor(e.car);
+        // The faster the car comes down, the harder it thumps.
+        const hard = clamp(e.speed / 500, 0.3, 1);
+        a?.play('land', { volume: (vp ? 1 : s.volume * 0.7) * hard, pan: s.pan });
+        if (vp) this.shake(vp, 2 + 4 * hard);
+        break;
+      }
       default:
         break;
     }
@@ -536,10 +560,8 @@ export class RaceView {
       ctx.fillStyle = DIVIDER;
       ctx.fillRect(0, 0, W, H);
     }
-    // Cars are drawn in the same order in every view: wrecks underneath, the players' cars on top.
-    this.drawOrder.sort(
-      (a, b) => (a.state === 'wrecked' ? 0 : 1) - (b.state === 'wrecked' ? 0 : 1) || (a.human ? 1 : 0) - (b.human ? 1 : 0),
-    );
+    // Cars are drawn in the same order in every view: wrecks underneath, cars in the air above the rest, the players' cars on top of their layer.
+    this.drawOrder.sort((a, b) => drawLayer(a) - drawLayer(b) || (a.human ? 1 : 0) - (b.human ? 1 : 0));
     const humans = race.humans.map((h) => h.car);
     const mode: HudMode = n <= 1 ? 'solo' : layout.spare ? 'spare' : 'split';
     // All the views ask the tile cache for the same layout, so none of them makes it rebuild what another one needs.
@@ -915,17 +937,29 @@ export class RaceView {
   }
 
   private drawCar(ctx: CanvasRenderingContext2D, car: Car, x: number, y: number, a: number): void {
-    if (car.terrain > 0 && car.state === 'racing') this.drawTerrainRing(ctx, car, x, y);
+    const flying = car.air > 0 && car.state === 'racing';
+    // 0 on the ground, 1 at the top of the arc.
+    const arc = flying ? Math.sin(Math.PI * (1 - car.air / JUMP_TIME)) : 0;
+    if (car.terrain > 0 && car.state === 'racing' && !flying) this.drawTerrainRing(ctx, car, x, y);
     ctx.save();
     ctx.translate(x + 3.5, y + 4.5);
     ctx.rotate(a);
+    if (flying) {
+      // The shadow stays on the ground, smaller and fainter the higher the car climbs.
+      const shrink = 1 - 0.2 * arc;
+      ctx.scale(shrink, shrink);
+      ctx.globalAlpha = 1 - 0.5 * arc;
+    }
     drawCarShadow(ctx, car.modelId);
     ctx.restore();
 
     ctx.save();
-    ctx.translate(x, y);
+    ctx.translate(x, y - JUMP_LIFT * arc);
     ctx.rotate(a);
+    // Nearer the camera is bigger.
+    if (flying) ctx.scale(1 + JUMP_GROW * arc, 1 + JUMP_GROW * arc);
     if (car.nitroTime > 0 && car.state === 'racing') drawNitroFlame(ctx, car.spec.length, Math.min(1, car.nitroTime / NITRO_FADE));
+    else if (flying) drawNitroFlame(ctx, car.spec.length, 0.55);
     if (car.invuln > 0 && Math.floor(this.time * 12) % 2 === 0) ctx.globalAlpha = 0.45;
     drawCarSprite(ctx, car.modelId, car.color, car.number, car.steerVis, SPRITE_SCALE, car.wheels);
     drawMounts(ctx, this.mountsOf(car));

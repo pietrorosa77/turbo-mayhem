@@ -10,28 +10,22 @@ import {
   DRIVER_NAMES,
   FASTEST_LAP_BONUS,
   FIELD_SIZE,
+  MAX_JUMPS,
   MAX_PLAYERS,
   MAX_NITRO,
-  MAX_UPGRADE_LEVEL,
-  MAX_WEAPON_LEVEL,
-  NITRO_PRICE,
   START_MONEY,
   THEME_ORDER,
-  UPGRADES,
-  WEAPONS,
-  WHEELS_PRICE,
   pointsFor,
   prizeFor,
   type CarModelId,
   type Difficulty,
-  type SlotId,
   type ThemeId,
-  type UpgradeId,
   type UpgradeLevels,
   type WeaponId,
 } from './data';
 import { Race, type RaceResultEntry } from './race';
 import type { RaceRules } from './modes';
+import { rivalGarage } from './rivals';
 import type { Track } from './track';
 import { TRACK_SCALE, generateTrack } from './trackgen';
 
@@ -55,6 +49,8 @@ export interface PlayerProfile {
   wheels: boolean;
   /** Canisters of nitro in the boot, 0 to MAX_NITRO. */
   nitro: number;
+  /** Turbo jumps in the boot, 0 to MAX_JUMPS. */
+  jumps: number;
 }
 
 export interface DriverProfile {
@@ -79,12 +75,24 @@ export interface RaceOutcome {
   finished: boolean;
 }
 
+/** What the race recorded of one car, for the standings and for the computer drivers' wallets (see `rivals.ts`). */
+export interface CarResult {
+  car: number;
+  position: number;
+  points: number;
+  /** Prize money, cash collected and the fastest-lap bonus together. Seasons saved before the computer drivers had wallets do not say. */
+  earned?: number;
+  /** Nitro canisters and turbo jumps left at the end of the race. */
+  nitro?: number;
+  jumps?: number;
+}
+
 export interface RaceSummary {
   round: number;
   trackName: string;
   theme: ThemeId;
   laps: number;
-  positions: { car: number; position: number; points: number }[];
+  positions: CarResult[];
   /** What each human earned, in player order. */
   outcomes: RaceOutcome[];
 }
@@ -172,6 +180,7 @@ export function createChampionship(opts: NewChampionshipOptions): Championship {
     mine: 'mine',
     wheels: false,
     nitro: 0,
+    jumps: 0,
   }));
   for (const player of players) applyCheat(player, true);
 
@@ -245,48 +254,33 @@ export function playerSetup(champ: Championship, index = 0): CarSetup {
     levels: mapWeaponLevels((id) => Math.max(1, p.weapons[id])),
     wheels: p.wheels,
     nitro: p.nitro,
+    jumps: p.jumps,
     human: true,
     ai: PLAYER_AUTOPILOT,
   };
 }
 
-/** How strong the computer opponents are at the start of a given round (0-5 upgrade levels). */
-export function opponentLevel(champ: Championship, driver: DriverProfile, round: number = champ.round): number {
+/**
+ * The car of a computer driver at the start of `round`: what it has bought with the money it has won so far, in the same
+ * garage as the players (see `rivals.ts`). Practice targets carry no special equipment.
+ */
+export function opponentSetup(champ: Championship, driver: DriverProfile, round: number = champ.round, practice = false): CarSetup {
   const diff = DIFFICULTIES[champ.difficulty];
-  return clamp(diff.aiLevelBase + diff.aiLevelPerRound * round + (driver.skill - 0.9) * 5, 0, MAX_UPGRADE_LEVEL);
-}
-
-export function opponentSetup(champ: Championship, driver: DriverProfile, round: number = champ.round): CarSetup {
-  const diff = DIFFICULTIES[champ.difficulty];
-  const level = opponentLevel(champ, driver, round);
-  const rng = new Rng(hashInts(champ.seed, driver.slot, round, 0x3a7));
-  const fronts: WeaponId[] = ['gun', 'gun'];
-  if (round >= 1) fronts.push('laser');
-  if (round >= 2) fronts.push('missile', 'missile', 'flame');
-  const rears: WeaponId[] = ['gun', 'gun'];
-  if (round >= 1) rears.push('bomb');
-  if (round >= 2) rears.push('oil');
-  if (round >= 3) rears.push('laser', 'flame');
-  const wLevel = (): number => clamp(Math.floor(1 + level * 0.8 + rng.range(-0.4, 0.8)), 1, MAX_WEAPON_LEVEL);
-  const levels = mapWeaponLevels(wLevel);
-  let front = rng.pick(fronts);
-  let rear = rng.pick(rears);
-  // The plasma cannon kills in one hit, so only a few of the hardest computer drivers carry one, late in a season.
-  if (champ.difficulty === 'hard' && round >= 4 && rng.chance(0.07 + 0.01 * (round - 4))) {
-    if (rng.chance(0.5)) front = 'plasma';
-    else rear = 'plasma';
-  }
+  const garage = rivalGarage(champ, driver, round, !practice);
   return {
     index: driver.slot,
     name: driver.name,
     color: driver.color,
     number: driver.number,
     modelId: driver.modelId,
-    upgrades: { engine: level, tires: level * 0.9, armor: level * 0.8 },
-    front,
-    rear,
-    mine: 'mine',
-    levels,
+    upgrades: { ...garage.upgrades },
+    front: garage.front,
+    rear: garage.rear,
+    mine: garage.mine,
+    levels: mapWeaponLevels((id) => Math.max(1, garage.weapons[id])),
+    wheels: garage.wheels,
+    nitro: garage.nitro,
+    jumps: garage.jumps,
     human: false,
     ai: {
       skill: driver.skill,
@@ -319,7 +313,7 @@ export function createRace(champ: Championship, track: Track, opts: RaceOptions 
   // A practice session only has as many computer cars as the players asked for.
   const drivers = practice ? champ.drivers.slice(0, practice.targets) : champ.drivers;
   const strength = rules?.strength ?? champ.round;
-  const setups: CarSetup[] = [...players, ...drivers.map((d) => opponentSetup(champ, d, strength))];
+  const setups: CarSetup[] = [...players, ...drivers.map((d) => opponentSetup(champ, d, strength, practice !== null))];
   // In practice the targets start in front and the players at the back, with the whole pack to chase.
   const grid = practice ? [...drivers.map((d) => d.slot), ...players.map((_, i) => i).reverse()] : gridOrder(champ);
   return new Race({
@@ -336,75 +330,25 @@ export function createRace(champ: Championship, track: Track, opts: RaceOptions 
 
 /* --------------------------------------------------------------------- shop */
 
-export function upgradeCost(player: PlayerProfile, id: UpgradeId): number | null {
-  const level = player.upgrades[id];
-  return level >= MAX_UPGRADE_LEVEL ? null : UPGRADES[id].costs[level]!;
-}
-
-export function buyUpgrade(player: PlayerProfile, id: UpgradeId): boolean {
-  const cost = upgradeCost(player, id);
-  if (cost === null || player.money < cost) return false;
-  player.money -= cost;
-  player.upgrades[id] += 1;
-  return true;
-}
-
-export type WeaponOffer = { kind: 'buy' | 'upgrade'; cost: number } | { kind: 'max'; cost: 0 };
-
-export function weaponOffer(player: PlayerProfile, id: WeaponId): WeaponOffer {
-  const level = player.weapons[id];
-  if (level <= 0) return { kind: 'buy', cost: WEAPONS[id].buyPrice };
-  if (level >= MAX_WEAPON_LEVEL) return { kind: 'max', cost: 0 };
-  return { kind: 'upgrade', cost: WEAPONS[id].upgradePrices[level - 1]! };
-}
-
-export function buyOrUpgradeWeapon(player: PlayerProfile, id: WeaponId): boolean {
-  const offer = weaponOffer(player, id);
-  if (offer.kind === 'max' || player.money < offer.cost) return false;
-  player.money -= offer.cost;
-  player.weapons[id] += 1;
-  return true;
-}
-
-export function canMount(player: PlayerProfile, slot: SlotId, id: WeaponId): boolean {
-  return player.weapons[id] > 0 && WEAPONS[id].mounts.includes(slot);
-}
-
-export function equipWeapon(player: PlayerProfile, slot: SlotId, id: WeaponId): boolean {
-  if (!canMount(player, slot, id)) return false;
-  player[slot] = id;
-  return true;
-}
-
-/** The special wheels are bought once; they are never lost. */
-export type WheelsOffer = { kind: 'buy'; cost: number } | { kind: 'owned'; cost: 0 };
-
-export function wheelsOffer(player: PlayerProfile): WheelsOffer {
-  return player.wheels ? { kind: 'owned', cost: 0 } : { kind: 'buy', cost: WHEELS_PRICE };
-}
-
-export function buyWheels(player: PlayerProfile): boolean {
-  const offer = wheelsOffer(player);
-  if (offer.kind === 'owned' || player.money < offer.cost) return false;
-  player.money -= offer.cost;
-  player.wheels = true;
-  return true;
-}
-
-/** Nitro is sold one canister at a time, up to what the boot holds. */
-export type NitroOffer = { kind: 'buy'; cost: number } | { kind: 'full'; cost: 0 };
-
-export function nitroOffer(player: PlayerProfile): NitroOffer {
-  return player.nitro >= MAX_NITRO ? { kind: 'full', cost: 0 } : { kind: 'buy', cost: NITRO_PRICE };
-}
-
-export function buyNitro(player: PlayerProfile): boolean {
-  const offer = nitroOffer(player);
-  if (offer.kind === 'full' || player.money < offer.cost) return false;
-  player.money -= offer.cost;
-  player.nitro += 1;
-  return true;
-}
+// The garage lives in `shop.ts`, so that the computer drivers can shop by the same rules (see `rivals.ts`).
+export {
+  buyJump,
+  buyNitro,
+  buyOrUpgradeWeapon,
+  buyUpgrade,
+  buyWheels,
+  canMount,
+  equipWeapon,
+  jumpOffer,
+  nitroOffer,
+  upgradeCost,
+  weaponOffer,
+  wheelsOffer,
+  type JumpOffer,
+  type NitroOffer,
+  type WeaponOffer,
+  type WheelsOffer,
+} from './shop';
 
 /* ------------------------------------------------------------------ results */
 
@@ -431,6 +375,7 @@ export function recordRace(champ: Championship, results: RaceResultEntry[], trac
     player.earnings += outcome.total;
     // What is left in the boot carries over to the next race.
     player.nitro = clamp(Math.floor(mine.nitroLeft), 0, MAX_NITRO);
+    player.jumps = clamp(Math.floor(mine.jumpsLeft), 0, MAX_JUMPS);
     // The secret names keep the boot full as well.
     applyCheat(player, false);
     return outcome;
@@ -440,7 +385,14 @@ export function recordRace(champ: Championship, results: RaceResultEntry[], trac
     trackName: track.name,
     theme: track.theme,
     laps,
-    positions: results.map((r) => ({ car: r.car, position: r.position, points: pointsFor(r.position) })),
+    positions: results.map((r) => ({
+      car: r.car,
+      position: r.position,
+      points: pointsFor(r.position),
+      earned: prizeFor(r.position, round) + r.cash + (r.fastestLap ? FASTEST_LAP_BONUS : 0),
+      nitro: r.nitroLeft,
+      jumps: r.jumpsLeft,
+    })),
     outcomes,
   });
   champ.round += 1;

@@ -408,7 +408,8 @@ function updateBomb(race: Race, p: Projectile, dt: number): boolean {
   let detonate = p.life <= 0;
   if (!detonate && p.age > BOMB_ARM) {
     for (const car of race.cars) {
-      if (car.state !== 'racing') continue;
+      // A bomb rolling on the road does not go off for a car that is flying over it.
+      if (car.state !== 'racing' || car.air > 0) continue;
       const c = Math.cos(car.angle);
       const s = Math.sin(car.angle);
       const h = car.spec.half;
@@ -431,7 +432,7 @@ function updateMine(race: Race, p: Projectile, dt: number): boolean {
   p.y += p.vy * dt;
   if (p.age >= MINE_ARM) {
     for (const car of race.cars) {
-      if (car.state !== 'racing') continue;
+      if (car.state !== 'racing' || car.air > 0) continue;
       if (car.index === p.owner && p.age < MINE_OWNER_SAFE) continue;
       const c = Math.cos(car.angle);
       const s = Math.sin(car.angle);
@@ -492,7 +493,7 @@ function updateOil(race: Race, p: Projectile, dt: number): boolean {
   p.y += p.vy * dt;
   if (p.age >= OIL_ARM) {
     for (const car of race.cars) {
-      if (car.state !== 'racing' || car.invuln > 0 || car.slick > 0 || car.shield > 0) continue;
+      if (car.state !== 'racing' || car.invuln > 0 || car.slick > 0 || car.shield > 0 || car.air > 0) continue;
       if (car.index === p.owner && p.age < OIL_OWNER_SAFE) continue;
       const c = Math.cos(car.angle);
       const s = Math.sin(car.angle);
@@ -534,7 +535,8 @@ export function explode(
     const impulse = (push * falloff) / car.spec.mass;
     car.vx += nx * impulse;
     car.vy += ny * impulse;
-    if (spin && wasRacing && falloff > 0.45 && car.state === 'racing' && car.invuln <= 0) startSpin(race, car);
+    // A car in the air has nothing to spin on, so a blast under it only hurts.
+    if (spin && wasRacing && falloff > 0.45 && car.state === 'racing' && car.invuln <= 0 && car.air <= 0) startSpin(race, car);
   }
 }
 

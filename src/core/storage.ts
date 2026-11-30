@@ -4,6 +4,7 @@ import {
   CAR_MODELS,
   DIFFICULTIES,
   FIELD_SIZE,
+  MAX_JUMPS,
   MAX_NITRO,
   MAX_PLAYERS,
   MAX_UPGRADE_LEVEL,
@@ -68,6 +69,7 @@ type Obj = Record<string, unknown>;
 
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isOptionalNum = (v: unknown): boolean => v === undefined || isNum(v);
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isLevel = (v: unknown, max: number): boolean => isNum(v) && Number.isInteger(v) && v >= 0 && v <= max;
 const isKeyOf = (table: object, v: unknown): boolean => isStr(v) && Object.hasOwn(table, v);
@@ -88,7 +90,8 @@ function isPlayer(p: unknown): boolean {
     isKeyOf(WEAPONS, p.mine) &&
     WEAPONS[p.mine as WeaponId].mounts.includes('mine') &&
     typeof p.wheels === 'boolean' &&
-    isLevel(p.nitro, MAX_NITRO)
+    isLevel(p.nitro, MAX_NITRO) &&
+    isLevel(p.jumps, MAX_JUMPS)
   );
 }
 
@@ -108,7 +111,10 @@ function isOutcome(o: unknown): boolean {
   return isObj(o) && OUTCOME_FIELDS.every((k) => isNum(o[k]));
 }
 
-/** `humans` is how many people played, so the race holds one result for each of them. */
+/**
+ * `humans` is how many people played, so the race holds one result for each of them. A result may carry what the car
+ * earned and what it had left of its nitro and turbo jumps (seasons saved before the computer drivers had wallets do not).
+ */
 function isRaceSummary(r: unknown, humans: number): boolean {
   if (!isObj(r) || !Array.isArray(r.outcomes) || !Array.isArray(r.positions)) return false;
   return (
@@ -118,7 +124,9 @@ function isRaceSummary(r: unknown, humans: number): boolean {
     isKeyOf(THEMES, r.theme) &&
     r.outcomes.length === humans &&
     r.outcomes.every(isOutcome) &&
-    r.positions.every((p) => isObj(p) && isNum(p.car) && isNum(p.position) && isNum(p.points))
+    r.positions.every(
+      (p) => isObj(p) && isNum(p.car) && isNum(p.position) && isNum(p.points) && isOptionalNum(p.earned) && isOptionalNum(p.nitro) && isOptionalNum(p.jumps),
+    )
   );
 }
 
@@ -172,7 +180,7 @@ function upgradeSave(data: unknown): unknown {
 /**
  * Saves from before a weapon existed don't list it: the player just doesn't own that weapon yet. Saves from before the
  * drop key could carry bombs and oil don't say what it carries: mines, as it always did. Saves from before the special
- * wheels and the nitro have neither.
+ * wheels and the nitro have neither, and saves from before the turbo jump carry no jumps.
  */
 function addNewWeapons(data: unknown): unknown {
   if (!isObj(data) || !Array.isArray(data.players)) return data;
@@ -182,7 +190,7 @@ function addNewWeapons(data: unknown): unknown {
       if (!isObj(player) || !isObj(player.weapons)) return player;
       const weapons = { ...player.weapons };
       for (const id of WEAPON_ORDER) if (weapons[id] === undefined) weapons[id] = 0;
-      return { ...player, weapons, mine: player.mine ?? 'mine', wheels: player.wheels ?? false, nitro: player.nitro ?? 0 };
+      return { ...player, weapons, mine: player.mine ?? 'mine', wheels: player.wheels ?? false, nitro: player.nitro ?? 0, jumps: player.jumps ?? 0 };
     }),
   };
 }

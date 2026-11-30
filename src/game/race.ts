@@ -2,7 +2,7 @@ import { clamp, moveToward } from '../core/math';
 import { Rng, hashInts } from '../core/rng';
 import { AIDriver } from './ai';
 import { Car, buildSpec, maxTurnRate, type CarSetup, type Surface } from './car';
-import { ALL_TERRAIN_TIME, DIFFICULTIES, KILL_BOUNTY, MAX_NITRO, SIM_DT, THEMES, type Difficulty, type SlotId, type WeaponId } from './data';
+import { ALL_TERRAIN_TIME, DIFFICULTIES, KILL_BOUNTY, MAX_JUMPS, MAX_NITRO, SIM_DT, THEMES, type Difficulty, type SlotId, type WeaponId } from './data';
 import { collideCars, collideWalls, makeContact } from './physics';
 import { cornerSpeedLimit } from './planning';
 import { Track, TrackLocation, TrackPoint } from './track';
@@ -69,7 +69,10 @@ export type RaceEvent =
   | { type: 'spin'; car: number }
   /** A magnetic shield stopped a shot; (x, y) is the spot on the bubble. */
   | { type: 'shield'; car: number; x: number; y: number; source: HitSource }
-  | { type: 'nitro'; car: number; x: number; y: number };
+  | { type: 'nitro'; car: number; x: number; y: number }
+  /** A car takes off on a turbo jump, and (a moment later) lands; `speed` is how fast it comes down. */
+  | { type: 'jump'; car: number; x: number; y: number }
+  | { type: 'land'; car: number; x: number; y: number; speed: number };
 
 export interface HumanKeys {
   up: boolean;
@@ -80,12 +83,13 @@ export interface HumanKeys {
   rear: boolean;
   mine: boolean;
   nitro: boolean;
+  jump: boolean;
   /** Analog steering from a game pad stick (-1 full left, 1 full right), or null to steer with the left and right keys. */
   stick: number | null;
 }
 
 export function emptyKeys(): HumanKeys {
-  return { up: false, down: false, left: false, right: false, front: false, rear: false, mine: false, nitro: false, stick: null };
+  return { up: false, down: false, left: false, right: false, front: false, rear: false, mine: false, nitro: false, jump: false, stick: null };
 }
 
 /** One person at the controls of a car. */
@@ -135,6 +139,8 @@ export interface RaceResultEntry {
   lapsDone: number;
   /** Canisters of nitro the car still has, which carry over to the next race of a championship. */
   nitroLeft: number;
+  /** The same for the turbo jumps. */
+  jumpsLeft: number;
 }
 
 export const COUNTDOWN_TIME = 4;
@@ -145,6 +151,8 @@ const WRECK_TIME = 2.0;
 const PLASMA_WRECK_TIME = 3.6;
 /** In practice the computer cars drive slower, so a player can catch them and test weapons on them. */
 const PRACTICE_PACE = 0.8;
+/** A car that comes down this far beyond the barrier (units) is put back on the road instead of pushed back. */
+const FAR_LANDING = 250;
 /** Seconds before a pickup somebody took is back on the road. The tires stay away longer: they are worth more. */
 const PICKUP_RESPAWN = 14;
 const TIRES_RESPAWN = 24;
@@ -264,10 +272,16 @@ export class Race {
     if (this.practice) {
       for (const car of this.cars) {
         car.refillAmmo();
-        if (car.human) car.nitro = MAX_NITRO;
+        if (car.human) {
+          car.nitro = MAX_NITRO;
+          car.jumps = MAX_JUMPS;
+        }
       }
     }
-    for (const car of this.cars) car.integrate(dt, this.surface);
+    for (const car of this.cars) {
+      car.integrate(dt, this.surface);
+      if (car.landed) this.land(car);
+    }
     this.collide(dt);
     this.updateTracking();
     this.handleWeapons();
@@ -319,8 +333,9 @@ export class Race {
     car.input.rear = k.rear;
     car.input.mine = k.mine;
     car.input.nitro = k.nitro;
+    car.input.jump = k.jump;
     human.assisting = Math.max(0, human.assisting - SIM_DT);
-    if (this.assist && !k.down && car.state === 'racing') this.autoBrake(human);
+    if (this.assist && !k.down && car.state === 'racing' && car.air <= 0) this.autoBrake(human);
   }
 
   /** Brakes for a player when the car is clearly too fast for the corner ahead, like a driving aid in a racing game. */
@@ -352,8 +367,9 @@ export class Race {
       for (let j = i + 1; j < cars.length; j++) {
         const a = cars[i]!;
         const b = cars[j]!;
-        // A freshly respawned (flashing, invulnerable) car phases through traffic instead of ramming it.
-        if (a.invuln > 0 || b.invuln > 0) continue;
+        // A freshly respawned (flashing, invulnerable) car phases through traffic instead of ramming it, and a car
+        // in the air flies over whatever is below.
+        if (a.invuln > 0 || b.invuln > 0 || a.air > 0 || b.air > 0) continue;
         const speed = collideCars(a, b, this.contact);
         if (speed <= 0) continue;
         if (speed > 70) {
@@ -369,6 +385,8 @@ export class Race {
 
     const scrape = Math.exp(-TUNING.wallScrape * dt);
     for (const car of cars) {
+      // The barriers are for cars on the ground: one in the air sails over them, and meets them again when it comes down.
+      if (car.air > 0) continue;
       const speed = collideWalls(car, this.track, this.tmpLoc, this.contact);
       if (this.contact.touched) {
         car.vx *= scrape;
@@ -386,7 +404,8 @@ export class Race {
     const L = this.track.length;
     // Race order, so cars crossing the line within the same tick keep their on-track order.
     for (const car of this.order) {
-      this.track.locate(car.x, car.y, car.seg, car.loc);
+      // A car in the air stays where it was on the track however far off a bend it flies: it only looks around its own stretch.
+      this.track.locate(car.x, car.y, car.seg, car.loc, car.air > 0);
       car.seg = car.loc.seg;
       const s = car.loc.s;
       const ds = s - car.lastS;
@@ -426,17 +445,32 @@ export class Race {
   private handleWeapons(): void {
     for (const car of this.cars) {
       const nitro = car.input.nitro;
+      const jump = car.input.jump;
       if (car.state !== 'racing') {
         car.nitroKey = nitro;
+        car.jumpKey = jump;
         continue;
       }
       if (car.input.front) fireWeapon(this, car, 'front');
       if (car.input.rear) fireWeapon(this, car, 'rear');
       if (car.input.mine) fireWeapon(this, car, 'mine');
-      // One canister per press: holding the key down doesn't burn through the lot.
+      // One canister per press: holding the key down doesn't burn through the lot. The same goes for the jumps.
       if (nitro && !car.nitroKey && car.igniteNitro()) this.emit({ type: 'nitro', car: car.index, x: car.x, y: car.y });
+      if (jump && !car.jumpKey && car.igniteJump()) this.emit({ type: 'jump', car: car.index, x: car.x, y: car.y });
       car.nitroKey = nitro;
+      car.jumpKey = jump;
     }
+  }
+
+  /** A car's jump is over: it is back on the road (or the grass), and the race, and the screen, hear about it. */
+  private land(car: Car): void {
+    car.landed = false;
+    if (car.state !== 'racing') return;
+    this.emit({ type: 'land', car: car.index, x: car.x, y: car.y, speed: car.speed });
+    // A flight that ends far beyond the barrier (a long one off a bend) puts the car back on the road, as a reset would, rather
+    // than push it through the barrier for hundreds of units or take it for a car on another stretch of the track.
+    const loc = this.track.locate(car.x, car.y, car.seg, this.tmpLoc, true);
+    if (loc.dist > loc.barrier + FAR_LANDING) this.respawn(car, false);
   }
 
   private updateBeams(dt: number): void {
@@ -482,7 +516,7 @@ export class Race {
         continue;
       }
       for (const car of this.cars) {
-        if (car.state !== 'racing') continue;
+        if (car.state !== 'racing' || car.air > 0) continue;
         const dx = car.x - p.x;
         const dy = car.y - p.y;
         if (dx * dx + dy * dy > 36 * 36) continue;
@@ -512,14 +546,17 @@ export class Race {
     car.wreckTimer = source === 'plasma' ? PLASMA_WRECK_TIME : WRECK_TIME;
     car.hp = 0;
     car.wrecks++;
-    // The tires go up in the explosion with everything else, and so do the shield and a burning canister.
+    // The tires go up in the explosion with everything else, and so do the shield, a burning canister and a jump in progress.
     car.terrain = 0;
     car.shield = 0;
     car.nitroTime = 0;
+    car.air = 0;
+    car.landed = false;
     car.input.front = false;
     car.input.rear = false;
     car.input.mine = false;
     car.input.nitro = false;
+    car.input.jump = false;
     const killer = by >= 0 && by !== car.index ? this.cars[by] : undefined;
     if (killer) {
       killer.kills++;
@@ -538,6 +575,7 @@ export class Race {
     car.place(this.tmpPt.x, this.tmpPt.y, this.tmpPt.angle);
     car.state = 'racing';
     car.spin = 0;
+    car.air = 0;
     car.invuln = 2.5;
     car.lastHitBy = -1;
     if (repair) car.hp = car.spec.maxHp * 0.65;
@@ -597,6 +635,7 @@ export class Race {
       cash: c.cash,
       lapsDone: Math.max(0, Math.min(this.laps, c.lap)),
       nitroLeft: c.nitro,
+      jumpsLeft: c.jumps,
     }));
   }
 }

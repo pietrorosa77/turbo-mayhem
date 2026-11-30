@@ -1,7 +1,7 @@
 import { clamp, wrapAngle } from '../core/math';
 import { Rng, hashInts } from '../core/rng';
-import { maxTurnRate, type Car } from './car';
-import type { WeaponId } from './data';
+import { launchVelocity, maxTurnRate, type Car } from './car';
+import { JUMP_TIME, NITRO_FADE, NITRO_SPEED, NITRO_TIME, SLOT_ORDER, type SlotId, type WeaponId } from './data';
 import { cornerSpeedLimit } from './planning';
 import type { Race } from './race';
 import { TrackLocation, TrackPoint } from './track';
@@ -16,6 +16,11 @@ const PLASMA_RESTRAINT = 0.35;
 const FRONT_RANGE: Partial<Record<WeaponId, number>> = { gun: 520, laser: 600, flame: 170, plasma: 780 };
 /** The same for the rear slot; bombs and the oil slick are for whoever is right behind. */
 const REAR_RANGE: Partial<Record<WeaponId, number>> = { gun: 480, laser: 560, flame: 170, plasma: 780, oil: 330 };
+
+/** The special equipment stays in the boot until the field has spread out a little (seconds into the race). */
+const SPECIALS_START = 6;
+/** Nitro is lit only where the road is open for this many track samples (20 units each) ahead, even at the speed nitro gives. */
+const NITRO_LOOK = 72;
 
 /** Half width of the corridor a target must be in to be worth a shot, `d` units away. */
 function aimCone(id: WeaponId, d: number): number {
@@ -39,12 +44,20 @@ function aimCone(id: WeaponId, d: number): number {
 
 export class AIDriver {
   private readonly rng: Rng;
+  /** Its own stream of luck for the special equipment, so what a driver does with its guns does not depend on what it has in the boot. */
+  private readonly luck: Rng;
+  private readonly landing = new TrackLocation();
+  private readonly landingPoint = new TrackPoint();
+  private readonly launch = { x: 0, y: 0 };
   private readonly look = new TrackPoint();
   private readonly mineLoc = new TrackLocation();
   private readonly startDelay: number;
   private tick = 0;
   private vTarget = 300;
   private speedCap = Infinity;
+  /** The slower car right in front, when there is one, and how far ahead it is: something a turbo jump could hop over. */
+  private blocker: Car | null = null;
+  private blockGap = Infinity;
   private avoidTimer = 0;
   private avoidLateral = 0;
   private stuckTime = 0;
@@ -57,15 +70,21 @@ export class AIDriver {
   private mineTimer: number;
   private mineGap = 0;
   private oilGap = 0;
+  /** Seconds before the next canister of nitro, or the next turbo jump, may go. */
+  private nitroGap = 0;
+  private jumpGap = 0;
 
   constructor(
     private readonly car: Car,
     private readonly race: Race,
   ) {
     this.rng = new Rng(hashInts(car.index, 0xa1d, car.number));
+    this.luck = new Rng(hashInts(car.index, 0x5bec, car.number));
     this.startDelay = this.rng.range(0.05, 0.45);
     this.mineTimer = this.rng.range(14, 34);
     this.mineGap = this.rng.range(8, 16);
+    this.nitroGap = this.luck.range(0, 6);
+    this.jumpGap = this.luck.range(2, 10);
   }
 
   update(dt: number): void {
@@ -74,8 +93,9 @@ export class AIDriver {
     inp.front = false;
     inp.rear = false;
     inp.mine = false;
-    // The computer cars have no nitro: it is something to buy.
+    // Nitro and the turbo jump are pressed for a single step when the driver decides to use one (see `useSpecials`).
     inp.nitro = false;
+    inp.jump = false;
     if (race.phase !== 'running' || car.state !== 'racing' || race.time < this.startDelay) {
       inp.throttle = 0;
       inp.brake = 0;
@@ -93,6 +113,7 @@ export class AIDriver {
     // Targets in a practice session don't shoot back unless asked to.
     const peaceful = race.practice !== null && !race.practice.fightBack;
     if (!peaceful && (this.tick + car.index * 3) % 8 === 0) this.decideWeapons(dt * 8, c, s);
+    if ((this.tick + car.index * 5) % 8 === 0) this.useSpecials(dt * 8, vf);
     this.holdFront -= dt;
     this.holdRear -= dt;
     this.holdMine -= dt;
@@ -165,7 +186,8 @@ export class AIDriver {
     let blocker: Car | null = null;
     let blockFx = Infinity;
     for (const o of race.cars) {
-      if (o === car) continue;
+      // A car in the air flies over whatever is below it, so it is no obstacle.
+      if (o === car || o.air > 0) continue;
       const dx = o.x - car.x;
       const dy = o.y - car.y;
       const fx = dx * c + dy * s;
@@ -179,6 +201,8 @@ export class AIDriver {
     }
 
     this.speedCap = Infinity;
+    this.blocker = blocker;
+    this.blockGap = blockFx;
     if (blocker) {
       this.dodge(blocker.loc.lateral, car.spec.radius + blocker.spec.radius + 30);
       if (blockFx < 70) {
@@ -219,16 +243,28 @@ export class AIDriver {
     this.avoidTimer = 0.55;
   }
 
+  /** What the speed plan can count on: the sideways grip corners may ask for, the braking, and how fast the car can swing round. */
+  private limits(): { gripEff: number; decel: number; yawLimit: number } {
+    const { car, race } = this;
+    const spec = car.spec;
+    const corner = 0.72 + 0.2 * car.ai.skill;
+    return {
+      gripEff: spec.grip * race.surface.roadGrip * corner,
+      decel: spec.brake * 0.72 * race.surface.roadGrip,
+      // A corner also cannot be taken faster than the car can swing round, however good the grip.
+      yawLimit: maxTurnRate(spec) * (0.8 + 0.12 * car.ai.skill),
+    };
+  }
+
   /** Fastest speed that still lets the car brake in time for every corner ahead. */
   private planSpeed(): number {
     const { car, race } = this;
     const spec = car.spec;
-    const corner = 0.72 + 0.2 * car.ai.skill;
-    const gripEff = spec.grip * race.surface.roadGrip * corner;
-    const decel = spec.brake * 0.72 * race.surface.roadGrip;
-    // A corner also cannot be taken faster than the car can swing round, however good the grip.
-    const yawLimit = maxTurnRate(spec) * (0.8 + 0.12 * car.ai.skill);
-    let target = cornerSpeedLimit(race.track, car.loc.seg, car.loc.s, gripEff, decel, spec.topSpeed * car.ai.speedMul * race.aiSpeed, 48, yawLimit);
+    const { gripEff, decel, yawLimit } = this.limits();
+    // A burning canister of nitro lets the car go faster, and the road is read from further ahead to be able to brake for it.
+    const burn = car.nitroTime > 0 ? Math.min(1, car.nitroTime / NITRO_FADE) : 0;
+    const top = spec.topSpeed * car.ai.speedMul * race.aiSpeed * (1 + (NITRO_SPEED - 1) * burn);
+    let target = cornerSpeedLimit(race.track, car.loc.seg, car.loc.s, gripEff, decel, top, burn > 0 ? 84 : 48, yawLimit);
 
     const human = race.nearestHuman(car.progress);
     if (human && !car.human && race.catchUp > 0) {
@@ -236,6 +272,130 @@ export class AIDriver {
       target *= 1 + clamp(gap / 2400, -1, 1) * race.catchUp;
     }
     return target;
+  }
+
+  /**
+   * The special equipment the computer drivers bought with their prize money. Nitro is lit on a long open stretch (more
+   * readily by a driver with cars to catch), the shield goes up when a weapon is about to hit, and a turbo jump hops over
+   * a slower car in the way. A person's car on autopilot never touches its own equipment, and the targets of a practice
+   * session have none.
+   */
+  private useSpecials(think: number, vf: number): void {
+    const { car, race } = this;
+    this.nitroGap -= think;
+    this.jumpGap -= think;
+    // Cars carry on round the track after the flag until the people have finished: what is left in the boot stays there.
+    if (car.human || car.finished || race.practice !== null || car.air > 0 || car.spin > 0 || race.time < SPECIALS_START) return;
+    this.raiseShield();
+    if (car.nitro > 0) this.lightNitro(vf);
+    if (car.jumps > 0) this.leap(vf);
+  }
+
+  private press(slot: SlotId): void {
+    if (slot === 'front') this.holdFront = 0.03;
+    else if (slot === 'rear') this.holdRear = 0.03;
+    else this.holdMine = 0.03;
+  }
+
+  /** The magnetic shield, when there is one in a weapon slot, ready to be raised. */
+  private shieldSlot(): SlotId | null {
+    const { car } = this;
+    for (const slot of SLOT_ORDER) {
+      if (car.weaponId(slot) === 'shield' && car.ammo[slot] > 0 && car.cooldown[slot] <= 0) return slot;
+    }
+    return null;
+  }
+
+  private raiseShield(): void {
+    const { car, luck } = this;
+    const slot = this.shieldSlot();
+    if (slot === null || car.shield > 0 || !this.threatened()) return;
+    // The best drivers are quick to react, the others may be a moment late.
+    if (luck.chance(0.5 + 0.45 * car.ai.skill)) this.press(slot);
+  }
+
+  /**
+   * Whether enough is about to hit the car to be worth a shield: one missile or plasma bolt that comes close, a bomb
+   * about to go off beside it, or a few bullets or a lick of flame. Beams from a laser come and go in a flash: no time to react.
+   */
+  private threatened(): boolean {
+    const { car, race } = this;
+    const reach = car.spec.radius + 26;
+    let danger = 0;
+    for (const p of race.projectiles) {
+      if (p.owner === car.index || p.kind === 'mine' || p.kind === 'oil') continue;
+      const rx = p.x - car.x;
+      const ry = p.y - car.y;
+      const vx = p.vx - car.vx;
+      const vy = p.vy - car.vy;
+      const v2 = vx * vx + vy * vy;
+      if (v2 < 1) continue;
+      // When it comes closest to the car, and how close that is.
+      const t = -(rx * vx + ry * vy) / v2;
+      if (t < 0 || t > 0.5) continue;
+      const mx = rx + vx * t;
+      const my = ry + vy * t;
+      // Missiles steer towards their target, so those that are after this car are the likeliest to find it.
+      const slack = p.kind === 'missile' ? (p.target === car.index ? 2.4 : 1) : p.kind === 'bomb' ? 3.2 : 1;
+      if (mx * mx + my * my > reach * reach * slack * slack) continue;
+      danger += p.kind === 'missile' || p.kind === 'plasma' || p.kind === 'bomb' ? 3 : 1;
+      if (danger >= 3) return true;
+    }
+    return false;
+  }
+
+  /** Lights a canister when the road ahead is open for long enough for it to count. */
+  private lightNitro(vf: number): void {
+    const { car, race, luck } = this;
+    const spec = car.spec;
+    if (car.nitroTime > 0 || this.nitroGap > 0 || this.speedCap < Infinity || car.slick > 0 || vf < spec.topSpeed * 0.7) return;
+    // Every corner within reach must still be one the car can brake for from the speed nitro would give it.
+    const { gripEff, decel, yawLimit } = this.limits();
+    const nitroTop = spec.topSpeed * car.ai.speedMul * race.aiSpeed * NITRO_SPEED;
+    const room = cornerSpeedLimit(race.track, car.loc.seg, car.loc.s, gripEff, decel, Infinity, NITRO_LOOK, yawLimit);
+    if (room < nitroTop * 0.92) return;
+    // The leader has the least to gain; everybody else has cars to catch, the more so on the last lap or with a person close by.
+    let want = car.position <= 1 ? 0.35 : 0.75;
+    if (car.lap >= race.laps - 1) want += 0.25;
+    if (race.humans.some((h) => h.car !== car && Math.abs(h.car.progress - car.progress) < 500)) want += 0.2;
+    want *= 0.6 + 0.4 * car.ai.skill;
+    if (!luck.chance(0.045 * want)) return;
+    car.input.nitro = true;
+    this.nitroGap = luck.range(NITRO_TIME + 5, NITRO_TIME + 14);
+  }
+
+  /**
+   * Takes off to hop a slower car that is in the way, when the flight would end on the road, facing the way the road
+   * goes and clear of the other cars. (Cutting a bend short is left to the people: on these tracks it saves a driver
+   * so little that it is not worth a charge.)
+   */
+  private leap(vf: number): void {
+    const { car, race, luck } = this;
+    const blocker = this.blocker;
+    if (this.jumpGap > 0 || blocker === null || this.blockGap > 140 || vf < 120 || vf - blocker.speed < 40 || car.slick > 0 || !luck.chance(0.6)) return;
+    const track = race.track;
+    const v = launchVelocity(car.vx, car.vy, car.angle, this.launch);
+    const chord = Math.hypot(v.x, v.y) * JUMP_TIME;
+    const ex = car.x + v.x * JUMP_TIME;
+    const ey = car.y + v.y * JUMP_TIME;
+    // Where the car would come down: the nearest bit of road to that spot, wherever on the track it is.
+    const land = track.locate(ex, ey, -1, this.landing);
+    if (land.dist > land.hw - 16) return;
+    let ahead = land.s - car.loc.s;
+    if (ahead < -track.length / 2) ahead += track.length;
+    else if (ahead > track.length / 2) ahead -= track.length;
+    // It has to come down further along the road, and facing the way the road goes, not across it or back.
+    if (ahead < chord * 0.6) return;
+    const road = track.pointAt(land.s, this.landingPoint);
+    if (Math.abs(wrapAngle(Math.atan2(v.y, v.x) - road.angle)) > 0.45) return;
+    for (const o of race.cars) {
+      if (o === car || o.state !== 'racing') continue;
+      const dx = o.x + o.vx * JUMP_TIME - ex;
+      const dy = o.y + o.vy * JUMP_TIME - ey;
+      if (dx * dx + dy * dy < 70 * 70) return;
+    }
+    car.input.jump = true;
+    this.jumpGap = luck.range(10, 24);
   }
 
   private decideWeapons(think: number, c: number, s: number): void {
@@ -270,10 +430,11 @@ export class AIDriver {
     }
 
     const restraint = (id: WeaponId): number => (id === 'plasma' ? PLASMA_RESTRAINT : 1);
-    if (front > 0 && car.ammo.front > 0 && rng.chance((0.03 + 0.13 * aggr) * front * restraint(fw))) {
+    // A shield in a weapon slot is held back for when something is about to hit (see `raiseShield`), not fired at targets.
+    if (fw !== 'shield' && front > 0 && car.ammo.front > 0 && rng.chance((0.03 + 0.13 * aggr) * front * restraint(fw))) {
       this.holdFront = fw === 'gun' ? rng.range(0.2, 0.55) : fw === 'flame' ? rng.range(0.3, 0.8) : 0.05;
     }
-    if (rear > 0 && car.ammo.rear > 0 && rng.chance((0.03 + 0.11 * aggr) * rear * restraint(rw))) {
+    if (rw !== 'shield' && rear > 0 && car.ammo.rear > 0 && rng.chance((0.03 + 0.11 * aggr) * rear * restraint(rw))) {
       if (rw === 'oil') {
         // One slick at a time: a second one right on top of the first would be wasted.
         if (this.oilGap <= 0) {
@@ -285,7 +446,7 @@ export class AIDriver {
       }
     }
 
-    if (car.ammo.mine > 0 && this.mineGap <= 0) {
+    if (car.mine !== 'shield' && car.ammo.mine > 0 && this.mineGap <= 0) {
       // Mines go down just ahead of a human who is chasing.
       const humanNear = race.humans.some((h) => {
         const gap = h.car === car ? -1 : car.progress - h.car.progress;

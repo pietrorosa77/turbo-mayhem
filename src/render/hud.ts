@@ -1,7 +1,7 @@
 import { clamp } from '../core/math';
 import type { ControlLabels } from '../core/controls';
 import type { Car } from '../game/car';
-import { ALL_TERRAIN_TIME, FIELD_SIZE, MAX_NITRO, NITRO_TIME, SLOT_NAMES, SLOT_ORDER, WEAPONS, shieldDuration } from '../game/data';
+import { ALL_TERRAIN_TIME, FIELD_SIZE, JUMP_TIME, MAX_JUMPS, MAX_NITRO, NITRO_TIME, SLOT_NAMES, SLOT_ORDER, WEAPONS, shieldDuration } from '../game/data';
 import type { Race } from '../game/race';
 import { SPECIAL_RIM_COLOR, drawEquipmentIcon, drawWeaponIcon } from './sprites';
 import type { TrackView } from './trackView';
@@ -130,11 +130,14 @@ export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
   }
   drawSpeedometer(ctx, H, k, focus);
   drawBadges(ctx, H, k, s);
-  drawNitro(ctx, W, H, k, focus, s.time, s.keys.nitro, race.practice !== null);
+  const practice = race.practice !== null;
+  const specials = specialsOf(focus, practice);
+  if (specials.nitro) drawNitro(ctx, W, H, k, focus, s.time, s.keys.nitro, practice, 0);
+  if (specials.jump) drawJump(ctx, W, H, k, focus, s.time, s.keys.jump, practice, specials.nitro ? 1 : 0);
   drawWeapons(ctx, W, H, k, focus, s.time, s.keys);
   if (!race.practice) drawCash(ctx, W, k, focus, race);
   drawFeed(ctx, W, k, s.feed);
-  if (s.showHints) drawHints(ctx, W, H, k, s.keys, race.practice !== null, focus);
+  if (s.showHints) drawHints(ctx, W, H, k, s.keys, practice, focus);
   if (s.skipHint) outlined(ctx, 'PRESS  ENTER  FOR  RESULTS', W / 2, H - 170 * k, 20 * k, '#ffe08a');
   else if (s.waiting) outlined(ctx, 'FINISHED  -  WAITING  FOR  THE  OTHERS', W / 2, H - 170 * k, 17 * k, '#ffe08a');
   if (s.banner) drawBanner(ctx, W, H, k, s.banner);
@@ -334,6 +337,7 @@ export const TIRE_COLOR = SPECIAL_RIM_COLOR;
 /** The colour of the magnetic shield and of its bubble. */
 export const SHIELD_COLOR = '#59e0ff';
 const NITRO_COLOR = '#6fd2ff';
+const JUMP_COLOR = '#9bff6a';
 
 /** The special wheels, shown while the car is off the road and they are doing their job. */
 function drawWheelsBadge(ctx: CanvasRenderingContext2D, x: number, bottom: number, k: number): number {
@@ -491,15 +495,25 @@ function drawWeapons(ctx: CanvasRenderingContext2D, W: number, H: number, k: num
   }
 }
 
-/** The nitro gauge, to the left of the weapons: how many canisters are left, and how much of the one that is burning. */
-function drawNitro(ctx: CanvasRenderingContext2D, W: number, H: number, k: number, car: Car, time: number, key: string, practice: boolean): void {
-  // Only those who brought nitro get a gauge; it stays for the whole race so the HUD does not shift when the last one goes.
-  if (car.nitroStart <= 0 && !practice) return;
+/**
+ * The gauges of the special equipment, in a row to the left of the weapons. Only those who brought nitro or turbo jumps
+ * get a gauge, and it stays for the whole race so the HUD does not shift when the last one goes.
+ */
+function specialsOf(car: Car, practice: boolean): { nitro: boolean; jump: boolean } {
+  return { nitro: car.nitroStart > 0 || practice, jump: car.jumpsStart > 0 || practice };
+}
+
+/** Where the gauge in place `slot` of that row starts: the first one is next to the weapons. */
+function specialX(W: number, k: number, slot: number): number {
+  const weapons = SLOT_ORDER.length * 118 * k + (SLOT_ORDER.length - 1) * 8 * k;
+  return W - weapons - 16 * k - (slot + 1) * (8 * k + 96 * k);
+}
+
+/** The nitro gauge: how many canisters are left, and how much of the one that is burning. */
+function drawNitro(ctx: CanvasRenderingContext2D, W: number, H: number, k: number, car: Car, time: number, key: string, practice: boolean, slot: number): void {
   const bw = 96 * k;
   const bh = 88 * k;
-  const gap = 8 * k;
-  const weapons = SLOT_ORDER.length * 118 * k + (SLOT_ORDER.length - 1) * gap;
-  const x = W - weapons - 16 * k - gap - bw;
+  const x = specialX(W, k, slot);
   const y = H - bh - 16 * k;
   const burning = car.nitroTime > 0;
   const stock = practice ? MAX_NITRO : car.nitro;
@@ -522,6 +536,37 @@ function drawNitro(ctx: CanvasRenderingContext2D, W: number, H: number, k: numbe
   ctx.fillStyle = 'rgba(255,255,255,0.15)';
   ctx.fillRect(x + 10 * k, y + bh - 24 * k, bw - 20 * k, 4 * k);
   ctx.fillStyle = burning ? '#ffc866' : empty ? '#ff6b6b' : NITRO_COLOR;
+  ctx.fillRect(x + 10 * k, y + bh - 24 * k, (bw - 20 * k) * frac, 4 * k);
+  if (empty && Math.floor(time * 3) % 2 === 0) text(ctx, 'EMPTY', x + bw / 2, y + 74 * k, 11 * k, '#ff6b6b', 'center');
+}
+
+/** The turbo jump gauge: how many jumps are left, and how long the car has left in the air. */
+function drawJump(ctx: CanvasRenderingContext2D, W: number, H: number, k: number, car: Car, time: number, key: string, practice: boolean, slot: number): void {
+  const bw = 96 * k;
+  const bh = 88 * k;
+  const x = specialX(W, k, slot);
+  const y = H - bh - 16 * k;
+  const flying = car.air > 0;
+  const stock = practice ? MAX_JUMPS : car.jumps;
+  const empty = stock <= 0 && !flying;
+  panel(ctx, x, y, bw, bh, 12 * k, empty ? 0.7 : 0.55);
+  if (flying) {
+    ctx.strokeStyle = 'rgba(190,255,150,0.95)';
+    ctx.lineWidth = 2 * k;
+    ctx.beginPath();
+    ctx.roundRect(x, y, bw, bh, 12 * k);
+    ctx.stroke();
+  }
+  keyChip(ctx, k, key, x, y);
+
+  drawEquipmentIcon(ctx, 'jump', x + 28 * k, y + 52 * k, 34 * k, empty ? '#7a7f8c' : flying ? '#e8ffd0' : JUMP_COLOR);
+  text(ctx, practice ? '∞' : String(stock), x + bw - 10 * k, y + 56 * k, 28 * k, empty ? '#ff6b6b' : '#ffffff', 'right');
+  text(ctx, flying ? 'AIRBORNE' : 'TURBO JUMP', x + 10 * k, y + bh - 8 * k, 10.5 * k, flying ? '#e8ffd0' : 'rgba(255,255,255,0.7)', 'left', '700', false);
+
+  const frac = flying ? clamp(car.air / JUMP_TIME, 0, 1) : clamp(stock / MAX_JUMPS, 0, 1);
+  ctx.fillStyle = 'rgba(255,255,255,0.15)';
+  ctx.fillRect(x + 10 * k, y + bh - 24 * k, bw - 20 * k, 4 * k);
+  ctx.fillStyle = flying ? '#e8ffd0' : empty ? '#ff6b6b' : JUMP_COLOR;
   ctx.fillRect(x + 10 * k, y + bh - 24 * k, (bw - 20 * k) * frac, 4 * k);
   if (empty && Math.floor(time * 3) % 2 === 0) text(ctx, 'EMPTY', x + bw / 2, y + 74 * k, 11 * k, '#ff6b6b', 'center');
 }
@@ -556,6 +601,7 @@ function drawHints(ctx: CanvasRenderingContext2D, W: number, H: number, k: numbe
     `${keys.rear} REAR GUN`,
     `${keys.mine} DROP ${WEAPONS[car.mine].name.toUpperCase()}`,
     ...(car.nitroStart > 0 || practice ? [`${keys.nitro} NITRO`] : []),
+    ...(car.jumpsStart > 0 || practice ? [`${keys.jump} JUMP`] : []),
     ...(practice ? ['ENTER CHANGE WEAPONS'] : []),
   ];
   ctx.font = `700 ${13 * k}px ${FONT}`;

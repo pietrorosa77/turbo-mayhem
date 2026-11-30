@@ -119,13 +119,13 @@ describe('which keys can be chosen', () => {
 });
 
 describe('the actions of four players', () => {
-  it('are the nine driving actions for each player and three shared ones', () => {
-    expect(DRIVE_ACTIONS).toHaveLength(9);
+  it('are the ten driving actions for each player and three shared ones', () => {
+    expect(DRIVE_ACTIONS).toHaveLength(10);
     expect(SYSTEM_ACTIONS).toEqual(['pause', 'mute', 'fps']);
     expect(BIND_ACTIONS).toHaveLength(MAX_PLAYERS * DRIVE_ACTIONS.length + SYSTEM_ACTIONS.length);
     expect(new Set(BIND_ACTIONS).size).toBe(BIND_ACTIONS.length);
     // Player 1 and the shared actions come first, and every action an older version saved is still there.
-    expect(BIND_ACTIONS.slice(0, 12)).toEqual([...DRIVE_ACTIONS, ...SYSTEM_ACTIONS]);
+    expect(BIND_ACTIONS.slice(0, 13)).toEqual([...DRIVE_ACTIONS, ...SYSTEM_ACTIONS]);
     for (const action of Object.keys(LEGACY)) expect(BIND_ACTIONS).toContain(action);
   });
 
@@ -137,6 +137,7 @@ describe('the actions of four players', () => {
     expect(partsOf('front')).toEqual({ player: 0, action: 'front' });
     expect(partsOf('front3')).toEqual({ player: 2, action: 'front' });
     expect(partsOf('nitro2')).toEqual({ player: 1, action: 'nitro' });
+    expect(partsOf('jump3')).toEqual({ player: 2, action: 'jump' });
     expect(partsOf('reset4')).toEqual({ player: 3, action: 'reset' });
     expect(partsOf('pause')).toEqual({ player: -1, action: 'pause' });
     for (const id of BIND_ACTIONS) {
@@ -145,15 +146,16 @@ describe('the actions of four players', () => {
     }
   });
 
-  it('list the nine actions of one player in screen order', () => {
+  it('list the ten actions of one player in screen order', () => {
     expect(playerActions(0)).toEqual(DRIVE_ACTIONS);
-    expect(playerActions(1)).toEqual(['accel2', 'brake2', 'steerL2', 'steerR2', 'front2', 'rear2', 'mine2', 'nitro2', 'reset2']);
+    expect(playerActions(1)).toEqual(['accel2', 'brake2', 'steerL2', 'steerR2', 'front2', 'rear2', 'mine2', 'nitro2', 'jump2', 'reset2']);
   });
 
   it('are called the same for everyone, with the number only for players 2 to 4', () => {
     expect(actionLabel('front')).toBe('FRONT WEAPON');
     expect(actionLabel('front3')).toBe('P3 FRONT WEAPON');
     expect(actionLabel('nitro4')).toBe('P4 NITRO');
+    expect(actionLabel('jump2')).toBe('P2 TURBO JUMP');
     expect(actionLabel('pause')).toBe('PAUSE');
     for (const id of BIND_ACTIONS) expect(actionLabel(id).length).toBeGreaterThan(0);
   });
@@ -165,8 +167,9 @@ describe('the default keys', () => {
     for (const action of BIND_ACTIONS) expect(DEFAULT_BINDINGS[action]).toHaveLength(1);
   });
 
-  it('give every player a nitro key of their own', () => {
+  it('give every player a nitro key and a turbo jump key of their own', () => {
     expect([0, 1, 2, 3].map((p) => DEFAULT_BINDINGS[slotAction(p, 'nitro')])).toEqual([['Space'], ['g'], ['h'], ['NumpadAdd']]);
+    expect([0, 1, 2, 3].map((p) => DEFAULT_BINDINGS[slotAction(p, 'jump')])).toEqual([['b'], ['n'], ['y'], ['NumpadSubtract']]);
   });
 
   it('can be handed out without anyone changing the originals', () => {
@@ -181,31 +184,33 @@ describe('the default keys', () => {
     expect(actionOf(DEFAULT_BINDINGS, 'w')).toBe('accel2');
     expect(actionOf(DEFAULT_BINDINGS, 'l')).toBe('steerR3');
     expect(actionOf(DEFAULT_BINDINGS, 'Numpad8')).toBe('accel4');
-    expect(actionOf(DEFAULT_BINDINGS, 'b')).toBeUndefined();
+    expect(actionOf(DEFAULT_BINDINGS, 'b')).toBe('jump');
+    expect(actionOf(DEFAULT_BINDINGS, 'Digit1')).toBeUndefined();
     expect(bindingLabel(DEFAULT_BINDINGS, 'accel')).toBe('↑');
     expect(bindingLabel(DEFAULT_BINDINGS, 'mine')).toBe('C');
     expect(bindingLabel(DEFAULT_BINDINGS, 'accel2')).toBe('W');
     expect(bindingLabel(DEFAULT_BINDINGS, 'accel4')).toBe('NUM 8');
+    expect(bindingLabel(DEFAULT_BINDINGS, 'jump4')).toBe('NUM -');
   });
 });
 
 describe('choosing a key', () => {
   it('puts a free key in place of the old one', () => {
-    const result = bindKey(DEFAULT_BINDINGS, 'front', 0, 'b');
+    const result = bindKey(DEFAULT_BINDINGS, 'front', 0, 'Digit1');
     expect(result).toMatchObject({ ok: true, note: null });
     if (!result.ok) return;
-    expect(result.bindings.front).toEqual(['b']);
+    expect(result.bindings.front).toEqual(['Digit1']);
     expect(actionOf(result.bindings, 'z')).toBeUndefined();
     expectConsistent(result.bindings);
   });
 
   it('adds a second key, and replaces the second key once there are two', () => {
-    const two = bound(DEFAULT_BINDINGS, 'front', 1, 'b');
-    expect(two.front).toEqual(['z', 'b']);
-    expect(bound(DEFAULT_BINDINGS, 'front', 5, 'b').front).toEqual(['z', 'b']);
-    expect(bound(two, 'front', 1, 'n').front).toEqual(['z', 'n']);
+    const two = bound(DEFAULT_BINDINGS, 'front', 1, 'Digit1');
+    expect(two.front).toEqual(['z', 'Digit1']);
+    expect(bound(DEFAULT_BINDINGS, 'front', 5, 'Digit1').front).toEqual(['z', 'Digit1']);
+    expect(bound(two, 'front', 1, 'Digit2').front).toEqual(['z', 'Digit2']);
     // There is no third key: asking for one replaces the second.
-    expect(bound(two, 'front', 2, 'n').front).toEqual(['z', 'n']);
+    expect(bound(two, 'front', 2, 'Digit2').front).toEqual(['z', 'Digit2']);
   });
 
   it('swaps places with the action that had the key', () => {
@@ -235,17 +240,17 @@ describe('choosing a key', () => {
   });
 
   it('takes a key from an action that has another one to spare', () => {
-    const base = bound(DEFAULT_BINDINGS, 'rear', 1, 'b');
-    const result = bindKey(base, 'front', 1, 'b');
+    const base = bound(DEFAULT_BINDINGS, 'rear', 1, 'Digit1');
+    const result = bindKey(base, 'front', 1, 'Digit1');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.bindings.front).toEqual(['z', 'b']);
+    expect(result.bindings.front).toEqual(['z', 'Digit1']);
     expect(result.bindings.rear).toEqual(['x']);
     expect(result.note).toMatch(/taken from REAR WEAPON/);
     expectConsistent(result.bindings);
 
-    const other = bound(DEFAULT_BINDINGS, 'front2', 1, 'n');
-    const fromSecond = bindKey(other, 'front', 1, 'n');
+    const other = bound(DEFAULT_BINDINGS, 'front2', 1, 'Digit2');
+    const fromSecond = bindKey(other, 'front', 1, 'Digit2');
     expect(fromSecond.ok && fromSecond.note).toMatch(/taken from P2 FRONT WEAPON/);
     expect(fromSecond.ok && fromSecond.bindings.front2).toEqual(['q']);
   });
@@ -261,9 +266,9 @@ describe('choosing a key', () => {
   });
 
   it("only reorders the keys when the key is already one of the action's own", () => {
-    const two = bound(DEFAULT_BINDINGS, 'front', 1, 'b');
-    expect(bound(two, 'front', 0, 'b').front).toEqual(['b', 'z']);
-    expect(bound(two, 'front', 1, 'z').front).toEqual(['b', 'z']);
+    const two = bound(DEFAULT_BINDINGS, 'front', 1, 'Digit1');
+    expect(bound(two, 'front', 0, 'Digit1').front).toEqual(['Digit1', 'z']);
+    expect(bound(two, 'front', 1, 'z').front).toEqual(['Digit1', 'z']);
     // Nothing to change: the same map comes back.
     expect(bound(DEFAULT_BINDINGS, 'front', 0, 'z')).toBe(DEFAULT_BINDINGS);
     expect(bound(DEFAULT_BINDINGS, 'front', 1, 'z')).toBe(DEFAULT_BINDINGS);
@@ -281,7 +286,7 @@ describe('choosing a key', () => {
       Object.fromEntries(BIND_ACTIONS.map((a) => [a, Object.freeze([...DEFAULT_BINDINGS[a]])])),
     ) as KeyBindings;
     expect(bindKey(frozen, 'front', 0, 'x').ok).toBe(true);
-    expect(bindKey(frozen, 'front', 1, 'b').ok).toBe(true);
+    expect(bindKey(frozen, 'front', 1, 'Digit1').ok).toBe(true);
     expect(bindKey(frozen, 'accel', 0, 'w').ok).toBe(true);
     expect(frozen.front).toEqual(['z']);
     expect(frozen.rear).toEqual(['x']);
@@ -313,11 +318,11 @@ describe('choosing a key', () => {
 
 describe('removing a key', () => {
   it('drops the chosen key of an action that has two', () => {
-    const two = bound(DEFAULT_BINDINGS, 'front', 1, 'b');
+    const two = bound(DEFAULT_BINDINGS, 'front', 1, 'Digit1');
     const result = clearKey(two, 'front', 1);
     expect(result.ok && result.bindings.front).toEqual(['z']);
     const first = clearKey(two, 'front', 0);
-    expect(first.ok && first.bindings.front).toEqual(['b']);
+    expect(first.ok && first.bindings.front).toEqual(['Digit1']);
   });
 
   it('never leaves an action without a key', () => {
@@ -331,11 +336,17 @@ describe('removing a key', () => {
 });
 
 describe('keys read back from storage', () => {
-  const custom = bound(bound(DEFAULT_BINDINGS, 'accel', 0, 'n'), 'brake2', 1, 'y');
+  const custom = bound(bound(DEFAULT_BINDINGS, 'accel', 0, 'Digit2'), 'brake2', 1, 'Digit3');
   const stored = (map: KeyBindings): Record<string, unknown> => JSON.parse(JSON.stringify(map));
+  /** What the version that had nitro but no turbo jump saved. */
+  const beforeJump = (map: KeyBindings): Record<string, unknown> => {
+    const old = stored(map);
+    for (const player of [0, 1, 2, 3]) delete old[slotAction(player, 'jump')];
+    return old;
+  };
   /** What the version that had four players but no nitro saved. */
   const beforeNitro = (map: KeyBindings): Record<string, unknown> => {
-    const old = stored(map);
+    const old = beforeJump(map);
     for (const player of [0, 1, 2, 3]) delete old[slotAction(player, 'nitro')];
     return old;
   };
@@ -365,14 +376,17 @@ describe('keys read back from storage', () => {
       broken({ accel2: undefined }),
       broken({ reset4: [] }),
       broken({ mine3: ['Enter'] }),
-      // Nitro keys that are missing, or not usable, once any of them is there.
+      // Nitro and jump keys that are missing, or not usable, once any of them is there.
       broken({ nitro: undefined }),
       broken({ nitro3: [] }),
+      broken({ jump: undefined }),
+      broken({ jump3: [] }),
       // The same key on two actions, of one player or of two.
-      broken({ front: ['n'] }),
-      broken({ front: ['b', 'b'] }),
-      broken({ front4: ['n'] }),
-      broken({ nitro2: ['n'] }),
+      broken({ front: ['Digit2'] }),
+      broken({ front: ['Digit1', 'Digit1'] }),
+      broken({ front4: ['Digit2'] }),
+      broken({ nitro2: ['Digit2'] }),
+      broken({ jump4: ['Digit3'] }),
     ]) {
       expect(sanitizeBindings(value)).toEqual(DEFAULT_BINDINGS);
     }
@@ -382,12 +396,41 @@ describe('keys read back from storage', () => {
     expect(sanitizeBindings({ ...stored(custom), turbo: ['t'] })).toEqual(custom);
   });
 
-  it('from the version with four players but no nitro keep every key and give nitro its own', () => {
+  it('from the version with nitro but no turbo jump keep every key and give the jump its own', () => {
+    const old = beforeJump(custom);
+    const upgraded = sanitizeBindings(old);
+    expectConsistent(upgraded);
+    for (const action of Object.keys(old)) expect(upgraded[action as BindAction], action).toEqual(old[action]);
+    expect([0, 1, 2, 3].map((p) => upgraded[slotAction(p, 'jump')])).toEqual([['b'], ['n'], ['y'], ['NumpadSubtract']]);
+    expect(sanitizeBindings(beforeJump(DEFAULT_BINDINGS))).toEqual(DEFAULT_BINDINGS);
+  });
+
+  it('from the version with no jump look for a spare key when the one the jump would get is in use', () => {
+    // Player 1 put the front weapon on B (the jump went to Z) and player 3 the accelerator on N (player 2's jump went to I).
+    const old = beforeJump(bound(bound(DEFAULT_BINDINGS, 'front', 0, 'b'), slotAction(2, 'accel'), 0, 'n'));
+    const upgraded = sanitizeBindings(old);
+    expectConsistent(upgraded);
+    for (const action of Object.keys(old)) expect(upgraded[action as BindAction], action).toEqual(old[action]);
+    // Players 3 and 4 keep their default jump keys; the first letters nobody uses are I (player 3's accelerator let go of it) and Z.
+    expect(upgraded.jump).toEqual(['i']);
+    expect(upgraded.jump2).toEqual(['z']);
+    expect(upgraded.jump3).toEqual(['y']);
+    expect(upgraded.jump4).toEqual(['NumpadSubtract']);
+  });
+
+  it('from the version with no jump are refused when damaged', () => {
+    for (const patch of [{ accel: [] }, { accel: ['Escape'] }, { front: ['x'] }, { reset4: undefined }, { mute: 'm' }, { nitro3: [] }]) {
+      expect(sanitizeBindings({ ...beforeJump(DEFAULT_BINDINGS), ...patch })).toEqual(DEFAULT_BINDINGS);
+    }
+  });
+
+  it('from the version with four players but no nitro keep every key and give nitro and the jump their own', () => {
     const old = beforeNitro(custom);
     const upgraded = sanitizeBindings(old);
     expectConsistent(upgraded);
     for (const action of Object.keys(old)) expect(upgraded[action as BindAction], action).toEqual(old[action]);
     expect([0, 1, 2, 3].map((p) => upgraded[slotAction(p, 'nitro')])).toEqual([['Space'], ['g'], ['h'], ['NumpadAdd']]);
+    expect([0, 1, 2, 3].map((p) => upgraded[slotAction(p, 'jump')])).toEqual([['b'], ['n'], ['y'], ['NumpadSubtract']]);
     expect(sanitizeBindings(beforeNitro(DEFAULT_BINDINGS))).toEqual(DEFAULT_BINDINGS);
   });
 
@@ -397,11 +440,12 @@ describe('keys read back from storage', () => {
     const upgraded = sanitizeBindings(old);
     expectConsistent(upgraded);
     for (const action of Object.keys(old)) expect(upgraded[action as BindAction], action).toEqual(old[action]);
-    // The first letter nobody uses is B, and the next is E, which player 2's rear weapon let go of.
-    expect(upgraded.nitro).toEqual(['b']);
-    expect(upgraded.nitro2).toEqual(['e']);
+    // The jumps keep their defaults, then the first letter nobody uses is E (player 2's rear weapon let go of it) and the next is Z.
+    expect(upgraded.nitro).toEqual(['e']);
+    expect(upgraded.nitro2).toEqual(['z']);
     expect(upgraded.nitro3).toEqual(['h']);
     expect(upgraded.nitro4).toEqual(['NumpadAdd']);
+    expect([0, 1, 2, 3].map((p) => upgraded[slotAction(p, 'jump')])).toEqual([['b'], ['n'], ['y'], ['NumpadSubtract']]);
   });
 
   it('from the version with no nitro are refused when damaged', () => {
@@ -426,12 +470,14 @@ describe('keys read back from storage', () => {
     expect(upgraded.front2).toEqual(['q']);
     expect(upgraded.accel3).toEqual(['i']);
     expect(upgraded.nitro4).toEqual(['NumpadAdd']);
+    expect(upgraded.jump).toEqual(['b']);
+    expect(upgraded.jump4).toEqual(['NumpadSubtract']);
     expect(upgraded.reset4).toEqual(['NumpadDecimal']);
   });
 
   it('from the version with one player keep second keys when there is room and drop them when not', () => {
-    const upgraded = sanitizeBindings({ ...LEGACY, front: ['z', 'b'] });
-    expect(upgraded.front).toEqual(['z', 'b']);
+    const upgraded = sanitizeBindings({ ...LEGACY, front: ['z', 'Digit1'] });
+    expect(upgraded.front).toEqual(['z', 'Digit1']);
     expectConsistent(upgraded);
     // The second key is player 2's only key for accelerating, which cannot be taken away.
     const clash = sanitizeBindings({ ...LEGACY, accel: ['ArrowUp', 'w'] });
@@ -473,7 +519,7 @@ describe('keys in the saved settings', () => {
 
   it('come back as they were saved', () => {
     store(undefined);
-    const keys = bound(bound(defaultBindings(), 'steerL', 0, 'n'), slotAction(1, 'steerR'), 0, 'y');
+    const keys = bound(bound(defaultBindings(), 'steerL', 0, 'Digit2'), slotAction(1, 'steerR'), 0, 'Digit3');
     saveSettings({ ...DEFAULT_SETTINGS, keys });
     expect(loadSettings().keys).toEqual(keys);
   });

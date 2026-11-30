@@ -160,7 +160,7 @@ describe('nitro', () => {
     expect(car.speed).toBeLessThan(before * 0.75);
   });
 
-  it('is never used by the computer drivers, who do not get any', () => {
+  it('is not used by a person’s car on autopilot, nor by computer drivers who have none', () => {
     const { race } = nitroRace(5);
     while (race.phase === 'countdown') race.step(SIM_DT);
     const events: RaceEvent[] = [];

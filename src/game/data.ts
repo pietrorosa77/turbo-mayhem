@@ -550,10 +550,19 @@ export const NITRO_ACCEL = 3;
 export const NITRO_SPEED = 1.5;
 /** The last part of a burn dies away instead of cutting off. */
 export const NITRO_FADE = 0.7;
+/** A turbo jump: the car leaps off the ground, over rivals, mines and corners. What a charge costs, and how many a car holds. */
+export const JUMP_PRICE = 700;
+export const MAX_JUMPS = 5;
+/** Seconds in the air. The car flies on the way it was going, so a jump is as long as its speed times this. */
+export const JUMP_TIME = 0.9;
+/** The turbo kick at take-off: the car leaves this much faster, and never slower than JUMP_MIN_SPEED (units per second). */
+export const JUMP_BOOST = 1.08;
+export const JUMP_MIN_SPEED = 330;
 /** The special equipment as the garage names it. */
 export const EQUIPMENT = {
   wheels: { name: 'All-Terrain Wheels', blurb: 'Grass, sand and mud grip like tarmac, for good: leaving the track never slows you down.' },
   nitro: { name: 'Nitro', blurb: `A massive push for ${NITRO_TIME} seconds. A canister each, ${MAX_NITRO} at most.` },
+  jump: { name: 'Turbo Jump', blurb: `A turbo leap of ${JUMP_TIME} seconds over rivals, mines and corners. A charge each, ${MAX_JUMPS} at most.` },
 } as const;
 /** What the "pietro" cheat gives. Any balance at or above INFINITE_MONEY_SHOWN is displayed as infinity. */
 export const INFINITE_MONEY = 1e15;
@@ -577,8 +586,10 @@ export interface DifficultyDef {
   blurb: string;
   /** Multiplier on AI speed and cornering commitment. */
   aiSpeed: number;
-  aiLevelBase: number;
-  aiLevelPerRound: number;
+  /** How much of the money a computer driver wins (prizes, cash, bounties) it gets to spend in the garage. */
+  aiBudget: number;
+  /** The cash a computer driver starts a season with. */
+  aiStart: number;
   /** Max rubber-banding speed adjustment (fraction). */
   catchUp: number;
   aggression: number;
@@ -587,15 +598,15 @@ export interface DifficultyDef {
 export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
   easy: {
     id: 'easy', name: 'Rookie', blurb: 'Relaxed opponents. A good place to learn the tracks.',
-    aiSpeed: 0.92, aiLevelBase: 0, aiLevelPerRound: 0.28, catchUp: 0.02, aggression: 0.55,
+    aiSpeed: 0.92, aiBudget: 0.55, aiStart: 0, catchUp: 0.02, aggression: 0.55,
   },
   normal: {
     id: 'normal', name: 'Pro', blurb: 'Competitive opponents that fight back.',
-    aiSpeed: 0.97, aiLevelBase: 0.3, aiLevelPerRound: 0.4, catchUp: 0.04, aggression: 0.8,
+    aiSpeed: 0.97, aiBudget: 1.0, aiStart: 600, catchUp: 0.04, aggression: 0.8,
   },
   hard: {
     id: 'hard', name: 'Legend', blurb: 'Ruthless opponents that upgrade fast.',
-    aiSpeed: 1.0, aiLevelBase: 1.0, aiLevelPerRound: 0.5, catchUp: 0.05, aggression: 1.0,
+    aiSpeed: 1.0, aiBudget: 1.6, aiStart: START_MONEY, catchUp: 0.05, aggression: 1.0,
   },
 };
 

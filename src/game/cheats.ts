@@ -1,5 +1,5 @@
 import type { PlayerProfile } from './championship';
-import { INFINITE_MONEY, MAX_NITRO, MAX_UPGRADE_LEVEL, MAX_WEAPON_LEVEL, UPGRADE_ORDER, WEAPON_ORDER } from './data';
+import { INFINITE_MONEY, MAX_JUMPS, MAX_NITRO, MAX_UPGRADE_LEVEL, MAX_WEAPON_LEVEL, UPGRADE_ORDER, WEAPON_ORDER } from './data';
 
 export type Cheat = 'money' | 'maxed';
 
@@ -8,7 +8,7 @@ const CHEAT_NAMES = new Map<string, Cheat>([
   // Unlimited money: everything in the garage is free.
   ['pietro', 'money'],
   // A fully upgraded car: every upgrade at the top level, every weapon (the shield too) owned at the top level,
-  // the special wheels, and a boot full of nitro.
+  // the special wheels, and a boot full of nitro and turbo jumps.
   ['champion', 'maxed'],
 ]);
 
@@ -31,6 +31,7 @@ export function applyCheat(player: PlayerProfile, fresh: boolean): void {
       for (const id of WEAPON_ORDER) player.weapons[id] = MAX_WEAPON_LEVEL;
       player.wheels = true;
       player.nitro = MAX_NITRO;
+      player.jumps = MAX_JUMPS;
       if (fresh) {
         player.front = 'missile';
         player.rear = 'bomb';

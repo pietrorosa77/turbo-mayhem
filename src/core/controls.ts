@@ -10,11 +10,12 @@ export interface ControlLabels {
   rear: string;
   mine: string;
   nitro: string;
+  jump: string;
   reset: string;
 }
 
-/** The game pad layout: triggers for the pedals, the stick to steer, the face buttons for the weapons, the bumper for nitro. */
-export const PAD_LABELS: ControlLabels = { accel: 'RT', brake: 'LT', steer: 'L-STICK', front: 'X', rear: 'Y', mine: 'B', nitro: 'RB', reset: 'BACK' };
+/** The game pad layout: triggers for the pedals, the stick to steer, the face buttons for the weapons, the bumpers for nitro and the jump. */
+export const PAD_LABELS: ControlLabels = { accel: 'RT', brake: 'LT', steer: 'L-STICK', front: 'X', rear: 'Y', mine: 'B', nitro: 'RB', jump: 'LB', reset: 'BACK' };
 
 export function keyLabels(keys: KeyBindings, player: number): ControlLabels {
   const label = (action: DriveAction): string => bindingLabel(keys, slotAction(player, action));
@@ -26,6 +27,7 @@ export function keyLabels(keys: KeyBindings, player: number): ControlLabels {
     rear: label('rear'),
     mine: label('mine'),
     nitro: label('nitro'),
+    jump: label('jump'),
     reset: label('reset'),
   };
 }

@@ -197,6 +197,7 @@ export class App implements AppApi {
       k.rear = i.isDown(p, 'rear') || !!pad?.has('rear');
       k.mine = i.isDown(p, 'mine') || !!pad?.has('mine');
       k.nitro = i.isDown(p, 'nitro') || !!pad?.has('nitro');
+      k.jump = i.isDown(p, 'jump') || !!pad?.has('jump');
       // The stick only takes over steering while it is moved, so the keys still work for the same player.
       const steer = this.pads.stateOf(p)?.steer ?? 0;
       k.stick = steer !== 0 ? steer : null;

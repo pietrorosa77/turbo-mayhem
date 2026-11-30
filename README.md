@@ -26,7 +26,8 @@ No assets, no external services and no runtime dependencies: all graphics and so
 - **Three ways to play**: the **championship** (a season of 4 to 10 races, 15 cars on the grid, points for the final standings and prize money for every finishing position), a **single race** on the track, laps and budget you choose, and **practice**, an endless session with every weapon to try on the computer cars.
 - **A new track every race**: procedurally generated circuits in five themes (grass, desert, ice, lava and neon city).
 - **Combat**: machine guns, lasers, a flamethrower, homing missiles, bombs, an oil slick, mines and the **plasma cannon** that destroys a car in one hit, fired forwards and backwards; the **C** key drops mines, or the bombs, oil slick or magnetic shield you mount on it. The **magnetic shield** goes in any weapon slot and, for four to five seconds, stops every weapon.
-- **Garage**: spend money on engine, tires, armor and weapons between races, and on **special equipment**: **nitro** (up to 10 canisters, each a massive burst of speed) and the very expensive **all-terrain wheels** that never slow down off the track. Rivals get stronger every round.
+- **Garage**: spend money on engine, tires, armor and weapons between races, and on **special equipment**: **nitro** (up to 10 canisters, each a massive burst of speed), the **turbo jump** (up to 5 charges: leap over rivals, mines and the bends of the track) and the very expensive **all-terrain wheels** that never slow down off the track.
+- **Rivals with a wallet**: the computer drivers earn prize money from the races they really finish in and shop in the same garage, at the same prices. Those who finish well soon turn up with nitro, a shield and turbo jumps of their own, and use them.
 - **Power-ups on the road**: cash, ammo, repairs and the **all-terrain tires** that make grass, sand and snow as grippy as the road for a few seconds.
 - **1 to 4 players on one screen** (split screen), with keyboard or game pads: choose **MULTIPLAYER** on the title screen. The computer fills the rest of the 15-car field.
 - **Your own keys**: every action of every player can be rebound; game pads are supported too.
@@ -57,8 +58,8 @@ The title screen offers three ways to play, and **MULTIPLAYER**, which is any of
 | Mode | What it is | What you set up |
 | --- | --- | --- |
 | **Championship** | A season of 4 to 10 races. Prize money and points carry over from race to race, and the season is saved. | Difficulty and the length of the season |
-| **Single race** | One race, nothing saved. Afterwards choose **RACE AGAIN** (a new track and new opponents, same options) or **MAIN MENU**. The computer drivers are as strong as in the second (Rookie), third (Pro) or fourth (Legend) race of a season, and never carry a plasma cannon. | Difficulty, **LAPS** (the track decides, or 2 to 8), **TRACK** (random or one of the five themes) and **BUDGET**, the cash to spend in the garage (none, $1,500, $5,000, $15,000, $30,000 or unlimited) |
-| **Practice** | An endless drive in a fully upgraded car with every weapon, the special wheels, endless ammunition and endless nitro, with computer cars to practise on (they never run dry either, so **FIGHT BACK** stays lively). Nothing is saved or scored: the panel counts the cars you have wrecked. | **TRACK**, **TARGETS** (3, 6, 10 or 14 cars) and **FIGHT BACK** (whether the computer cars shoot at you) |
+| **Single race** | One race, nothing saved. Afterwards choose **RACE AGAIN** (a new track and new opponents, same options) or **MAIN MENU**. The computer drivers are as strong as in the second (Rookie), third (Pro) or fourth (Legend) race of a season (they are given the money such a driver would have won by then, see [Rivals and their money](#rivals-and-their-money)), and never carry a plasma cannon. | Difficulty, **LAPS** (the track decides, or 2 to 8), **TRACK** (random or one of the five themes) and **BUDGET**, the cash to spend in the garage (none, $1,500, $5,000, $15,000, $30,000 or unlimited) |
+| **Practice** | An endless drive in a fully upgraded car with every weapon, the special wheels, endless ammunition, endless nitro and endless turbo jumps, with computer cars to practise on (they never run dry either, so **FIGHT BACK** stays lively, and they carry no nitro, jumps or shield of their own). Nothing is saved or scored: the panel counts the cars you have wrecked. | **TRACK**, **TARGETS** (3, 6, 10 or 14 cars) and **FIGHT BACK** (whether the computer cars shoot at you) |
 
 In **practice** you start behind the computer cars, which drive a little slower than usual so that you can catch up with them. The garage becomes a **LOADOUT** screen where you choose the weapons for the front and rear slots: press **Enter** on a weapon to mount it (again to move it between front and rear), or use the front and rear keys. You can change weapons at any time: press **Enter** while driving (it opens the loadout of the player who pressed it) or choose **CHANGE WEAPONS** in the pause menu (every player in turn). There is no finish line, no position and no prize money, and only repair crates and tires lie along the road.
 
@@ -79,6 +80,7 @@ These are the default keys. **Every one of them can be changed**: choose **SETTI
 | **X** | Fire the **rear** weapon (rear gun, laser, bombs) |
 | **C** | **Drop** a mine behind you. The drop key carries mines, or the bombs, the oil slick or the magnetic shield if you mount them on it in the garage |
 | **Space** | **Nitro**: a massive burst of speed for 3 seconds. One canister per press (see [Special equipment](#special-equipment)) |
+| **B** | **Turbo jump**: leap into the air for about a second, over cars, mines, oil and the barrier. One charge per press (see [Special equipment](#special-equipment)) |
 | **R** | Put your car back on the road if you are stuck |
 | **P** / **Esc** | Pause (anybody can) |
 | **M** | Sound on / off |
@@ -103,6 +105,7 @@ Everybody gets a different corner of the keyboard:
 | Rear weapon | **E** | **O** | **Numpad 9** |
 | Drop (mines, bombs, oil or shield) | **V** | **,** | **Numpad 0** |
 | Nitro | **G** | **H** | **Numpad +** |
+| Turbo jump | **N** | **Y** | **Numpad -** |
 | Reset car | **T** | **.** | **Numpad .** |
 
 Pause, sound and the frame rate are shared and stay on **P**, **M** and **F**.
@@ -122,6 +125,7 @@ Any pad with the standard layout (Xbox, PlayStation, Switch Pro and most others)
 | **Y** | Rear weapon |
 | **B** | Drop a mine (or the bombs, oil slick or shield mounted on the drop key) |
 | **RB** | Nitro |
+| **LB** | Turbo jump |
 | **Back / View** | Reset car |
 | **Start / Menu** | Pause |
 | **A** | Confirm in menus (and skip to the results once everybody has finished) |
@@ -181,9 +185,9 @@ Alone, the game plays as it always did. The `FPS` readout (press **F**) is handy
 - **Tires**: grip and less slowdown off the tarmac
 - **Armor**: hit points and damage reduction
 - **Weapons**: buy new ones and upgrade damage and ammunition (5 levels each); the **magnetic shield** is one of them
-- **Special equipment**: **nitro** canisters and the all-terrain **wheels** (see [Special equipment](#special-equipment))
+- **Special equipment**: **nitro** canisters, **turbo jumps** and the all-terrain **wheels** (see [Special equipment](#special-equipment))
 
-Rivals get stronger every round, so you have to keep investing. Speed without grip is hard to keep on the road, so pair engine upgrades with tires; the **CONTROL** bar in the garage shows how well your car holds its line.
+Your rivals earn money too and shop in the same garage (see [Rivals and their money](#rivals-and-their-money)), so you have to keep investing. Speed without grip is hard to keep on the road, so pair engine upgrades with tires; the **CONTROL** bar in the garage shows how well your car holds its line.
 
 **Driving aids.** Tracks change every race, so you cannot learn the corners. With driving aids on (the default) the car brakes for you, and an **AUTO-BRAKE** light shows on the HUD, when you are about to take a corner much too fast. Turn them on or off in **SETTINGS** or in the pause menu.
 
@@ -201,7 +205,7 @@ Rivals get stronger every round, so you have to keep investing. Speed without gr
 | **Magnetic shield** | front, rear or drop | A bubble around the car that **stops every weapon for 4 seconds (5 at level 5)**: bullets bounce off it, and lasers, flames and even the plasma bolt are absorbed. Missiles, bombs and mines go off on its surface without hurting, pushing or spinning the car, and oil slicks do not catch it. Bumping into cars and walls still hurts. It is not a weapon to fire: it has a few charges (2 at level 1, 4 at level 5) and a long reload (9 seconds at level 1). Pressing its key while it is up wastes nothing, and it is lost if the car is wrecked. See [Special equipment](#special-equipment) |
 | Mines | drop | Explode when a car drives over them and spin it out |
 
-The computer drivers start using the flamethrower and the oil slick in the third race of a season. Only the **Legend** drivers ever carry a plasma cannon, a few of them and only from the fifth race on, and they hold their fire much longer with it than with other weapons. They never carry a shield, nitro or the special wheels.
+Only the **Legend** drivers ever carry a plasma cannon: a few of them (about one in six), only from the fifth race on and only once they can pay for it, and they hold their fire much longer with it than with other weapons. The computer drivers shop for the other weapons, the shield, nitro and turbo jumps as their money allows (see [Rivals and their money](#rivals-and-their-money)).
 
 Ammo is refilled between races and by ammo crates during a race. A wrecked car explodes, loses a few seconds and re-enters the track on the road.
 
@@ -218,15 +222,35 @@ Computer drivers pick them up too.
 
 ### Special equipment
 
-The garage sells three things that no rival has, and they are what the money is for late in a season.
+The garage sells four things (the shield is a weapon, the rest are not) that are what the money is for late in a season. Rivals buy nitro, the shield and turbo jumps too, and use them (see [Rivals and their money](#rivals-and-their-money)).
 
 **Nitro** (press **Space**, **G**, **H** or **Numpad +** for players 1 to 4, **RB** on a pad). A canister costs **$500** and a car holds up to **10**, which are kept from race to race (what you do not use is still there next time). Each press lights **one** canister, even if you hold the key down. For **3 seconds** the engine pushes three times as hard and the top speed goes up by half, and the last moments die away instead of cutting off. You can still brake: the brakes win over the nitro, and so does the driving aid before a corner, so a burst of nitro does not have to end in the wall. A wreck puts the flame out (the canisters you did not light are kept), and a car that is spun out gets no push while it spins. Flames come out of the back, and the picture shakes. In **practice** the supply never ends.
+
+**Turbo jump** (press **B**, **N**, **Y** or **Numpad -** for players 1 to 4, **LB** on a pad). A charge costs **$700** and a car holds up to **5**, which are kept from race to race. Each press makes **one** jump: the car leaves the ground, a little faster than it was going (a car that is slow or standing is kicked forward along its nose), and **flies on the way it was going for 0.9 seconds**, which is about 540 units at a cruiser's top speed (some ten car lengths), and further with nitro. Up there:
+
+- **Cars, mines, bombs and oil are below you.** A car in the air does not collide with other cars, does not set off mines or bombs, and oil does not catch it. It does not pick up crates either. Weapons still reach it: bullets, missiles, lasers, flames and the plasma bolt all can hit a car in the air, so a jump is not a shield.
+- **The barrier is below you too.** You can fly over the barrier and across a bend, and cut the track short. But there is no steering, braking or pushing in the air: you land where the flight takes you, and if that is outside the barrier it puts you back on the road, which hurts a little. Come down more than about 250 units beyond the barrier (a long flight with nitro off a bend, say) and the car is put back on the road as if you had pressed reset. A jump is for straight lines: line up the car before you take off.
+- **The race keeps count.** Laps and the order of the cars follow the car in the air, so a jump across the finish line counts. The car keeps to its own stretch of the track while it flies, however far it goes.
+- A wreck ends a jump on the spot, and in **practice** the supply never ends.
+
+The car grows a little and its shadow stays on the ground while it is up, and the **TURBO JUMP** panel on the HUD says **AIRBORNE** with the time left.
 
 **All-terrain wheels** (**$20,000**, once). Wheels with a violet stripe that grip everywhere for good: grass, sand, snow and ice slow the car down no more than the road, just as with the tire power-up, but with no time limit and no pickup. They are the dearest thing in the garage, so they take a good season or the **$30,000** choice in a single race. A badge on the HUD tells you when they are doing their job. A wreck does not take them away.
 
 **Magnetic shield** (a weapon: **$3,000**, upgrades $1,000 to $3,400). It can be mounted in any slot, so a car can carry it **instead of a gun on the front or rear, or on the drop key in place of the mines**. Fire it with the key of that slot and a cyan bubble surrounds the car for **4 seconds (5 at level 5)**: every weapon is stopped (bullets bounce off, the plasma bolt fizzles, explosions do nothing), but cars and walls still hurt. The panel of its slot on the HUD shows how long it has left, and the bubble blinks over its last second.
 
-What you take with you is shown on the HUD: a **NITRO** panel to the left of the weapons (the canisters left, and the burn in progress) for a car that has nitro, and the shield's own panel lights up while it is up.
+What you take with you is shown on the HUD: a **NITRO** panel and a **TURBO JUMP** panel to the left of the weapons (what is left, and the burn or the flight in progress) for a car that has them, and the shield's own panel lights up while it is up.
+
+### Rivals and their money
+
+The computer drivers play the same game as you. Nothing about them is made up from round numbers: **a rival earns the prize money, the cash from the crates and the bounties of the races it really finishes in, and spends it in the same garage, at the same prices.**
+
+- **Their garage is worked out from the season's record.** Every race of the season is written down for all 15 cars: where each finished, what it earned and how much nitro and how many jumps it had left. Before race *n* a rival's garage is rebuilt by replaying the first *n* races: it starts with a little money, shops down its wish list, earns its prizes, uses up what it burned, shops again. Nothing extra is saved, so loading a game gives the same rivals again, and a save from before this existed still works (a rival then gets the prize its finishing positions paid, and counts everything it had as used up).
+- **The ones who win get stronger.** A rival that keeps finishing near the front has more to spend than one stuck at the back, so the championship leaders turn up with a better engine, a shield and more nitro than the tail-enders.
+- **Everybody has a style.** Each rival is a *racer* (engine, tires, nitro), a *brawler* (weapons and armor) or a *defender* (armor, oil and the shield), and buys down its own wish list, saving up for something it could afford after the next race and giving up on what is too far away (the wheels, for example, come last). Nitro and turbo jumps are used up, so no more than a third of a rival's money goes on them at a time: the engine keeps its turn.
+- **When things appear.** Nobody has nitro in the first race. Some rivals have it from the second race, and nearly all by the fifth; turbo jumps and the shield come from the third race on and not to everybody; the special wheels are for the richest, late in a season. The plasma cannon stays rare (see the weapons table above).
+- **They use it.** A rival lights a canister of nitro on a long open stretch (more readily when it has cars to catch, on the last lap or with a person close by), never where a corner is close, and rations itself with a wait between canisters. It raises its shield when a missile or plasma bolt is about to find it, or when bullets and flames are raining on it. And it takes a turbo jump to hop over a slower car (or a wreck) that is in its way, when it would land on the road, facing the right way and clear of other cars. A person's car on autopilot after the finish never touches what is in its owner's boot, a rival that has crossed the line keeps what it has left, and in practice the targets carry none of it.
+- **The settings.** On **Rookie** a rival gets 0.55 of what it wins to spend and starts with nothing; on **Pro** all of it and $600; on **Legend** 1.6 times as much and $1,500 (`aiBudget` and `aiStart` in `DIFFICULTIES`, `src/game/data.ts`). In a **single race** the rivals are given the money of the 2nd (Rookie), 3rd (Pro) or 4th (Legend) race, worked out from their skill, since there is no record to replay.
 
 **Tracks.** Each race uses a procedurally generated circuit (technical grid-style layouts with hairpins and switchbacks, flowing curves, rounded polygons) in one of five themes: *Green Valley*, *Dusty Canyon*, *Frostbite Valley* (icy road), *Ember Ridge* and *Neon City*. Themes change surface grip, off-road drag, barriers, scenery and weather. The circuits are wide and roomy (`TRACK_SCALE` in `src/game/trackgen.ts` makes every track and its road bigger or smaller; the lap count follows, so a race stays about as long).
 
@@ -264,7 +288,7 @@ Type one of these as a **driver name** when you start a new championship (capita
 | Name | Effect |
 | --- | --- |
 | `pietro` | Unlimited money (shown as `$∞`): buy everything in the garage |
-| `champion` | A fully upgraded car: engine, tires and armor at the top level, every weapon (the shield too) at the top level, the all-terrain wheels and a full boot of 10 nitro canisters (which is filled up again after every race), missiles on the front and bombs on the rear |
+| `champion` | A fully upgraded car: engine, tires and armor at the top level, every weapon (the shield too) at the top level, the all-terrain wheels and a full boot of 10 nitro canisters and 5 turbo jumps (which are filled up again after every race), missiles on the front and bombs on the rear |
 
 They also apply when you continue an older save with that driver name. The names live in `src/game/cheats.ts`; delete a line there to remove a cheat.
 
@@ -313,6 +337,9 @@ flowchart LR
     APP --> RULES["RaceRules: laps, scenery, opponent strength, practice targets<br/>(only for a single race or practice)"]
     APP --> VIEW["RaceView: draws the race for every human"]
     CHAMP -- "createRace" --> RACE["Race: cars, humans, pickups, projectiles, results"]
+    CHAMP -- "opponentSetup" --> RIV["rivals.ts: each computer driver's garage, replayed from the season's record"]
+    RIV -. "same prices and rules" .-> SHOP["shop.ts: the garage"]
+    RIV -- "its car" --> RACE
     RULES -. "createRace" .-> RACE
     VIEW -- "reads" --> RACE
     VIEW --> VPS["a viewport per human: camera, HUD state, messages"]
@@ -384,10 +411,10 @@ One simulation step (`Race.step`) does this, in order:
 
 ```mermaid
 flowchart TB
-    A["readInputs: humans from HumanKeys, computer from AIDriver"] --> B["Car.integrate: tire model, surface, all-terrain tires and wheels, nitro, shield timer"]
-    B --> C["collide: car vs car, car vs wall"]
+    A["readInputs: humans from HumanKeys, computer from AIDriver (which also decides on nitro, the shield and the turbo jump)"] --> B["Car.integrate: tire model, surface, all-terrain tires and wheels, nitro, shield timer; in the air: no tires, no steering, just the flight"]
+    B --> C["collide: car vs car, car vs wall (not for a car in the air)"]
     C --> D["updateTracking: progress, laps, finish"]
-    D --> E["handleWeapons: guns, lasers, flames, missiles, bombs, oil, plasma, mines and the shield, and lights the nitro on a key press"]
+    D --> E["handleWeapons: guns, lasers, flames, missiles, bombs, oil, plasma, mines and the shield, and lights the nitro and takes off on a key press"]
     E --> F["projectiles and beams"]
     F --> G["updatePickups: cash, ammo, repair, tires"]
     G --> H["updateWrecks: explosions and respawns"]
@@ -397,12 +424,12 @@ flowchart TB
 
 ### From a key press (or a pad) to a car
 
-Every key is bound to at most one of 39 actions (nine driving actions for each of four players, plus pause, sound and frame rate for everybody). A key press therefore always says *what* was meant and *who* pressed it.
+Every key is bound to at most one of 43 actions (ten driving actions for each of four players, plus pause, sound and frame rate for everybody). A key press therefore always says *what* was meant and *who* pressed it.
 
 ```mermaid
 flowchart TB
     KB["Keyboard"] --> INP["Input (core/input.ts)"]
-    KEYS["Settings.keys: 39 actions, two keys each (core/keymap.ts)"] --> INP
+    KEYS["Settings.keys: 43 actions, two keys each (core/keymap.ts)"] --> INP
     GPI["Gamepads"] --> PI["PadInput (core/gamepad.ts)"]
     PADS["Settings.pads: which pad each player uses"] --> PI
 
@@ -413,7 +440,7 @@ flowchart TB
 
     ACT -- "menus" --> SCR["Screen.onAction(action, player)"]
     ACT -- "pause, reset, skip, practice loadout" --> RV["RaceView"]
-    FEED --> HK["HumanKeys of each player: up, down, left, right, front, rear, mine, nitro, stick"]
+    FEED --> HK["HumanKeys of each player: up, down, left, right, front, rear, mine, nitro, jump, stick"]
     HK --> RACE["Race: HumanDriver steering and pedals"]
     RACE --> CAR["Car.input and physics"]
 ```
@@ -427,7 +454,7 @@ flowchart TB
     LAY["splitLayout(players, W, H): one rectangle per human, plus a spare cell for three players"] --> CLIP
     CLIP["For each human: clip to their rectangle and set their camera and zoom (viewScale)"] --> WORLD
     WORLD["Draw the world: cached track tiles (tyre marks included), pickups, cars, projectiles, effects"] --> HUD
-    HUD["Draw that player's HUD: position, lap, speed, armor, nitro, weapons, power-up timer"] --> NEXT{"Another human?"}
+    HUD["Draw that player's HUD: position, lap, speed, armor, nitro, turbo jump, weapons, power-up timer"] --> NEXT{"Another human?"}
     NEXT -- "yes" --> CLIP
     NEXT -- "no" --> SPARE["With three players: shared minimap and standings in the spare cell"]
     TILES[("TileCache: the tiles are painted once and shared by every viewport")] -.-> WORLD
@@ -441,20 +468,20 @@ A HUD is many small drawings, and with four players there are four of them, whic
 
 ```mermaid
 flowchart TB
-    RACE["Race finished"] --> REC["recordRace: points for all, prize money for each human"]
+    RACE["Race finished"] --> REC["recordRace: points for all, prize money for each human, and for every car what it earned and had left of its nitro and jumps"]
     SHOP["Garage purchase"] --> SAVE
     REC --> SAVE["saveChampionship: localStorage key turbo-mayhem-save"]
     SOLO["Single race or practice"] -. "never saved" .-> SAVE
     LOAD["CONTINUE on the title screen"] --> CHK{"loadChampionship: valid?"}
-    CHK -- "version 2" --> NEW["add what the save does not list yet: new weapons at level 0, no wheels, no nitro"]
+    CHK -- "version 2" --> NEW["add what the save does not list yet: new weapons at level 0, no wheels, no nitro, no turbo jumps (results without earnings are fine: see rivals.ts)"]
     NEW --> OK["apply cheats for the player names and continue"]
     CHK -- "version 1 (one player)" --> UP["upgradeSave: the player becomes players[0]"]
     UP --> NEW
     CHK -- "broken" --> DROP["discard the save: no CONTINUE button"]
-    SET["Settings (keys, pads, sound, aids): key turbo-mayhem-settings"] --> LOAD2["loadSettings: invalid or old values fall back to defaults; old key lists (one player, or four players but no nitro) are upgraded"]
+    SET["Settings (keys, pads, sound, aids): key turbo-mayhem-settings"] --> LOAD2["loadSettings: invalid or old values fall back to defaults; old key lists (one player, four players without nitro, or without the turbo jump) are upgraded"]
 ```
 
-The championship (`Championship`) holds `players[]` (the humans, who always take the first cars of the field), `drivers[]` (the computer drivers), the points of all 15 cars and the history of the season. Everything in it is plain JSON, the special wheels and the canisters of nitro of each player included.
+The championship (`Championship`) holds `players[]` (the humans, who always take the first cars of the field), `drivers[]` (the computer drivers), the points of all 15 cars and the history of the season. Everything in it is plain JSON, the special wheels, the canisters of nitro and the turbo jumps of each player included. The computer drivers' garages are not in it: they are worked out again from `history` every time (see [Rivals and their money](#rivals-and-their-money)).
 
 ## Development
 
@@ -481,7 +508,7 @@ src/
   main.ts             entry point
   style.css           menus and UI
   core/
-    keymap.ts         the 39 bindable actions, default keys, rebinding rules (pure data, no DOM)
+    keymap.ts         the 43 bindable actions, default keys, rebinding rules, upgrades of older key lists (pure data, no DOM)
     input.ts          keyboard listener: key to (action, player), held keys, capture for rebinding
     gamepad.ts        game pads: standard layout to actions, presses with key repeat, pad per player
     controls.ts       what each player's controls are called on screen (keys or pad buttons)
@@ -497,14 +524,16 @@ src/
     data.ts           cars, weapons, upgrades, special equipment, themes, prizes, difficulty (tune the game here)
     trackgen.ts       procedural track generator and validation
     track.ts          track model: nearest-point queries, surfaces, start grid
-    car.ts            car stats and arcade physics (slip-angle tire model, all-terrain tires and wheels, nitro, the shield's clock)
+    car.ts            car stats and arcade physics (slip-angle tire model, all-terrain tires and wheels, nitro, the turbo jump's flight, the shield's clock)
     physics.ts        capsule car-vs-car and car-vs-wall collisions
     weapons.ts        guns, lasers, flames, missiles, bombs, oil, plasma, mines, the magnetic shield, explosions, damage
-    ai.ts             computer driver (racing line, braking planner, avoidance, weapons, catch-up)
+    ai.ts             computer driver (racing line, braking planner, avoidance, weapons, catch-up, and the use of nitro, the shield and the turbo jump)
     planning.ts       corner speed limits for the braking planner and the driving aid
     tuning.ts         handling constants
-    race.ts           race simulation: countdown, laps, pickups, wrecks, humans, nitro, results, practice sessions
-    championship.ts   season state, players and opponents, shop rules (weapons, wheels, nitro), results and standings
+    race.ts           race simulation: countdown, laps, pickups, wrecks, humans, nitro, turbo jumps, results, practice sessions
+    championship.ts   season state, players and opponents, results and standings (re-exports the shop)
+    shop.ts           the garage: prices and rules for upgrades, weapons, wheels, nitro and turbo jumps, used by the players and by the rivals
+    rivals.ts         the computer drivers' garages: wish lists, earnings replayed from the season's record, what they mount
     modes.ts          single race and practice: the options, the rules and the throwaway championship behind them
     cheats.ts         secret driver names (unlimited money, maxed car)
   render/
@@ -514,9 +543,9 @@ src/
     trackGeometry.ts  which stretches of the track reach a tile, with the points thinned out (pure geometry)
     tileCache.ts      the cached track tiles (texture atlases), built a few at a time; tyre marks are printed into them
     skidMarks.ts      tyre marks as trails per wheel, and how they are painted into the ground
-    hud.ts            position, lap, speed, armor, nitro, weapons (the shield's countdown), minimap, standings, power-up badges
+    hud.ts            position, lap, speed, armor, nitro and turbo jump gauges, weapons (the shield's countdown), minimap, standings, power-up badges
     hudLayer.ts       a view's HUD kept as a picture and repainted a few times a second, taking turns with the other views
-    effects.ts        particles: smoke, fire, sparks, debris, weather, a trail of nitro sparks; collects the tyre marks
+    effects.ts        particles: smoke, fire, sparks, debris, weather, a trail of nitro sparks, take-off and landing dust; collects the tyre marks
     sprites.ts        the saloon-shaped cars, weapons, icons and scenery, drawn in code; where each car's outline and wheels are set; the pictures of wheels (plain and special) and shadows
     carMounts.ts      the weapons mounted on a car, painted once per look and blitted
     shieldBubble.ts   the bubble of a magnetic shield, painted once per size of car
@@ -549,16 +578,19 @@ The simulation has no DOM dependencies, so full 15-car races run headless. `npm 
 | --- | --- |
 | `trackgen`, `physics`, `weapons` | Valid tracks, collisions, every weapon (the flamethrower, oil slick and plasma cannon included), what the drop key fires (mines, bombs, oil), bounties and respawns, and the magnetic shield (how long it lasts, that it stops every weapon and bounces bullets but not bumps, that pressing it twice wastes nothing) |
 | `race` | Complete races, determinism, laps, the start lights, races with several humans (4 people, ending when every human has finished) |
-| `championship`, `season`, `cheats` | The economy, mounting weapons (the drop key and the shield included), the special equipment (wheels, nitro and the canisters that carry over), saving and loading, upgrading old saves (also those from before the newest weapons, before the drop key could carry bombs and oil, and before the wheels and nitro), whole short seasons (one and three people), the cheat names |
-| `modes` | Single races (cash, laps, scenery, the secret names), practice (the field, never ending, endless ammunition and nitro, computer cars that only shoot back when asked, swapping weapons) and who gets the plasma cannon |
+| `championship`, `season`, `cheats` | The economy, mounting weapons (the drop key and the shield included), the special equipment (wheels, nitro, turbo jumps and the canisters and charges that carry over), saving and loading, upgrading old saves (also those from before the newest weapons, before the drop key could carry bombs and oil, before the wheels and nitro, before the turbo jump, and before the rivals had wallets), whole short seasons (one and three people), the cheat names |
+| `modes` | Single races (cash, laps, scenery, the secret names), practice (the field, never ending, endless ammunition, nitro and jumps, computer cars that only shoot back when asked, swapping weapons) and who gets the plasma cannon |
 | `handling`, `steering` | A keyboard-like bot (`tests/helpers/bot.ts`) laps every car; how far a tap or a hold turns the car. The constants live in `src/game/tuning.ts` |
 | `cars` | The 12 models: no car beats another at everything, the stat bars agree with the numbers, and every car paints inside its sprite (checked with a fake canvas, since there is no DOM) |
 | `powerup` | The all-terrain tires: no slowdown, the 12 seconds, pickup, respawn, wrecks and the computer drivers; the special wheels that do the same for good |
-| `nitro` | How hard and how long a canister pushes, one canister per press, the limit of ten, braking, wrecks, the computer never using it, and what is left after a race |
-| `keymap`, `input`, `gamepad` | The binding rules (swaps across players, upgrades of old key lists, with one player or without nitro), the key listener, pad mapping, dead zones, key repeat and assignment |
+| `nitro` | How hard and how long a canister pushes, one canister per press, the limit of ten, braking, wrecks, a person's autopilot never using it, and what is left after a race |
+| `jump` | The turbo jump: the launch, one jump per press, flying over cars, mines and the barrier (and meeting the barrier again), the lap count across the line, wrecks, practice and what is left after a race |
+| `rivals` | The computer drivers' garages: nothing special in the first race, nitro then jumps and the shield as the season goes on, never spending more than they earn, richer where they finish better, only their own results counting, what they did not burn being kept, old saves, the same garage every time, practice targets without special equipment |
+| `rivalai` | What the rivals do with it in a race: nitro on long open stretches and never near a corner, the field not coming to grief, no use by a person's autopilot or in practice, jumps that land on the road and hop a car in the way, a shield that goes up when a missile comes |
+| `keymap`, `input`, `gamepad` | The binding rules (swaps across players, upgrades of old key lists: one player, or four players without nitro or without the turbo jump), the key listener, pad mapping, dead zones, key repeat and assignment |
 | `layout`, `tilecache` | The split-screen geometry, the shared tile cache and how it spreads the building of tiles over frames, and stamping over the tiles that exist |
 | `trackgeometry` | The track painted tile by tile: every stretch is painted by some tile, the thinned points stay on the track, the dashes line up between tiles |
-| `skidmarks`, `hudlayer`, `carsprites` | Tyre trails (they join up from one print to the next), the HUD picture (when it is repainted, that views take turns), and the car pictures (the weapon mounts stay on their sprite, the wheels and shadow have room, steering is shown in a few steps) |
+| `skidmarks`, `hudlayer`, `hud`, `carsprites` | Tyre trails (they join up from one print to the next), the HUD picture (when it is repainted, that views take turns), the nitro and turbo jump gauges (checked with a fake canvas), and the car pictures (the weapon mounts stay on their sprite, the wheels and shadow have room, steering is shown in a few steps) |
 | `credits` | The credits roll: it starts with the logo in view, keeps moving, starts over after the last line, and cannot be moved out of sight by hand |
 | `engine`, `music`, `customsong`, `governor` | Synthesised audio, the songs' patterns and keys, the own-song checks, the resolution fallback |
 
@@ -589,10 +621,11 @@ Everything you hear is synthesised with the Web Audio API; there are no audio fi
 
 - Car handling: `src/game/tuning.ts` (grip, speed, steering ramp and turn limits, walls, driving aid), plus the models in `src/game/data.ts` and the constants at the top of `src/game/car.ts`.
 - A new car: add its id and numbers to `CAR_MODELS` and `CAR_MODEL_ORDER` in `src/game/data.ts`, an engine to `ENGINE_PROFILES`, and its outline, wheels and (for a shape that is not a saloon) painter to `LOOKS` in `src/render/sprites.ts` and `src/render/carPaint.ts`. `tests/cars.test.ts` tells you if the new car is better than another at everything, or draws off its sprite.
-- Weapons: prices, ammunition, damage and reload time in `WEAPONS` in `src/game/data.ts`; bolt speeds, reach, fuses and the oil slick's size and life at the top of `src/game/weapons.ts`. How rarely the computer carries a plasma cannon is in `opponentSetup` (`src/game/championship.ts`), how reluctantly it fires one is `PLASMA_RESTRAINT` in `src/game/ai.ts`.
+- Weapons: prices, ammunition, damage and reload time in `WEAPONS` in `src/game/data.ts`; bolt speeds, reach, fuses and the oil slick's size and life at the top of `src/game/weapons.ts`. How reluctantly the computer fires a plasma cannon is `PLASMA_RESTRAINT` in `src/game/ai.ts`; which rivals buy one, and from which race, is `PLASMA_SHARE` and `PLASMA_FIRST_ROUND` in `src/game/rivals.ts`.
 - Single race and practice: the choices on the setup screen (`LAP_CHOICES`, `BUDGET_CHOICES`, `TARGET_CHOICES`) and the strength of the computer drivers are in `src/game/modes.ts`; how fast the practice targets drive is `PRACTICE_PACE` in `src/game/race.ts`.
 - All-terrain tires: `ALL_TERRAIN_TIME` in `src/game/data.ts` (how long they last), `TIRES_RESPAWN` in `src/game/race.ts` (how long before the tire comes back) and the `kinds` list in `Race.makePickups` (how often it appears).
-- Special equipment: the prices of the wheels and of a canister, how many canisters fit, and how hard, how fast and how long nitro pushes are `WHEELS_PRICE`, `NITRO_PRICE`, `MAX_NITRO`, `NITRO_TIME`, `NITRO_ACCEL`, `NITRO_SPEED` and `NITRO_FADE` in `src/game/data.ts`. The shield's time, price and charges are `SHIELD_TIME` and its entry in `WEAPONS` (`shield`); how far its bubble reaches beyond the car is `SHIELD_REACH`.
+- Special equipment: the prices of the wheels, of a canister and of a jump, how many canisters and jumps fit, and how hard, how fast and how long nitro pushes are `WHEELS_PRICE`, `NITRO_PRICE`, `JUMP_PRICE`, `MAX_NITRO`, `MAX_JUMPS`, `NITRO_TIME`, `NITRO_ACCEL`, `NITRO_SPEED` and `NITRO_FADE` in `src/game/data.ts`. How long a jump lasts and how it takes off are `JUMP_TIME`, `JUMP_BOOST` and `JUMP_MIN_SPEED` there; how far beyond the barrier a car may come down before it is put back on the road is `FAR_LANDING` in `src/game/race.ts`; how high the car looks in the air is `JUMP_LIFT` and `JUMP_GROW` in `src/render/raceView.ts`. The shield's time, price and charges are `SHIELD_TIME` and its entry in `WEAPONS` (`shield`); how far its bubble reaches beyond the car is `SHIELD_REACH`.
+- The rivals' wallets: how much of its winnings a rival gets to spend and what it starts with are `aiBudget` and `aiStart` in `DIFFICULTIES` (`src/game/data.ts`). What each style of rival wants, in what order and from which race (`WISHES`, `nitro()`, `jump()`, `shield()` and `wheels()`), how much of its money may go on nitro and jumps (`CONSUMABLE_SHARE`) and what a race with no record is taken to pay (`TYPICAL_PRIZE`, `TYPICAL_PICKUPS`) are at the top of `src/game/rivals.ts`. How readily they use it (`SPECIALS_START`, `NITRO_LOOK`, the chances and waits in `lightNitro`, `raiseShield` and `leap`) is in `src/game/ai.ts`.
 - Engine sounds: `ENGINE_PROFILES` in `src/core/engineSound.ts` (cylinders, revs, gears, lumpiness, resonances, turbo whistle). Music: the songs and `THEME_SONG` in `src/core/musicData.ts`, the instrument voices and mix levels in `src/core/musicPlayer.ts`, the overall music level in `MUSIC_LEVEL` in `src/core/audio.ts`.
 - Opponent strength and aggression: `DIFFICULTIES` in `src/game/data.ts`, plus the weights at the top of `src/game/ai.ts`.
 - Prize money and points: `PRIZE_BASE` and `POINTS_TABLE` in `src/game/data.ts`.

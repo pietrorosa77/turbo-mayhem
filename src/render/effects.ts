@@ -1,4 +1,4 @@
-import { TAU } from '../core/math';
+import { TAU, clamp } from '../core/math';
 import type { Car } from '../game/car';
 import { NITRO_FADE, THEMES } from '../game/data';
 import type { Race, RaceEvent } from '../game/race';
@@ -181,6 +181,19 @@ export class Effects {
         this.spawn('flash', e.x, e.y, 0, 0, 0.2, 28, -100, '#d6f1ff', 0.9);
         this.spawn('ring', e.x, e.y, 0, 0, 0.45, 10, 130, '#6fd2ff', 0.85);
         break;
+      case 'jump':
+        // The springs let go: a green ring on the ground and a puff of dust under the car.
+        this.spawn('ring', e.x, e.y, 0, 0, 0.4, 10, 150, '#9bff6a', 0.9);
+        this.spawn('flash', e.x, e.y, 0, 0, 0.14, 22, -90, '#eaffd6', 0.85);
+        for (let i = 0; i < 6; i++) this.spawn('dust', e.x, e.y, rnd(-70, 70), rnd(-70, 70), rnd(0.4, 0.8), 5, 20, '#c8c0b0', 0.5);
+        break;
+      case 'land': {
+        // A hard landing kicks up more than a soft one.
+        const hard = clamp(e.speed / 500, 0.3, 1);
+        this.spawn('ring', e.x, e.y, 0, 0, 0.35, 8, 120 * hard, '#e6e0d2', 0.7);
+        for (let i = 0; i < 4 + Math.round(6 * hard); i++) this.spawn('dust', e.x, e.y, rnd(-110, 110) * hard, rnd(-110, 110) * hard, rnd(0.45, 0.9), 6, 22, '#c8c0b0', 0.55);
+        break;
+      }
       default:
         break;
     }

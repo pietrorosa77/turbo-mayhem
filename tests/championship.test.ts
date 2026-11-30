@@ -3,6 +3,7 @@ import { isChampionship, loadChampionship } from '../src/core/storage';
 import type { Car } from '../src/game/car';
 import {
   buildTrack,
+  buyJump,
   buyNitro,
   buyOrUpgradeWeapon,
   buyUpgrade,
@@ -13,8 +14,8 @@ import {
   driverInfo,
   equipWeapon,
   gridOrder,
+  jumpOffer,
   nitroOffer,
-  opponentLevel,
   opponentSetup,
   playerSetup,
   recordRace,
@@ -30,6 +31,8 @@ import {
   CAR_MODEL_ORDER,
   FASTEST_LAP_BONUS,
   FIELD_SIZE,
+  JUMP_PRICE,
+  MAX_JUMPS,
   MAX_NITRO,
   MAX_PLAYERS,
   MAX_UPGRADE_LEVEL,
@@ -52,7 +55,7 @@ function fresh(seed = 100, totalRaces = 4): Championship {
 }
 
 /** Results where player `i` finishes in `places[i]` and the computer drivers fill the other places in order. */
-function fakeResults(places: number[], opts: { cash?: number[]; fastest?: number; nitro?: number[] } = {}): RaceResultEntry[] {
+function fakeResults(places: number[], opts: { cash?: number[]; fastest?: number; nitro?: number[]; jumps?: number[] } = {}): RaceResultEntry[] {
   const order = new Array<number>(FIELD_SIZE).fill(-1);
   places.forEach((place, car) => (order[place - 1] = car));
   let next = places.length;
@@ -70,6 +73,7 @@ function fakeResults(places: number[], opts: { cash?: number[]; fastest?: number
     cash: opts.cash?.[car] ?? 0,
     lapsDone: 3,
     nitroLeft: opts.nitro?.[car] ?? 0,
+    jumpsLeft: opts.jumps?.[car] ?? 0,
   }));
 }
 
@@ -183,7 +187,6 @@ describe('championship setup', () => {
   it('makes rivals stronger as the season goes on', () => {
     const champ = fresh();
     const driver = champ.drivers[3]!;
-    expect(opponentLevel(champ, driver, 5)).toBeGreaterThan(opponentLevel(champ, driver, 0));
     const early = opponentSetup(champ, driver, 0);
     const late = opponentSetup(champ, driver, 6);
     expect(late.upgrades.engine).toBeGreaterThan(early.upgrades.engine);
@@ -353,31 +356,66 @@ describe('special equipment', () => {
     expect([player.front, player.rear, player.mine]).toEqual(['shield', 'shield', 'shield']);
   });
 
+  it('sells turbo jumps one at a time, up to five', () => {
+    const player = fresh().players[0]!;
+    expect(player.jumps).toBe(0);
+    player.money = JUMP_PRICE * 2 + 10;
+    for (let i = 1; i <= 2; i++) {
+      expect(buyJump(player)).toBe(true);
+      expect(player.jumps).toBe(i);
+    }
+    expect(player.money).toBe(10);
+    expect(buyJump(player)).toBe(false);
+    expect(player.jumps).toBe(2);
+
+    player.money = 1e6;
+    while (player.jumps < MAX_JUMPS) expect(buyJump(player)).toBe(true);
+    expect(jumpOffer(player)).toEqual({ kind: 'full', cost: 0 });
+    expect(buyJump(player)).toBe(false);
+    expect([player.jumps, player.money]).toEqual([MAX_JUMPS, 1e6 - (MAX_JUMPS - 2) * JUMP_PRICE]);
+  });
+
   it('goes into the race car of the player who bought it, and nobody else’s', () => {
     const champ = season({ players: 2 });
     const [a, b] = champ.players as [(typeof champ.players)[number], (typeof champ.players)[number]];
     a.wheels = true;
     a.nitro = 6;
+    a.jumps = 4;
     const race = createRace(champ, buildTrack(champ));
     const [carA, carB] = race.humans.map((h) => h.car) as [Car, Car];
-    expect([carA.wheels, carA.nitro]).toEqual([true, 6]);
-    expect([carB.wheels, carB.nitro]).toEqual([b.wheels, b.nitro]);
-    expect([carB.wheels, carB.nitro]).toEqual([false, 0]);
-    // The computer drivers have to do without.
-    expect(race.cars.filter((c) => !c.human).every((c) => !c.wheels && c.nitro === 0)).toBe(true);
+    expect([carA.wheels, carA.nitro, carA.jumps]).toEqual([true, 6, 4]);
+    expect([carB.wheels, carB.nitro, carB.jumps]).toEqual([b.wheels, b.nitro, b.jumps]);
+    expect([carB.wheels, carB.nitro, carB.jumps]).toEqual([false, 0, 0]);
+    // In the first race the computer drivers have not earned any of it yet.
+    expect(race.cars.filter((c) => !c.human).every((c) => !c.wheels && c.nitro === 0 && c.jumps === 0)).toBe(true);
   });
 });
 
 describe('race results', () => {
-  it('keeps the nitro that was not used for the next race', () => {
+  it('keeps the nitro and the turbo jumps that were not used for the next race', () => {
     const champ = season({ players: 2, seed: 4 });
     champ.players[0]!.nitro = 8;
     champ.players[1]!.nitro = 2;
-    recordRace(champ, fakeResults([2, 9], { nitro: [5, 0] }), buildTrack(champ), 3);
+    champ.players[0]!.jumps = 5;
+    recordRace(champ, fakeResults([2, 9], { nitro: [5, 0], jumps: [3, 0] }), buildTrack(champ), 3);
     expect(champ.players.map((p) => p.nitro)).toEqual([5, 0]);
+    expect(champ.players.map((p) => p.jumps)).toEqual([3, 0]);
     // Never more than a car can carry, whatever the race says.
-    recordRace(champ, fakeResults([2, 9], { nitro: [99, 0] }), buildTrack(champ), 3);
+    recordRace(champ, fakeResults([2, 9], { nitro: [99, 0], jumps: [99, 0] }), buildTrack(champ), 3);
     expect(champ.players[0]!.nitro).toBe(MAX_NITRO);
+    expect(champ.players[0]!.jumps).toBe(MAX_JUMPS);
+  });
+
+  it('writes down what every car earned and had left, the computer drivers’ too', () => {
+    const champ = season({ players: 2, seed: 4 });
+    recordRace(champ, fakeResults([2, 9], { cash: [0, 0, 120, 0, 40], fastest: 4, nitro: [0, 0, 3, 0, 1], jumps: [0, 0, 1, 0, 0] }), buildTrack(champ), 3);
+    const byCar = (car: number) => champ.history[0]!.positions.find((p) => p.car === car)!;
+    expect(champ.history[0]!.positions).toHaveLength(FIELD_SIZE);
+    // A computer driver: prize for the place, cash collected, and the bonus for the fastest lap.
+    expect(byCar(2)).toMatchObject({ earned: prizeFor(byCar(2).position, 0) + 120, nitro: 3, jumps: 1 });
+    expect(byCar(4)).toMatchObject({ earned: prizeFor(byCar(4).position, 0) + 40 + FASTEST_LAP_BONUS, nitro: 1, jumps: 0 });
+    // A person: the same figure the outcome pays.
+    expect(byCar(1).earned).toBe(champ.history[0]!.outcomes[1]!.total);
   });
 
   it('refills the boot of the champion, and only the champion’s', () => {
@@ -601,6 +639,45 @@ describe('saved championships', () => {
       damaged.players[0][field] = wrong;
       store(damaged);
       expect(loadChampionship(), `${field} ${wrong}`).toBeNull();
+    }
+  });
+
+  it('from before the turbo jump load without jumps, and keep what was bought since', () => {
+    const champ = season({ players: 2, seed: 37 });
+    const old = JSON.parse(JSON.stringify(champ));
+    for (const player of old.players) delete player.jumps;
+    store(old);
+    const loaded = loadChampionship();
+    expect(loaded).not.toBeNull();
+    expect(loaded!.players.map((p) => p.jumps)).toEqual([0, 0]);
+
+    old.players[1].jumps = 3;
+    store(old);
+    expect(loadChampionship()!.players[1]!.jumps).toBe(3);
+    for (const wrong of [6, 1.5, -1, 'many']) {
+      const damaged = JSON.parse(JSON.stringify(old));
+      damaged.players[1].jumps = wrong;
+      store(damaged);
+      expect(loadChampionship(), String(wrong)).toBeNull();
+    }
+  });
+
+  it('from before the computer drivers had wallets load, with their results as they were', () => {
+    const champ = season({ players: 2, seed: 38 });
+    recordRace(champ, fakeResults([3, 8], { cash: [0, 0, 90] }), buildTrack(champ), 3);
+    const old = JSON.parse(JSON.stringify(champ));
+    for (const race of old.history) for (const result of race.positions) for (const field of ['earned', 'nitro', 'jumps']) delete result[field];
+    store(old);
+    const loaded = loadChampionship();
+    expect(loaded).not.toBeNull();
+    expect(loaded!.history[0]!.positions.every((p) => p.earned === undefined)).toBe(true);
+    // The rivals can still be set up from it: what they won is worked out from where they finished.
+    expect(opponentSetup(loaded!, loaded!.drivers[0]!, 1).nitro).toBeGreaterThanOrEqual(0);
+
+    for (const [field, wrong] of [['earned', 'lots'], ['nitro', null], ['jumps', Infinity]] as const) {
+      const damaged = JSON.parse(JSON.stringify(champ));
+      damaged.history[0].positions[0][field] = wrong;
+      expect(isChampionship(JSON.parse(JSON.stringify(damaged))), field).toBe(false);
     }
   });
 

@@ -2,12 +2,14 @@ import type { Action } from '../core/input';
 import { clamp } from '../core/math';
 import { buildSpec } from '../game/car';
 import {
+  buyJump,
   buyNitro,
   buyOrUpgradeWeapon,
   buyUpgrade,
   buyWheels,
   canMount,
   equipWeapon,
+  jumpOffer,
   nitroOffer,
   raceLaps,
   upgradeCost,
@@ -17,6 +19,7 @@ import {
 import {
   CAR_MODELS,
   EQUIPMENT,
+  MAX_JUMPS,
   MAX_NITRO,
   MAX_UPGRADE_LEVEL,
   MAX_WEAPON_LEVEL,
@@ -94,6 +97,8 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
   const keyOf = (action: SlotId): string => app.controlLabels(index)[action];
   /** The key (or button) that lights the nitro. */
   const nitroKey = (): string => app.controlLabels(index).nitro;
+  /** The key (or button) that makes the turbo jump. */
+  const jumpKey = (): string => app.controlLabels(index).jump;
   /** A slot as the player sees it: its name and the key that fires it. */
   const slotText = (slot: SlotId): string => `${SLOT_NAMES[slot]} (${keyOf(slot)})`;
 
@@ -149,6 +154,14 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
         h('span', null, 'NITRO'),
         h('img', { src: equipmentIconUrl('nitro', 40), alt: '' }),
         h('b', null, loadout ? '∞' : `${player.nitro} / ${MAX_NITRO}`),
+      ),
+      h(
+        'div',
+        { class: 'chip' },
+        h('kbd', null, jumpKey()),
+        h('span', null, 'JUMP'),
+        h('img', { src: equipmentIconUrl('jump', 40), alt: '' }),
+        h('b', null, loadout ? '∞' : `${player.jumps} / ${MAX_JUMPS}`),
       ),
     );
     moneyEl.textContent = money(player.money);
@@ -311,6 +324,45 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
       nitroLevel.append(pips(player.nitro, MAX_NITRO));
       nitroPrice.textContent = offer.kind === 'full' ? 'FULL' : `BUY 1 · ${money(offer.cost)}`;
       nitroPrice.className = offer.kind === 'full' ? 'price max' : player.money < offer.cost ? 'price cant' : 'price';
+    });
+
+    const jumpEffect = h('div', { class: 'row-effect' });
+    const jumpLevel = h('div', { class: 'row-level' });
+    const jumpPrice = h('div', { class: 'price' });
+    const jumpRow = h(
+      'div',
+      { class: 'shop-row upgrade' },
+      h('img', { class: 'row-icon', src: equipmentIconUrl('jump', 56), alt: '' }),
+      h('div', { class: 'row-title' }, EQUIPMENT.jump.name, jumpLevel),
+      jumpEffect,
+      jumpPrice,
+    );
+    list.append(jumpRow);
+    menu.add({
+      el: jumpRow,
+      onActivate: () => {
+        const offer = jumpOffer(player);
+        if (offer.kind === 'full') {
+          app.sfx('error');
+          toast(`You can only carry ${MAX_JUMPS} turbo jumps`);
+        } else if (buyJump(player)) {
+          app.sfx('buy');
+          app.save();
+          toast(`Turbo jump bought: ${player.jumps} of ${MAX_JUMPS}`);
+          refreshAll();
+        } else {
+          app.sfx('error');
+          toast(`You need ${money(offer.cost - player.money)} more`);
+        }
+      },
+    });
+    refreshers.push(() => {
+      const offer = jumpOffer(player);
+      jumpEffect.textContent = `${EQUIPMENT.jump.blurb}  ·  press ${jumpKey()}`;
+      clear(jumpLevel);
+      jumpLevel.append(pips(player.jumps, MAX_JUMPS));
+      jumpPrice.textContent = offer.kind === 'full' ? 'FULL' : `BUY 1 · ${money(offer.cost)}`;
+      jumpPrice.className = offer.kind === 'full' ? 'price max' : player.money < offer.cost ? 'price cant' : 'price';
     });
   }
 

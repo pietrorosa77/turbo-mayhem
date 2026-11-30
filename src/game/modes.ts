@@ -4,6 +4,7 @@ import { createChampionship, type Championship, type PlayerOptions } from './cha
 import {
   FIELD_SIZE,
   INFINITE_MONEY,
+  MAX_JUMPS,
   MAX_NITRO,
   MAX_UPGRADE_LEVEL,
   MAX_WEAPON_LEVEL,
@@ -101,6 +102,7 @@ export function createPractice(opts: PracticeOptions): Session {
     for (const id of WEAPON_ORDER) player.weapons[id] = MAX_WEAPON_LEVEL;
     player.wheels = true;
     player.nitro = MAX_NITRO;
+    player.jumps = MAX_JUMPS;
     player.front = 'missile';
     player.rear = 'bomb';
     player.money = 0;

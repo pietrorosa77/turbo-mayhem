@@ -665,9 +665,9 @@ export function weaponIconUrl(id: WeaponId, size = 48, color = '#ffffff'): strin
   return cv.toDataURL();
 }
 
-export type EquipmentId = 'wheels' | 'nitro';
+export type EquipmentId = 'wheels' | 'nitro' | 'jump';
 
-/** The icons of the special equipment: the all-terrain wheels and the nitro canisters. Drawn in 24 units, centred. */
+/** The icons of the special equipment: the all-terrain wheels, the nitro canisters and the turbo jump. Drawn in 24 units, centred. */
 export function drawEquipmentIcon(ctx: CanvasRenderingContext2D, id: EquipmentId, cx: number, cy: number, size: number, color = '#ffffff'): void {
   ctx.save();
   ctx.translate(cx, cy);
@@ -692,6 +692,20 @@ export function drawEquipmentIcon(ctx: CanvasRenderingContext2D, id: EquipmentId
     }
     ctx.beginPath();
     ctx.arc(0, 0, 2.2, 0, TAU);
+    ctx.fill();
+  } else if (id === 'jump') {
+    // Two chevrons leaping up, over the shadow the car leaves on the ground.
+    ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(-7.5, -2.4);
+    ctx.lineTo(0, -9.9);
+    ctx.lineTo(7.5, -2.4);
+    ctx.moveTo(-7.5, 4.4);
+    ctx.lineTo(0, -3.1);
+    ctx.lineTo(7.5, 4.4);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, 10.4, 7.6, 2.2, 0, 0, TAU);
     ctx.fill();
   } else {
     // A bolt of lightning.

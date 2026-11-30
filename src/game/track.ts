@@ -150,15 +150,19 @@ export class Track {
     return (cx + 512) * 1024 + (cy + 512);
   }
 
-  /** Nearest centerline point, searching a window around `hint` (or everywhere when hint < 0). */
-  locate(px: number, py: number, hint: number, out: TrackLocation): TrackLocation {
+  /**
+   * Nearest centerline point, searching a window around `hint` (or everywhere when hint < 0). When the window finds nothing
+   * within 700 units it looks everywhere, unless `local` says the car can only be somewhere near the hint (a car in the
+   * air that flew far off a bend must not be taken for one on another stretch of the track).
+   */
+  locate(px: number, py: number, hint: number, out: TrackLocation, local = false): TrackLocation {
     const n = this.n;
     if (hint < 0 || hint >= n) {
       this.search(px, py, 0, n, out);
     } else {
       const from = (((hint - LOCATE_BACK) % n) + n) % n;
       this.search(px, py, from, LOCATE_BACK + LOCATE_FWD + 1, out);
-      if (out.dist > 700) this.search(px, py, 0, n, out);
+      if (!local && out.dist > 700) this.search(px, py, 0, n, out);
     }
     return out;
   }
