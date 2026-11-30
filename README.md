@@ -32,6 +32,7 @@ No assets, no external services and no runtime dependencies: all graphics and so
 - **Garage**: spend money on engine, tires, armor and weapons between races, and on **special equipment**: **nitro** (up to 10 canisters, each a massive burst of speed), the **turbo jump** (up to 5 charges: leap over rivals, mines and the bends of the track) and the very expensive **all-terrain wheels** that never slow down off the track.
 - **Rivals with a wallet**: the computer drivers earn prize money from the races they really finish in and shop in the same garage, at the same prices. Those who finish well soon turn up with nitro, a shield and turbo jumps of their own, and use them.
 - **Power-ups on the road**: cash, ammo, repairs and the **all-terrain tires** that make grass, sand and snow as grippy as the road for a few seconds.
+- **Boost strips and ramps** on the straights: drive over a **boost strip** for a short burst of nitro that costs nothing, or take a **ramp** to fly along the road like a free turbo jump.
 - **1 to 4 players on one screen** (split screen), with keyboard or game pads: choose **MULTIPLAYER** on the title screen. The computer fills the rest of the 15-car field (or nothing of it, in a death race).
 - **Your own keys**: every action of every player can be rebound, from the settings, the pause menu, **or right in the garage and the setup before a race**; game pads are supported too, and they **rumble** when the car is hit.
 - **The setup remembers** each player's car, colour and name and the options of the last game.
@@ -260,6 +261,14 @@ Ammo is refilled between races and by ammo crates during a race. A wrecked car e
 
 Computer drivers pick them up too.
 
+### Boost strips and ramps
+
+Some of the straights of every track have something painted on them, the same for everybody, in every kind of game (a track code or **SAME TRACK** brings the same ones back, because they are worked out from the track's seed):
+
+- **Boost strips** (yellow chevrons on a dark panel; one to three on a track, near the start of a straight, so a good corner exit is rewarded). Drive over one, along its arrows, and for **1.5 seconds** the engine pushes as hard as with nitro and the flame comes out of the back, **without using up a canister**. You can still brake, and the driving aid still brakes before a corner, but a boost makes the straight shorter, so brake in good time. A boost and a canister do not add up: the stronger push wins, so light a canister after the strip, not on it.
+- **A ramp** (a grey wedge with a hazard-striped lip at the far end; at most one on a track, only where a long straight follows, and often to one side so that a car can choose to miss it). Drive onto it and the car takes off as with a [turbo jump](#special-equipment), **without costing a charge**. The ramp throws the car **along the road**, whichever way it came at it, so the flight comes down on the road (a ramp is only put where a jump at the speed of a car on nitro comes down on a straight). The rules of the jump apply: the car flies over cars, mines and oil for 0.9 seconds and cannot steer or brake until it lands.
+- Both work for everybody: the computer drivers take them as they come, and they are drawn under the cars. A pad is set off once each time a car goes over it, and not by a car that is backing over it, crawling, crossing it sideways, in the air, spinning, wrecked or done.
+
 ### Special equipment
 
 The garage sells four things (the shield is a weapon, the rest are not) that are what the money is for late in a season. Rivals buy nitro, the shield and turbo jumps too, and use them (see [Rivals and their money](#rivals-and-their-money)).
@@ -461,7 +470,8 @@ flowchart TB
     D --> E["handleWeapons: guns, lasers, flames, missiles, bombs, oil, plasma, mines and the shield, and lights the nitro and takes off on a key press"]
     E --> F["projectiles and beams"]
     F --> G["updatePickups: cash, ammo, repair, tires"]
-    G --> H["updateWrecks: explosions and respawns"]
+    G --> G2["updatePads: a car driving along a boost strip gets a burst of nitro, one driving onto a ramp takes off"]
+    G2 --> H["updateWrecks: explosions and respawns"]
     H --> I["sortOrder: race positions"]
     I --> J["checkEnd: every human finished? (never in practice)"]
 ```
@@ -575,12 +585,13 @@ src/
     ai.ts             computer driver (racing line, braking planner, avoidance, weapons, catch-up, and the use of nitro, the shield and the turbo jump)
     planning.ts       corner speed limits for the braking planner and the driving aid
     tuning.ts         handling constants
-    race.ts           race simulation: countdown, laps, pickups, wrecks (that come back, or stay out), humans, nitro, turbo jumps, results, practice sessions
+    race.ts           race simulation: countdown, laps, pickups, boost strips and ramps, wrecks (that come back, or stay out), humans, nitro, turbo jumps, results, practice sessions
     championship.ts   season state, players and opponents, results and standings (re-exports the shop)
     shop.ts           the garage: prices and rules for upgrades, weapons, wheels, nitro and turbo jumps, used by the players and by the rivals
     rivals.ts         the computer drivers' garages: wish lists, earnings replayed from the season's record, what they mount
     modes.ts          single race and practice: the options, the rules (laps, scenery, number of cars) and the throwaway championship behind them; the death race
     trackCode.ts      the code of a track (seed and scenery) and reading one back (pure)
+    pads.ts           boost strips and ramps: where they go on the straights of a track, and when a car sets one off (pure)
     cheats.ts         secret driver names (unlimited money, maxed car)
   render/
     raceView.ts       one camera and HUD per human, sound mixing, drawing the world
@@ -596,6 +607,7 @@ src/
     carMounts.ts      the weapons mounted on a car, painted once per look and blitted
     shieldBubble.ts   the bubble of a magnetic shield, painted once per size of car
     nitroFlame.ts     the flame of a burning nitro canister, painted once
+    padArt.ts         boost strips (chevrons that run) and ramps painted on the road
     carPaint.ts       the cars with a shape of their own: wedge, GT, open-wheeler, hot rod, pickup and bubble
     carArt.ts         drawing helpers shared by the car painters (rounded polygons, mirrored shapes, the number disc)
     color.ts          shade and rgba colour helpers
@@ -633,6 +645,7 @@ The simulation has no DOM dependencies, so full 15-car races run headless. `npm 
 | `powerup` | The all-terrain tires: no slowdown, the 12 seconds, pickup, respawn, wrecks and the computer drivers; the special wheels that do the same for good |
 | `nitro` | How hard and how long a canister pushes, one canister per press, the limit of ten, braking, wrecks, a person's autopilot never using it, and what is left after a race |
 | `jump` | The turbo jump: the launch, one jump per press, flying over cars, mines and the barrier (and meeting the barrier again), the lap count across the line, wrecks, practice and what is left after a race |
+| `pads` | Boost strips and ramps: where they go (on straights, away from the start and from each other, a ramp only where the jump comes down on straight road, the same for the same seed), when one is set off (driving along it, fast enough; not backing over it, crawling, in the air, spinning, wrecked or done), a boost that costs no canister and makes the car quicker, a ramp that costs no jump and sends the car off along the road however it came, and races of computer drivers that come down on the road from every ramp |
 | `rivals` | The computer drivers' garages: nothing special in the first race, nitro then jumps and the shield as the season goes on, never spending more than they earn, richer where they finish better, only their own results counting, what they did not burn being kept, old saves, the same garage every time, practice targets without special equipment |
 | `rivalai` | What the rivals do with it in a race: nitro on long open stretches and never near a corner, the field not coming to grief, no use by a person's autopilot or in practice, jumps that land on the road and hop a car in the way, a shield that goes up when a missile comes |
 | `keymap`, `input`, `gamepad` | The binding rules (swaps across players, upgrades of old key lists: one player, or four players without nitro or without the turbo jump), the key listener, pad mapping, dead zones, key repeat and assignment |
@@ -673,6 +686,7 @@ Everything you hear is synthesised with the Web Audio API; there are no audio fi
 - Single race and practice: the choices on the setup screen (`LAP_CHOICES`, `BUDGET_CHOICES`, `TARGET_CHOICES`, `WRECK_RULES`), the fewest cars of a race (`MIN_CARS`, and `clampCars`, `stepCars` and `carsAfterPlayersChange` for how the number of cars follows the players) and the strength of the computer drivers are in `src/game/modes.ts`; how fast the practice targets drive is `PRACTICE_PACE` in `src/game/race.ts`, and so are `WRECK_TIME` (how long a wreck stays down before it respawns) and `FINISH_GRACE` (how long the others get once every person has finished or is out).
 - All-terrain tires: `ALL_TERRAIN_TIME` in `src/game/data.ts` (how long they last), `TIRES_RESPAWN` in `src/game/race.ts` (how long before the tire comes back) and the `kinds` list in `Race.makePickups` (how often it appears).
 - Special equipment: the prices of the wheels, of a canister and of a jump, how many canisters and jumps fit, and how hard, how fast and how long nitro pushes are `WHEELS_PRICE`, `NITRO_PRICE`, `JUMP_PRICE`, `MAX_NITRO`, `MAX_JUMPS`, `NITRO_TIME`, `NITRO_ACCEL`, `NITRO_SPEED` and `NITRO_FADE` in `src/game/data.ts`. How long a jump lasts and how it takes off are `JUMP_TIME`, `JUMP_BOOST` and `JUMP_MIN_SPEED` there; how far beyond the barrier a car may come down before it is put back on the road is `FAR_LANDING` in `src/game/race.ts`; how high the car looks in the air is `JUMP_LIFT` and `JUMP_GROW` in `src/render/raceView.ts`. The shield's time, price and charges are `SHIELD_TIME` and its entry in `WEAPONS` (`shield`); how far its bubble reaches beyond the car is `SHIELD_REACH`.
+- Boost strips and ramps: how long a strip pushes is `BOOST_TIME`, the slowest speed that sets a pad off is `MIN_PAD_SPEED` and the pause before the same car can set one off again is `PAD_COOLDOWN`, all in `src/game/pads.ts`; so are how many of each a track gets (`MAX_BOOSTS`, `MAX_RAMPS`), how much straight road they need (`MIN_RUN`, `RAMP_RUNWAY`) and how far apart they are (`SPACING`). A race made without them (`pads: false` in the options of `createRace`) is as it was before. How they look is `src/render/padArt.ts`.
 - The rivals' wallets: how much of its winnings a rival gets to spend and what it starts with are `aiBudget` and `aiStart` in `DIFFICULTIES` (`src/game/data.ts`). What each style of rival wants, in what order and from which race (`WISHES`, `nitro()`, `jump()`, `shield()` and `wheels()`), how much of its money may go on nitro and jumps (`CONSUMABLE_SHARE`) and what a race with no record is taken to pay (`TYPICAL_PRIZE`, `TYPICAL_PICKUPS`) are at the top of `src/game/rivals.ts`. How readily they use it (`SPECIALS_START`, `NITRO_LOOK`, the chances and waits in `lightNitro`, `raiseShield` and `leap`) is in `src/game/ai.ts`.
 - Engine sounds: `ENGINE_PROFILES` in `src/core/engineSound.ts` (cylinders, revs, gears, lumpiness, resonances, turbo whistle). Music: the songs and `THEME_SONG` in `src/core/musicData.ts`, the instrument voices and mix levels in `src/core/musicPlayer.ts`, the overall music level in `MUSIC_LEVEL` in `src/core/audio.ts`.
 - Opponent strength and aggression: `DIFFICULTIES` in `src/game/data.ts`, plus the weights at the top of `src/game/ai.ts`.

@@ -303,6 +303,8 @@ export interface RaceOptions {
   assist?: boolean;
   /** Set for a single race or a practice session; a race of a championship has none. */
   rules?: RaceRules | null;
+  /** Boost strips and ramps on the straights (on unless this says otherwise). */
+  pads?: boolean;
 }
 
 export function createRace(champ: Championship, track: Track, opts: RaceOptions = {}): Race {
@@ -328,6 +330,7 @@ export function createRace(champ: Championship, track: Track, opts: RaceOptions 
     assist: opts.assist ?? false,
     practice: practice ? { fightBack: practice.fightBack } : undefined,
     wrecksOut: rules?.mode === 'race' && rules.wrecks === 'out',
+    pads: opts.pads ?? true,
   });
 }
 

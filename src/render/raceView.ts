@@ -9,6 +9,7 @@ import { Effects } from './effects';
 import { TIRE_COLOR, drawHud, drawHudBanner, drawSpare, formatTime, type Banner, type FeedItem, type HudKeys, type HudMode, type HudState } from './hud';
 import { HudLayer } from './hudLayer';
 import { splitLayout, viewScale, type Rect } from './layout';
+import { drawPad } from './padArt';
 import { drawCarShadow, drawCarSprite, prepareCarSprites, SPRITE_SCALE, traceCarBody } from './sprites';
 import { drawNitroFlame } from './nitroFlame';
 import { drawShieldBubble } from './shieldBubble';
@@ -256,9 +257,9 @@ export class RaceView {
     cam.y += (ty - cam.y) * k;
     cam.zoom += (zoomTarget - cam.zoom) * (1 - Math.exp(-2.2 * dt));
     cam.shake *= Math.exp(-9 * dt);
-    // A burning canister makes the whole picture rumble (and the pad of the player whose car it is).
-    if (f.nitroTime > 0 && f.state === 'racing') {
-      const burn = 1.3 * Math.min(1, f.nitroTime / NITRO_FADE);
+    // Whatever pushes the car at full power (a canister, a boost strip) makes the whole picture rumble (and the pad of the player whose car it is).
+    if (f.pushTime > 0 && f.state === 'racing') {
+      const burn = 1.3 * Math.min(1, f.pushTime / NITRO_FADE);
       cam.shake = Math.max(cam.shake, burn);
       if (vp.human?.car === f) this.rumble?.(vp.human.player, burn);
     }
@@ -567,11 +568,19 @@ export class RaceView {
         if (vp) this.shake(vp, 4);
         break;
       }
-      case 'jump': {
+      case 'jump':
+      case 'ramp': {
         const s = this.spatial(e.x, e.y);
         const vp = this.viewFor(e.car);
         a?.play('jump', { volume: vp ? 1 : s.volume * 0.8, pan: s.pan });
         if (vp) this.shake(vp, 3);
+        break;
+      }
+      case 'boost': {
+        const s = this.spatial(e.x, e.y);
+        const vp = this.viewFor(e.car);
+        a?.play('nitro', { volume: vp ? 0.8 : s.volume * 0.6, pan: s.pan });
+        if (vp) this.shake(vp, 2.5);
         break;
       }
       case 'land': {
@@ -695,6 +704,7 @@ export class RaceView {
       },
       firstView,
     );
+    this.drawPads(ctx, view);
     this.drawPickups(ctx, view);
     this.drawGroundWeapons(ctx, view);
     this.drawCars(ctx, view);
@@ -746,6 +756,13 @@ export class RaceView {
 
   private visible(view: ViewRect, x: number, y: number, m: number): boolean {
     return x > view.x0 - m && x < view.x1 + m && y > view.y0 - m && y < view.y1 + m;
+  }
+
+  /** The boost strips and ramps on the road, under everything else that is painted there. */
+  private drawPads(ctx: CanvasRenderingContext2D, view: ViewRect): void {
+    for (const pad of this.race.pads) {
+      if (this.visible(view, pad.x, pad.y, 90)) drawPad(ctx, pad, this.time);
+    }
   }
 
   private drawPickups(ctx: CanvasRenderingContext2D, view: ViewRect): void {
@@ -999,7 +1016,7 @@ export class RaceView {
     ctx.rotate(a);
     // Nearer the camera is bigger.
     if (flying) ctx.scale(1 + JUMP_GROW * arc, 1 + JUMP_GROW * arc);
-    if (car.nitroTime > 0 && car.state === 'racing') drawNitroFlame(ctx, car.spec.length, Math.min(1, car.nitroTime / NITRO_FADE));
+    if (car.pushTime > 0 && car.state === 'racing') drawNitroFlame(ctx, car.spec.length, Math.min(1, car.pushTime / NITRO_FADE));
     else if (flying) drawNitroFlame(ctx, car.spec.length, 0.55);
     if (car.invuln > 0 && Math.floor(this.time * 12) % 2 === 0) ctx.globalAlpha = 0.45;
     drawCarSprite(ctx, car.modelId, car.color, car.number, car.steerVis, SPRITE_SCALE, car.wheels);

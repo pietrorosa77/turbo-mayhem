@@ -8,11 +8,11 @@ import { TrackLocation, TrackPoint } from '../src/game/track';
 import { fireWeapon } from '../src/game/weapons';
 import { season } from './helpers/champ';
 
-/** A race of normal difficulty, from the start of its second round, with the computer drivers' boots filled as asked. */
+/** A race of normal difficulty, from the start of its second round, with the computer drivers' boots filled as asked. Pads are left off: these tests count nitro and jumps. */
 function loadedRace(seed: number, boot: { nitro?: number; jumps?: number; shield?: boolean }): { race: Race; events: RaceEvent[] } {
   const champ = season({ seed, difficulty: 'normal', totalRaces: 4 });
   champ.round = 1;
-  const race = createRace(champ, buildTrack(champ, 1));
+  const race = createRace(champ, buildTrack(champ, 1), { pads: false });
   for (const human of race.humans) human.car.autopilot = true;
   for (const car of race.cars) {
     if (car.human) continue;

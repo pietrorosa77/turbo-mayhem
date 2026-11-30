@@ -203,6 +203,8 @@ export class Car {
   readonly nitroStart: number;
   /** Seconds left of the canister that is burning now (0 when none is). */
   nitroTime = 0;
+  /** Seconds left of the push of a boost strip (see `pads.ts`): as strong as a canister of nitro, and it costs none. */
+  boost = 0;
   /** Whether the nitro key was down at the last step, so that holding it burns one canister and not all of them. */
   nitroKey = false;
   /** Seconds left of the magnetic shield: while it is up, no weapon hurts or moves the car. */
@@ -219,6 +221,8 @@ export class Car {
   landed = false;
   /** Whether the jump key was down at the last step, so that holding it makes one jump and not five. */
   jumpKey = false;
+  /** Seconds before the car can set off another pad: crossing one counts once. */
+  padCool = 0;
   lastHitBy = -1;
 
   loc = new TrackLocation();
@@ -280,6 +284,11 @@ export class Car {
     return this.spec.radius;
   }
 
+  /** Seconds left of whatever is pushing the car at full power: a burning canister of nitro, or a boost strip. */
+  get pushTime(): number {
+    return Math.max(this.nitroTime, this.boost);
+  }
+
   weaponId(slot: SlotId): WeaponId {
     return this[slot];
   }
@@ -325,10 +334,27 @@ export class Car {
    * left, in the air already, or when the car is spinning or wrecked.
    */
   igniteJump(): boolean {
-    if (this.state !== 'racing' || this.jumps <= 0 || this.air > 0 || this.spin > 0) return false;
+    if (this.jumps <= 0 || !this.launch()) return false;
     this.jumps--;
+    return true;
+  }
+
+  /**
+   * Takes off, as a turbo jump does but without using up a charge. A ramp (`along` is the way it runs) throws the car up
+   * along its own length, whichever way the car came at it, so that the flight keeps to the road. Fails when the car is
+   * in the air already, spinning or wrecked.
+   */
+  launch(along?: number): boolean {
+    if (this.state !== 'racing' || this.air > 0 || this.spin > 0) return false;
     this.air = JUMP_TIME;
-    const v = launchVelocity(this.vx, this.vy, this.angle);
+    let heading = this.angle;
+    if (along !== undefined) {
+      const reach = Math.max(0, this.vx * Math.cos(along) + this.vy * Math.sin(along));
+      this.vx = Math.cos(along) * reach;
+      this.vy = Math.sin(along) * reach;
+      heading = along;
+    }
+    const v = launchVelocity(this.vx, this.vy, heading);
     this.vx = v.x;
     this.vy = v.y;
     return true;
@@ -378,6 +404,7 @@ export class Car {
     this.invuln = Math.max(0, this.invuln - dt);
     this.flash = Math.max(0, this.flash - dt);
     this.nitroTime = Math.max(0, this.nitroTime - dt);
+    this.boost = Math.max(0, this.boost - dt);
     this.terrain = Math.max(0, this.terrain - dt);
     this.shield = Math.max(0, this.shield - dt);
     this.shieldHitAgo += dt;
@@ -410,7 +437,8 @@ export class Car {
     if (brake > 0) throttle = 0;
     // Nitro pushes at full power whatever the pedal says. Braking still wins, so the driver (or the driving aid) can
     // bring the car down for a corner. The last moments of a burn fade out instead of cutting off.
-    const burn = this.nitroTime > 0 && !wrecked && this.spin <= 0 ? Math.min(1, this.nitroTime / NITRO_FADE) : 0;
+    const push = this.pushTime;
+    const burn = push > 0 && !wrecked && this.spin <= 0 ? Math.min(1, push / NITRO_FADE) : 0;
     if (burn > 0 && brake <= 0) throttle = 1;
 
     let c = Math.cos(this.angle);

@@ -262,7 +262,7 @@ export class AIDriver {
     const spec = car.spec;
     const { gripEff, decel, yawLimit } = this.limits();
     // A burning canister of nitro lets the car go faster, and the road is read from further ahead to be able to brake for it.
-    const burn = car.nitroTime > 0 ? Math.min(1, car.nitroTime / NITRO_FADE) : 0;
+    const burn = car.pushTime > 0 ? Math.min(1, car.pushTime / NITRO_FADE) : 0;
     const top = spec.topSpeed * car.ai.speedMul * race.aiSpeed * (1 + (NITRO_SPEED - 1) * burn);
     let target = cornerSpeedLimit(race.track, car.loc.seg, car.loc.s, gripEff, decel, top, burn > 0 ? 84 : 48, yawLimit);
 
@@ -348,7 +348,7 @@ export class AIDriver {
   private lightNitro(vf: number): void {
     const { car, race, luck } = this;
     const spec = car.spec;
-    if (car.nitroTime > 0 || this.nitroGap > 0 || this.speedCap < Infinity || car.slick > 0 || vf < spec.topSpeed * 0.7) return;
+    if (car.pushTime > 0 || this.nitroGap > 0 || this.speedCap < Infinity || car.slick > 0 || vf < spec.topSpeed * 0.7) return;
     // Every corner within reach must still be one the car can brake for from the speed nitro would give it.
     const { gripEff, decel, yawLimit } = this.limits();
     const nitroTop = spec.topSpeed * car.ai.speedMul * race.aiSpeed * NITRO_SPEED;

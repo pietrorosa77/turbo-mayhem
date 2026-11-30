@@ -4,6 +4,7 @@ import { AIDriver } from './ai';
 import { Car, buildSpec, maxTurnRate, type CarSetup, type Surface } from './car';
 import { ALL_TERRAIN_TIME, DIFFICULTIES, KILL_BOUNTY, MAX_JUMPS, MAX_NITRO, SIM_DT, THEMES, type Difficulty, type SlotId, type WeaponId } from './data';
 import { collideCars, collideWalls, makeContact } from './physics';
+import { BOOST_TIME, PAD_COOLDOWN, onPad, placePads, type Pad } from './pads';
 import { cornerSpeedLimit } from './planning';
 import { Track, TrackLocation, TrackPoint } from './track';
 import { TUNING } from './tuning';
@@ -70,6 +71,10 @@ export type RaceEvent =
   /** A magnetic shield stopped a shot; (x, y) is the spot on the bubble. */
   | { type: 'shield'; car: number; x: number; y: number; source: HitSource }
   | { type: 'nitro'; car: number; x: number; y: number }
+  /** A car drives over a boost strip and is pushed like a burning canister of nitro, at no cost. */
+  | { type: 'boost'; car: number; x: number; y: number }
+  /** A car drives up a ramp and takes off (it lands as after a turbo jump, and `land` says so). */
+  | { type: 'ramp'; car: number; x: number; y: number }
   /** A car takes off on a turbo jump, and (a moment later) lands; `speed` is how fast it comes down. */
   | { type: 'jump'; car: number; x: number; y: number }
   | { type: 'land'; car: number; x: number; y: number; speed: number }
@@ -127,6 +132,8 @@ export interface RaceConfig {
   practice?: PracticeSettings;
   /** A wrecked car is out of the race for good instead of coming back after a few seconds. */
   wrecksOut?: boolean;
+  /** Boost strips and ramps on the straights of the track (see `pads.ts`). */
+  pads?: boolean;
 }
 
 export interface RaceResultEntry {
@@ -184,6 +191,8 @@ export class Race {
   projectiles: Projectile[] = [];
   beams: Beam[] = [];
   pickups: Pickup[] = [];
+  /** The boost strips and ramps on the road, from the start of the lap to its end. */
+  readonly pads: Pad[] = [];
   order: Car[] = [];
   phase: RacePhase = 'countdown';
   countdown = COUNTDOWN_TIME;
@@ -242,6 +251,7 @@ export class Race {
 
     for (const car of this.cars) this.drivers[car.index] = new AIDriver(car, this);
     this.makePickups(cfg.seed);
+    if (cfg.pads) this.pads.push(...placePads(this.track, cfg.seed));
     this.sortOrder();
   }
 
@@ -307,6 +317,7 @@ export class Race {
     updateProjectiles(this, dt);
     this.updateBeams(dt);
     this.updatePickups(dt);
+    this.updatePads(dt);
     this.updateWrecks(dt);
     this.sortOrder();
     this.checkEnd(dt);
@@ -555,6 +566,30 @@ export class Race {
     }
   }
 
+  /**
+   * A car driving along a pad sets it off: a boost strip lights the nitro for a moment (it costs no canister), a ramp
+   * throws the car into a jump along the road (it costs no charge). Cars in the air, spinning or wrecked, and cars that
+   * are done, pass over.
+   */
+  private updatePads(dt: number): void {
+    if (!this.pads.length) return;
+    for (const car of this.cars) {
+      car.padCool = Math.max(0, car.padCool - dt);
+      if (car.padCool > 0 || car.state !== 'racing' || car.air > 0 || car.spin > 0 || car.finished) continue;
+      for (const pad of this.pads) {
+        if (!onPad(pad, car.x, car.y, car.vx, car.vy)) continue;
+        car.padCool = PAD_COOLDOWN;
+        if (pad.kind === 'boost') {
+          car.boost = Math.max(car.boost, BOOST_TIME);
+          this.emit({ type: 'boost', car: car.index, x: car.x, y: car.y });
+        } else if (car.launch(pad.angle)) {
+          this.emit({ type: 'ramp', car: car.index, x: car.x, y: car.y });
+        }
+        break;
+      }
+    }
+  }
+
   private updateWrecks(dt: number): void {
     for (const car of this.cars) {
       // A car that is out stays where it is, burning, for the rest of the race.
@@ -573,6 +608,7 @@ export class Race {
     car.terrain = 0;
     car.shield = 0;
     car.nitroTime = 0;
+    car.boost = 0;
     car.air = 0;
     car.landed = false;
     car.input.front = false;

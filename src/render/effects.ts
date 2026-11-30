@@ -181,7 +181,14 @@ export class Effects {
         this.spawn('flash', e.x, e.y, 0, 0, 0.2, 28, -100, '#d6f1ff', 0.9);
         this.spawn('ring', e.x, e.y, 0, 0, 0.45, 10, 130, '#6fd2ff', 0.85);
         break;
+      case 'boost':
+        // A boost strip: a flare of orange sparks thrown back off the road, a smaller ring than a canister's.
+        this.spawn('flash', e.x, e.y, 0, 0, 0.16, 22, -90, '#fff0c2', 0.85);
+        this.spawn('ring', e.x, e.y, 0, 0, 0.35, 8, 110, '#ffb347', 0.8);
+        for (let i = 0; i < 6; i++) this.spawn('spark', e.x, e.y, rnd(-160, 160), rnd(-160, 160), rnd(0.15, 0.35), 2, 0, i % 2 ? '#ffd23f' : '#ff9a1a', 1, 2);
+        break;
       case 'jump':
+      case 'ramp':
         // The springs let go: a green ring on the ground and a puff of dust under the car.
         this.spawn('ring', e.x, e.y, 0, 0, 0.4, 10, 150, '#9bff6a', 0.9);
         this.spawn('flash', e.x, e.y, 0, 0, 0.14, 22, -90, '#eaffd6', 0.85);
@@ -311,7 +318,7 @@ export class Effects {
       this.spawn('dust', rx, ry, rnd(-25, 25), rnd(-25, 25), rnd(0.5, 1), 5, 18, dustColor, 0.45);
     }
 
-    if (car.nitroTime > 0 && car.state === 'racing') this.nitroJet(car, dt, c, s, half);
+    if (car.pushTime > 0 && car.state === 'racing') this.nitroJet(car, dt, c, s, half);
 
     const hpRatio = car.hp / car.spec.maxHp;
     if (car.state === 'racing' && hpRatio < 0.38) {
@@ -340,7 +347,7 @@ export class Effects {
    * a thin trail of blue-white sparks thrown out behind it. The more particles, the more drawing calls a frame.
    */
   private nitroJet(car: Car, dt: number, c: number, s: number, half: number): void {
-    const burn = Math.min(1, car.nitroTime / NITRO_FADE);
+    const burn = Math.min(1, car.pushTime / NITRO_FADE);
     const ex = car.x - c * (half + 1);
     const ey = car.y - s * (half + 1);
     const lateral = car.spec.width * 0.18;
