@@ -39,6 +39,27 @@ export function clear(el: HTMLElement): void {
   while (el.firstChild) el.removeChild(el.firstChild);
 }
 
+/** Puts text on the clipboard. Resolves to false where the browser does not let the page do that. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Without the clipboard API (an old browser, a page that is not secure) select a hidden box and copy from it.
+    const box = h('textarea', { 'aria-hidden': 'true', tabindex: '-1', style: 'position:fixed;left:-9999px;top:0;opacity:0' }, text);
+    document.body.append(box);
+    box.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    box.remove();
+    return ok;
+  }
+}
+
 export const money = (n: number): string => (isInfiniteMoney(n) ? '$∞' : `$${Math.round(n).toLocaleString('en-US')}`);
 
 export function pips(level: number, max: number): HTMLElement {

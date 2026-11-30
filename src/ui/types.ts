@@ -61,6 +61,10 @@ export interface AppApi {
   afterResults(): void;
   /** After a single race: the same kind of race again, on a new track. */
   raceAgain(): void;
+  /** After a single race: the very same track (and drivers) once more. */
+  sameTrack(): void;
+  /** The code of the track of the single race being played, which brings the same track back; null in any other game. */
+  trackCode(): string | null;
   resume(): void;
   restartRace(): void;
 }

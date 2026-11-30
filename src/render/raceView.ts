@@ -73,6 +73,8 @@ export interface RaceViewOptions {
   hud: boolean;
   /** What each player's controls are called on screen, asked for again each frame so a change shows up straight away. */
   keys: (player: number) => HudKeys;
+  /** Called with a player and the size of a camera shake that player's view just got, to make their game pad rumble. */
+  rumble?: (player: number, amount: number) => void;
 }
 
 export class RaceView {
@@ -82,6 +84,7 @@ export class RaceView {
   paused = false;
 
   private readonly audio: AudioEngine | null;
+  private readonly rumble: ((player: number, amount: number) => void) | null;
   private readonly showHud: boolean;
   private readonly getKeys: (player: number) => HudKeys;
   /** One viewport per human, or a single one following the leader when only the computer drives. */
@@ -111,6 +114,7 @@ export class RaceView {
   constructor(race: Race, opts: RaceViewOptions) {
     this.race = race;
     this.audio = opts.audio;
+    this.rumble = opts.rumble ?? null;
     this.showHud = opts.hud;
     this.getKeys = opts.keys;
     const makeView = (car: Car, human: HumanDriver | null): Viewport => ({
@@ -236,8 +240,12 @@ export class RaceView {
     cam.y += (ty - cam.y) * k;
     cam.zoom += (zoomTarget - cam.zoom) * (1 - Math.exp(-2.2 * dt));
     cam.shake *= Math.exp(-9 * dt);
-    // A burning canister makes the whole picture rumble.
-    if (f.nitroTime > 0 && f.state === 'racing') cam.shake = Math.max(cam.shake, 1.3 * Math.min(1, f.nitroTime / NITRO_FADE));
+    // A burning canister makes the whole picture rumble (and the pad of the player whose car it is).
+    if (f.nitroTime > 0 && f.state === 'racing') {
+      const burn = 1.3 * Math.min(1, f.nitroTime / NITRO_FADE);
+      cam.shake = Math.max(cam.shake, burn);
+      if (vp.human?.car === f) this.rumble?.(vp.human.player, burn);
+    }
   }
 
   private updateMessages(dt: number): void {
@@ -369,6 +377,7 @@ export class RaceView {
 
   private shake(vp: Viewport, amount: number): void {
     vp.cam.shake = Math.min(14, vp.cam.shake + amount);
+    if (vp.human) this.rumble?.(vp.human.player, amount);
   }
 
   private say(vp: Viewport, text: string, color = '#ffffff', ttl = 3.6): void {

@@ -3,6 +3,7 @@ import { controlLabels, type ControlLabels } from '../core/controls';
 import { checkSongFile, clearMenuSong, loadMenuSong, saveMenuSong, songLabel } from '../core/customSong';
 import { PadInput, padName } from '../core/gamepad';
 import { QualityGovernor } from '../core/governor';
+import { Haptics, type RumblePad } from '../core/haptics';
 import { Input, type Action } from '../core/input';
 import { THEME_SONG, loadSong } from '../core/musicData';
 import { loadChampionship, loadSettings, saveChampionship, saveSettings, type Settings } from '../core/storage';
@@ -19,6 +20,7 @@ import {
 import { CAR_COLORS, CAR_MODEL_ORDER } from '../game/data';
 import { createPractice, createSingleRace, type GameMode, type PracticeOptions, type RaceRules, type SingleRaceOptions } from '../game/modes';
 import { COUNTDOWN_TIME } from '../game/race';
+import { encodeTrackCode } from '../game/trackCode';
 import type { Track } from '../game/track';
 import { RaceView } from '../render/raceView';
 import { createControlsScreen } from './controls';
@@ -55,6 +57,12 @@ export class App implements AppApi {
     pads: () => this.cfg.pads,
     read: () => (typeof navigator.getGamepads === 'function' ? Array.from(navigator.getGamepads()) : []),
   });
+  private readonly haptics = new Haptics({
+    pads: () => this.cfg.pads,
+    read: () => (typeof navigator.getGamepads === 'function' ? (Array.from(navigator.getGamepads()) as (RumblePad | null)[]) : []),
+    enabled: () => this.cfg.rumble,
+    now: () => performance.now(),
+  });
 
   private champion: Championship | null = null;
   /**
@@ -64,6 +72,8 @@ export class App implements AppApi {
   private raceRules: RaceRules | null = null;
   /** Starts the same kind of single race or practice session again. */
   private repeat: (() => void) | null = null;
+  /** Starts the single race that was just run once more on the very same track. */
+  private repeatTrack: (() => void) | null = null;
   /** Practice: the players picking weapons in the middle of the session, from whoever pressed up to player `last`. */
   private loadout: { last: number } | null = null;
   private track: Track | null = null;
@@ -426,6 +436,7 @@ export class App implements AppApi {
     this.champion = null;
     this.raceRules = null;
     this.repeat = null;
+    this.repeatTrack = null;
     this.loadout = null;
     this.paused = false;
     this.mode = 'menu';
@@ -452,10 +463,20 @@ export class App implements AppApi {
   }
 
   startSingleRace(opts: SingleRaceOptions): void {
-    const { champ, rules } = createSingleRace(opts);
+    this.beginSingleRace(opts, opts);
+  }
+
+  /**
+   * `played` is what the race is made from; `opts` is what RACE AGAIN starts over from, so that a race played on the same
+   * track as before does not pin every later RACE AGAIN to that track.
+   */
+  private beginSingleRace(opts: SingleRaceOptions, played: SingleRaceOptions): void {
+    const { champ, rules } = createSingleRace(played);
     this.champion = champ;
     this.raceRules = rules;
     this.repeat = () => this.startSingleRace(opts);
+    // The seed and the scenery are all it takes to bring the same track (and the same opponents) back.
+    this.repeatTrack = () => this.beginSingleRace(opts, { ...opts, seed: champ.seed, theme: rules.theme });
     this.track = null;
     this.goGarage();
   }
@@ -465,6 +486,7 @@ export class App implements AppApi {
     this.champion = champ;
     this.raceRules = rules;
     this.repeat = () => this.startPractice(opts);
+    this.repeatTrack = null;
     this.track = null;
     this.goGarage();
   }
@@ -472,6 +494,14 @@ export class App implements AppApi {
   /** A single race again: the same options, but a new track and new opponents. */
   raceAgain(): void {
     this.repeat?.();
+  }
+
+  sameTrack(): void {
+    this.repeatTrack?.();
+  }
+
+  trackCode(): string | null {
+    return this.champion && this.raceRules?.mode === 'race' ? encodeTrackCode(this.champion.seed, this.raceRules.theme) : null;
   }
 
   /** Each player in turn visits the garage, then the race starts. */
@@ -546,7 +576,12 @@ export class App implements AppApi {
     this.track = track;
     this.disposeView();
     const race = createRace(champ, track, { assist: this.cfg.aids, rules: this.raceRules });
-    this.view = new RaceView(race, { audio: this.audio, hud: true, keys: (player) => this.controlLabels(player) });
+    this.view = new RaceView(race, {
+      audio: this.audio,
+      hud: true,
+      keys: (player) => this.controlLabels(player),
+      rumble: (player, amount) => this.haptics.shake(player, amount),
+    });
     this.mode = 'race';
     this.paused = false;
     this.loadout = null;

@@ -132,6 +132,19 @@ describe('single race', () => {
     expect(singleRace({ cars: Number.NaN }).rules.cars).toBe(FIELD_SIZE);
     expect(singleRace({ players: LOOKS.slice(0, 4), cars: 2 }).race.cars).toHaveLength(4);
   });
+
+  it('brings the same track and the same computer drivers back for the same seed and scenery, and another for another seed', () => {
+    const first = singleRace({ seed: 424242, theme: 'arctic' });
+    const again = singleRace({ seed: 424242, theme: 'arctic' });
+    const other = singleRace({ seed: 424243, theme: 'arctic' });
+    expect(first.rules.theme).toBe('arctic');
+    expect(again.track.length).toBe(first.track.length);
+    expect(Array.from(again.track.x.slice(0, 20))).toEqual(Array.from(first.track.x.slice(0, 20)));
+    expect(again.champ.drivers.map((d) => d.name)).toEqual(first.champ.drivers.map((d) => d.name));
+    expect(other.track.length).not.toBe(first.track.length);
+    // What a code stands for is what a race of that seed is: the very seed of its championship.
+    expect(first.champ.seed).toBe(424242);
+  });
 });
 
 describe('the number of cars in a race', () => {

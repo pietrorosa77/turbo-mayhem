@@ -624,6 +624,12 @@ kbd {
   outline: 2px solid var(--accent2);
 }
 
+/* A track code that is not one. */
+.name-input.bad {
+  border-color: #ff5d5d;
+  color: #ffb4b4;
+}
+
 /* Who is playing, one pill per player. Clicking a pill shows that player's car. */
 .roster {
   display: flex;
@@ -737,6 +743,19 @@ kbd {
   color: var(--dim);
   font-size: 13px;
   letter-spacing: 0.12em;
+}
+
+/* The code of the track on the results of a single race, with its button to copy it. */
+.head-right .track-code {
+  color: var(--accent2);
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.head-right .btn.pill {
+  align-self: center;
 }
 
 /* Whose turn it is when several people share the garage. */
@@ -859,6 +878,17 @@ kbd {
   color: var(--dim);
   font-size: 12px;
   font-weight: 700;
+}
+
+/* The code that brings this track back: easy to read out or select. */
+.race-code {
+  margin-top: 4px;
+  color: var(--accent2);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .shop {
@@ -1361,6 +1391,7 @@ kbd {
 /* The buttons that leave a screen whose columns are full: always in view, under the scrolling part. */
 .footer-actions {
   flex: none;
+  flex-wrap: wrap;
   justify-content: flex-end;
   margin-top: 12px;
 }

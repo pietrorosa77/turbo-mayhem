@@ -178,6 +178,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
   const deathRace = isDeathRace(rules, champ.players.length);
   const heading = rules ? (rules.practice ? 'PRACTICE' : deathRace ? 'DEATH RACE' : 'SINGLE RACE') : `RACE ${champ.round + 1} OF ${champ.totalRaces}`;
   const raceInfo = [theme.name, rules?.practice ? 'endless' : `${laps} laps`, `${(track.length * 0.09 / 1000).toFixed(1)} km`, ...(rules?.mode === 'race' ? [`${rules.cars} cars`] : [])];
+  const code = app.trackCode();
   const raceCard = h(
     'div',
     { class: 'race-card' },
@@ -185,6 +186,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     mapCanvas,
     h('div', { class: 'race-name' }, track.name),
     h('div', { class: 'race-info' }, raceInfo.join('  ·  ')),
+    code ? h('div', { class: 'race-code' }, `TRACK CODE  ${code}`) : null,
   );
 
   /* ----------------------------------------------------------------- shop */

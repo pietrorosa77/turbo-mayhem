@@ -4,7 +4,7 @@ import { CAR_MODELS, pointsFor } from '../game/data';
 import { isDeathRace } from '../game/modes';
 import type { RaceResultEntry } from '../game/race';
 import { formatTime } from '../render/hud';
-import { h, money } from './dom';
+import { copyText, h, money } from './dom';
 import { Menu } from './menu';
 import type { AppApi, Screen } from './types';
 
@@ -204,6 +204,7 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
   });
 
   const again = h('button', { class: 'btn big primary', type: 'button' }, 'RACE AGAIN');
+  const same = h('button', { class: 'btn', type: 'button' }, 'SAME TRACK');
   const toMenu = h('button', { class: 'btn', type: 'button' }, 'MAIN MENU');
   menu.add({
     el: again,
@@ -213,12 +214,42 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
     },
   });
   menu.add({
+    el: same,
+    onActivate: () => {
+      app.sfx('select');
+      app.sameTrack();
+    },
+  });
+  menu.add({
     el: toMenu,
     onActivate: () => {
       app.sfx('back');
       app.toTitle();
     },
   });
+
+  // The code brings this track back, on any computer: to race it again, or to send to a friend.
+  const code = app.trackCode();
+  const toast = h('div', { class: 'toast' });
+  let toastTimer = 0;
+  const say = (msg: string): void => {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.remove('show'), 3200);
+  };
+  const copyBtn = code ? h('button', { class: 'btn pill', type: 'button' }, 'COPY CODE') : null;
+  if (copyBtn && code) {
+    menu.add({
+      el: copyBtn,
+      onActivate: () => {
+        void copyText(code).then((ok) => {
+          app.sfx(ok ? 'select' : 'error');
+          say(ok ? `Track code ${code} copied` : `Your browser would not copy it: the track code is ${code}`);
+        });
+      },
+    });
+  }
 
   const entryOf = (index: number): RaceResultEntry => results.find((r) => r.car === index)!;
   const placeOf = (r: RaceResultEntry): string => (r.finished ? ordinal(r.position) : `${ordinal(r.position)}*`);
@@ -247,7 +278,7 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
         stat('Best lap', formatTime(entryOf(0).bestLap)),
         stat('Cars wrecked', String(entryOf(0).kills)),
         entryOf(0).fastestLap ? h('p', { class: 'note' }, 'Fastest lap of the race!') : null,
-        h('div', { class: 'actions' }, again, toMenu),
+        h('div', { class: 'actions' }, again, same, toMenu),
       );
 
   const el = h(
@@ -256,7 +287,12 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
     h(
       'div',
       { class: 'panel full' },
-      h('div', { class: 'garage-head' }, h('h2', null, title), h('div', { class: 'head-right' }, h('span', { class: 'label' }, data.trackName))),
+      h(
+        'div',
+        { class: 'garage-head' },
+        h('h2', null, title),
+        h('div', { class: 'head-right' }, h('span', { class: 'label' }, data.trackName), code ? h('span', { class: 'track-code' }, code) : null, copyBtn),
+      ),
       h(
         'div',
         { class: 'results-body single' },
@@ -272,8 +308,9 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
         ),
         summary,
       ),
-      many ? h('div', { class: 'actions footer-actions' }, again, toMenu) : null,
+      many ? h('div', { class: 'actions footer-actions' }, again, same, toMenu) : null,
     ),
+    toast,
   );
 
   return {
@@ -282,6 +319,7 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
       if (action === 'back') return true;
       return menu.handle(action);
     },
+    dispose: () => window.clearTimeout(toastTimer),
   };
 }
 

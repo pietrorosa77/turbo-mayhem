@@ -1,6 +1,7 @@
 import { SAVE_VERSION, type Championship } from '../game/championship';
-import { applyCheat } from '../game/cheats';
+import { applyCheat, cheatFor } from '../game/cheats';
 import {
+  CAR_COLORS,
   CAR_MODELS,
   DIFFICULTIES,
   FIELD_SIZE,
@@ -9,16 +10,24 @@ import {
   MAX_PLAYERS,
   MAX_UPGRADE_LEVEL,
   MAX_WEAPON_LEVEL,
+  SEASON_LENGTHS,
   THEMES,
   UPGRADE_ORDER,
   WEAPONS,
   WEAPON_ORDER,
+  type CarModelId,
+  type Difficulty,
   type WeaponId,
 } from '../game/data';
+import { BUDGET_CHOICES, LAP_CHOICES, MIN_CARS, TARGET_CHOICES, THEME_CHOICES, type ThemeChoice } from '../game/modes';
 import { defaultBindings, sanitizeBindings, type KeyBindings } from './keymap';
 
 const SAVE_KEY = 'turbo-mayhem-save';
 const SETTINGS_KEY = 'turbo-mayhem-settings';
+const SETUP_KEY = 'turbo-mayhem-setup';
+
+/** The longest driver name the setup screen takes. */
+export const NAME_MAX = 14;
 
 /** Game pads are numbered 0-3 in the order the browser reports them. */
 export const MAX_PADS = 4;
@@ -36,6 +45,8 @@ export interface Settings {
   keys: KeyBindings;
   /** The game pad each player uses (0-3), or null to play on the keyboard. One entry per player. */
   pads: (number | null)[];
+  /** Whether game pads vibrate when the car is hit, wrecked or lights the nitro. */
+  rumble: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -46,6 +57,7 @@ export const DEFAULT_SETTINGS: Settings = {
   customSongName: '',
   keys: defaultBindings(),
   pads: Array.from({ length: MAX_PLAYERS }, () => null),
+  rumble: true,
 };
 
 function read<T>(key: string): T | null {
@@ -238,9 +250,75 @@ export function loadSettings(): Settings {
   if (settings.menuSong === 'custom' && !settings.customSongName) settings.menuSong = 'original';
   settings.keys = sanitizeBindings(saved.keys);
   settings.pads = sanitizePads(saved.pads);
+  if (typeof settings.rumble !== 'boolean') settings.rumble = true;
   return settings;
 }
 
 export function saveSettings(settings: Settings): void {
   write(SETTINGS_KEY, settings);
+}
+
+/* -------------------------------------------------------------- the setup */
+
+/** What a person picked on the setup screen: their car, its colour and their name. */
+export interface DriverPick {
+  /** Empty when there is no name to keep (the setup then offers its usual one). */
+  name: string;
+  modelId: CarModelId;
+  color: string;
+}
+
+/**
+ * What the setup screen offered last time, so that the next game starts from the same choices instead of the same
+ * defaults. Every field may be missing; the setup uses its usual choice for those.
+ */
+export interface SetupMemory {
+  /** One entry per player, null where there is nothing to keep. */
+  drivers: (DriverPick | null)[];
+  difficulty?: Difficulty;
+  totalRaces?: number;
+  laps?: number;
+  theme?: ThemeChoice;
+  budget?: number;
+  /** How many cars a single race has, the players included. */
+  cars?: number;
+  targets?: number;
+  fightBack?: boolean;
+}
+
+/**
+ * Makes whatever was read from disk (or is about to be written) into something the setup can use: each choice is kept
+ * only if it still is one of the choices on offer, so a changed list of cars or options never breaks the screen. The
+ * secret driver names are not remembered: they would turn on a cheat for every game that follows.
+ */
+export function sanitizeSetup(value: unknown): SetupMemory {
+  const memory: SetupMemory = { drivers: [] };
+  if (!isObj(value)) return memory;
+  if (Array.isArray(value.drivers)) {
+    for (const d of value.drivers.slice(0, MAX_PLAYERS) as unknown[]) {
+      if (!isObj(d) || !isKeyOf(CAR_MODELS, d.modelId) || !isStr(d.color) || !CAR_COLORS.includes(d.color)) {
+        memory.drivers.push(null);
+        continue;
+      }
+      const name = isStr(d.name) ? d.name.trim().slice(0, NAME_MAX) : '';
+      memory.drivers.push({ name: cheatFor(name) ? '' : name, modelId: d.modelId as CarModelId, color: d.color });
+    }
+  }
+  if (isKeyOf(DIFFICULTIES, value.difficulty)) memory.difficulty = value.difficulty as Difficulty;
+  if (isNum(value.totalRaces) && SEASON_LENGTHS.includes(value.totalRaces)) memory.totalRaces = value.totalRaces;
+  if (isNum(value.laps) && LAP_CHOICES.includes(value.laps)) memory.laps = value.laps;
+  if (isStr(value.theme) && (THEME_CHOICES as string[]).includes(value.theme)) memory.theme = value.theme as ThemeChoice;
+  if (isNum(value.budget) && BUDGET_CHOICES.includes(value.budget)) memory.budget = value.budget;
+  if (isNum(value.cars) && Number.isInteger(value.cars) && value.cars >= MIN_CARS && value.cars <= FIELD_SIZE) memory.cars = value.cars;
+  if (isNum(value.targets) && TARGET_CHOICES.includes(value.targets)) memory.targets = value.targets;
+  if (typeof value.fightBack === 'boolean') memory.fightBack = value.fightBack;
+  return memory;
+}
+
+export function loadSetup(): SetupMemory {
+  return sanitizeSetup(read<unknown>(SETUP_KEY));
+}
+
+export function saveSetup(memory: SetupMemory): void {
+  write(SETUP_KEY, sanitizeSetup(memory));
 }

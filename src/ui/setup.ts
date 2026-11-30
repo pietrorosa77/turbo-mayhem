@@ -1,4 +1,5 @@
 import type { Action } from '../core/input';
+import { loadSetup, saveSetup } from '../core/storage';
 import {
   CAR_COLORS,
   CAR_MODELS,
@@ -24,6 +25,7 @@ import {
   stepCars,
   type GameMode,
 } from '../game/modes';
+import { decodeTrackCode, type TrackCode } from '../game/trackCode';
 import { carPreviewUrl } from '../render/sprites';
 import { append, clear, h, money } from './dom';
 import { Menu, type MenuItem } from './menu';
@@ -39,27 +41,43 @@ interface Pick {
 
 const wrap = (v: number, dir: number, n: number): number => (((v + dir) % n) + n) % n;
 
+/** Where a remembered choice stands in the list of choices, or the usual place when there is none to remember. */
+const indexOr = <T>(list: readonly T[], value: T | undefined, usual: number): number => {
+  const at = value === undefined ? -1 : list.indexOf(value);
+  return at >= 0 ? at : usual;
+};
+
 const START_LABEL: Record<GameMode, string> = { championship: 'START CHAMPIONSHIP', race: 'START RACE', practice: 'START PRACTICE' };
 const TITLE: Record<GameMode, string> = { championship: 'NEW CHAMPIONSHIP', race: 'SINGLE RACE', practice: 'PRACTICE' };
 
-export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', players = 1, carsAtStart: number = FIELD_SIZE): Screen {
+export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', players = 1, carsAtStart?: number): Screen {
+  // The title screen decides the mode and the people; everything else starts as the last game left it.
+  const memory = loadSetup();
   let count = Math.min(MAX_PLAYERS, Math.max(1, Math.round(players)));
   /** How many cars a single race has, the players included. */
-  let cars = clampCars(carsAtStart, count);
+  let cars = clampCars(carsAtStart ?? memory.cars ?? FIELD_SIZE, count);
   /** The player whose car, color and name are on screen. */
   let who = 0;
-  let diff = 1;
-  let season = 2;
-  let lapsIx = 0;
-  let themeIx = 0;
-  let budgetIx = 2;
-  let targetsIx = 1;
-  let fightBack = false;
-  const picks: Pick[] = Array.from({ length: MAX_PLAYERS }, (_, i) => ({
-    model: i % CAR_MODEL_ORDER.length,
-    color: i,
-    name: i === 0 ? 'Racer' : `Racer ${i + 1}`,
-  }));
+  let diff = indexOr(DIFFICULTY_ORDER, memory.difficulty, 1);
+  let season = indexOr(SEASON_LENGTHS, memory.totalRaces, 2);
+  let lapsIx = indexOr(LAP_CHOICES, memory.laps, 0);
+  let themeIx = indexOr(THEME_CHOICES, memory.theme, 0);
+  let budgetIx = indexOr(BUDGET_CHOICES, memory.budget, 2);
+  let targetsIx = indexOr(TARGET_CHOICES, memory.targets, 1);
+  let fightBack = memory.fightBack ?? false;
+  /** A track code typed in: the same track, whoever types it. Empty for a new track every time. It only counts in a single race. */
+  let codeText = '';
+  const fixedTrack = (): TrackCode | null => (mode === 'race' && codeText.trim() ? decodeTrackCode(codeText) : null);
+  /** Whether the number of cars was changed on the CARS row (and not just set by the title screen or by changing the players). */
+  let carsChosen = false;
+  const picks: Pick[] = Array.from({ length: MAX_PLAYERS }, (_, i) => {
+    const kept = memory.drivers[i];
+    return {
+      model: indexOr(CAR_MODEL_ORDER, kept?.modelId, i % CAR_MODEL_ORDER.length),
+      color: indexOr(CAR_COLORS, kept?.color, i),
+      name: kept?.name || (i === 0 ? 'Racer' : `Racer ${i + 1}`),
+    };
+  });
   const menu = new Menu((k) => app.sfx(k));
   const me = (): Pick => picks[who]!;
   const swatch = (color: number): HTMLElement => h('span', { class: 'swatch', style: `background:${CAR_COLORS[color]}` });
@@ -88,6 +106,8 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
       if (picks.slice(0, i).some((p) => p.color === picks[i]!.color)) picks[i]!.color = freeColor(picks[i]!.color, 1, i);
     }
   };
+  // Remembered colours may clash with those of the other players.
+  separateColors();
 
   const nameInput = h('input', {
     class: 'name-input',
@@ -205,6 +225,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     },
     (d) => {
       cars = stepCars(cars, d, count);
+      carsChosen = true;
       refreshAll();
       app.sfx('move');
     },
@@ -212,15 +233,36 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
   const trackSel: Selector = selector(
     'TRACK',
     () => {
+      const code = fixedTrack();
+      if (code) return [h('strong', null, THEMES[code.theme].name), h('small', null, 'set by the track code')];
       const theme = THEME_CHOICES[themeIx]!;
       return [h('strong', null, theme === 'random' ? 'RANDOM' : THEMES[theme].name), h('small', null, theme === 'random' ? 'any kind of scenery' : 'a new layout every time')];
     },
     (d) => {
+      if (fixedTrack()) {
+        app.sfx('error');
+        return;
+      }
       themeIx = wrap(themeIx, d, THEME_CHOICES.length);
       trackSel.refresh();
       app.sfx('move');
     },
   );
+  // A code from a friend (or from the results of an earlier race) brings the same track back.
+  const codeInput = h('input', {
+    class: 'name-input',
+    type: 'text',
+    maxlength: 16,
+    placeholder: 'none: a new track every time',
+    spellcheck: 'false',
+    autocomplete: 'off',
+    oninput: () => {
+      codeText = codeInput.value;
+      codeInput.classList.toggle('bad', codeText.trim() !== '' && fixedTrack() === null);
+      trackSel.refresh();
+    },
+  });
+  const codeRow = h('div', { class: 'row' }, h('span', { class: 'row-label' }, 'TRACK CODE'), codeInput);
   const budgetSel: Selector = selector(
     'BUDGET',
     () => {
@@ -260,6 +302,13 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
   };
 
   const start = (): void => {
+    const code = fixedTrack();
+    if (mode === 'race' && codeText.trim() && !code) {
+      // A code that is not one is not ignored: that would start a different track than the one asked for.
+      app.sfx('error');
+      menu.select(menu.items.indexOf(codeItem), false);
+      return;
+    }
     app.sfx('select');
     const people = picks.slice(0, count).map((p) => ({ name: p.name, modelId: CAR_MODEL_ORDER[p.model]!, color: CAR_COLORS[p.color]! }));
     if (mode === 'championship') {
@@ -269,9 +318,10 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
         players: people,
         difficulty: DIFFICULTY_ORDER[diff]!,
         laps: LAP_CHOICES[lapsIx]!,
-        theme: THEME_CHOICES[themeIx]!,
+        theme: code ? code.theme : THEME_CHOICES[themeIx]!,
         budget: BUDGET_CHOICES[budgetIx]!,
         cars,
+        ...(code ? { seed: code.seed } : {}),
       });
     } else {
       app.startPractice({ players: people, theme: THEME_CHOICES[themeIx]!, targets: TARGET_CHOICES[targetsIx]!, fightBack });
@@ -293,9 +343,14 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
   });
 
   /** Rows that only matter in some of the modes (and, for some, only with some of the other choices). */
-  const modal: { sel: Selector; item: MenuItem; shown: () => boolean }[] = [];
-  const addModal = (sel: Selector, modes: GameMode[], also: () => boolean = () => true): void => {
-    modal.push({ sel, item: menu.add({ el: sel.el, ...arrows(sel) }), shown: () => modes.includes(mode) && also() });
+  const modal: { el: HTMLElement; item: MenuItem; shown: () => boolean }[] = [];
+  const addRow = (el: HTMLElement, item: Omit<MenuItem, 'el'>, modes: GameMode[], also: () => boolean = () => true): MenuItem => {
+    const added = menu.add({ el, ...item });
+    modal.push({ el, item: added, shown: () => modes.includes(mode) && also() });
+    return added;
+  };
+  const addModal = (sel: Selector, modes: GameMode[], also?: () => boolean): void => {
+    addRow(sel.el, arrows(sel), modes, also);
   };
 
   // The keys can be changed from here, without going back to the main menu. The button is drawn in the corner of the heading,
@@ -333,6 +388,20 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
   addModal(lapsSel, ['race']);
   addModal(carsSel, ['race']);
   addModal(trackSel, ['race', 'practice']);
+  let codeFocusTimer = 0;
+  const codeItem = addRow(
+    codeRow,
+    {
+      activateOnClick: false,
+      onFocus: (focused) => {
+        window.clearTimeout(codeFocusTimer);
+        if (focused) codeFocusTimer = window.setTimeout(() => codeInput.focus(), 0);
+        else codeInput.blur();
+      },
+      onActivate: nextRow,
+    },
+    ['race'],
+  );
   addModal(budgetSel, ['race']);
   addModal(targetsSel, ['practice']);
   addModal(fightSel, ['practice']);
@@ -347,10 +416,10 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     heading.textContent = deathRace ? 'DEATH RACE' : TITLE[mode];
     startBtn.textContent = deathRace ? 'START DEATH RACE' : START_LABEL[mode];
     modeSel.refresh();
-    for (const { sel, item, shown } of modal) {
+    for (const { el, item, shown } of modal) {
       const on = shown();
       item.disabled = !on;
-      sel.el.style.display = on ? '' : 'none';
+      el.style.display = on ? '' : 'none';
     }
     playerItem.disabled = count === 1;
     playerSel.el.style.display = count === 1 ? 'none' : '';
@@ -359,6 +428,8 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     carSel.refresh();
     colorSel.refresh();
     carsSel.refresh();
+    // The track row says where its scenery comes from, which depends on the mode (a track code only counts in a single race).
+    trackSel.refresh();
     refreshCar();
     clear(keysNote);
     keysNote.style.display = count > 1 ? '' : 'none';
@@ -400,6 +471,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
           lapsSel.el,
           carsSel.el,
           trackSel.el,
+          codeRow,
           budgetSel.el,
           targetsSel.el,
           fightSel.el,
@@ -410,17 +482,37 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     ),
   );
 
+  /** What the next game starts from: the choices on the screen now. The cars only count when they were chosen here: a death race's two cars are the title screen's preset. */
+  const remember = (): void => {
+    saveSetup({
+      drivers: picks.map((p) => ({ name: p.name, modelId: CAR_MODEL_ORDER[p.model]!, color: CAR_COLORS[p.color]! })),
+      difficulty: DIFFICULTY_ORDER[diff]!,
+      totalRaces: SEASON_LENGTHS[season]!,
+      laps: LAP_CHOICES[lapsIx]!,
+      theme: THEME_CHOICES[themeIx]!,
+      budget: BUDGET_CHOICES[budgetIx]!,
+      ...(carsChosen && cars > count ? { cars } : memory.cars !== undefined ? { cars: memory.cars } : {}),
+      targets: TARGET_CHOICES[targetsIx]!,
+      fightBack,
+    });
+  };
+
   return {
     el,
     // Back from the controls: the keys shown for the players are the ones they have now.
     onResume: refreshAll,
     onAction: (action: Action) => {
-      if (action === 'back' && document.activeElement === nameInput) return false;
+      if (action === 'back' && (document.activeElement === nameInput || document.activeElement === codeInput)) return false;
       if (action === 'pause') {
         goBack();
         return true;
       }
       return menu.handle(action);
+    },
+    dispose: () => {
+      window.clearTimeout(focusTimer);
+      window.clearTimeout(codeFocusTimer);
+      remember();
     },
   };
 }
