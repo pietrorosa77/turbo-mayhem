@@ -533,6 +533,34 @@ kbd {
   color: var(--dim);
 }
 
+/* Short windows: slimmer rows, so that more of the setup (it has up to a dozen rows) shows without scrolling. */
+@media (max-height: 820px) {
+  .setup h2 {
+    margin-bottom: 10px;
+  }
+
+  .setup .rows {
+    gap: 5px;
+  }
+
+  .setup .row {
+    min-height: 46px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+
+  .setup .arrow {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+@media (max-height: 700px) {
+  .setup .selector small {
+    display: none;
+  }
+}
+
 .arrow {
   width: 40px;
   height: 40px;
@@ -1020,6 +1048,11 @@ kbd {
   overflow-y: auto;
 }
 
+/* A single race has no championship table: the race and what the players made of it. */
+.results-body.single {
+  grid-template-columns: minmax(0, 1fr) 310px;
+}
+
 .table-wrap {
   overflow: auto;
   min-width: 0;
@@ -1101,6 +1134,23 @@ kbd {
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--line);
   align-self: start;
+}
+
+/* The card is narrow: its buttons go one above the other, side by side they would not fit and get cut off. */
+.payout .actions {
+  flex-direction: column;
+  gap: 10px;
+}
+
+.payout .actions .btn {
+  flex: none;
+  width: 100%;
+  white-space: normal;
+}
+
+.payout .actions .btn.big {
+  padding: 13px 18px;
+  font-size: 17px;
 }
 
 /* With several players: one small card each, stacked in the third column. */
@@ -1348,6 +1398,18 @@ kbd {
 
 .pause .panel {
   max-width: 420px;
+}
+
+/* ---------------------------------------------------------------- settings */
+
+.settings .panel {
+  max-width: 480px;
+}
+
+/* The list can be taller than the window: keep its messages in view while it scrolls. */
+.screen.settings .toast {
+  position: fixed;
+  bottom: 24px;
 }
 
 /* --------------------------------------------------------------- controls */
@@ -1725,7 +1787,8 @@ kbd {
     grid-template-columns: 1fr;
   }
 
-  .results-body {
+  .results-body,
+  .results-body.single {
     grid-template-columns: 1fr;
   }
 

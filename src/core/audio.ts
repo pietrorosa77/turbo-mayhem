@@ -16,7 +16,7 @@ export interface MusicOptions {
 }
 
 export type Sfx =
-  | 'gun' | 'laser' | 'missile' | 'bomb' | 'mine'
+  | 'gun' | 'laser' | 'missile' | 'bomb' | 'mine' | 'flame' | 'oil' | 'plasma' | 'vaporize'
   | 'explosion' | 'bigExplosion' | 'hit' | 'bump' | 'wall'
   | 'cash' | 'ammo' | 'repair' | 'beep' | 'go' | 'lap' | 'finish' | 'wreck' | 'spin'
   | 'move' | 'select' | 'buy' | 'error';
@@ -52,7 +52,7 @@ interface EngineChannel {
 
 /** Minimum gap between two plays of the same effect (seconds) so crowded races stay readable. */
 const MIN_GAP: Partial<Record<Sfx, number>> = {
-  gun: 0.045, hit: 0.05, bump: 0.08, wall: 0.1, explosion: 0.06, laser: 0.08, spin: 0.3, cash: 0.05,
+  gun: 0.045, hit: 0.05, bump: 0.08, wall: 0.1, explosion: 0.06, laser: 0.08, spin: 0.3, cash: 0.05, flame: 0.11,
 };
 
 const MUSIC_LEVEL: Record<MusicKind, number> = { menu: 0.6, race: 0.5 };
@@ -245,6 +245,25 @@ export class AudioEngine {
       case 'mine':
         this.tone('square', 700, 520, 0.05, 0.1 * v, 0, p);
         this.tone('square', 500, 720, 0.07, 0.1 * v, 0.07, p);
+        break;
+      case 'flame':
+        this.burst(0.16, 0.2 * v, 'bandpass', 700, 1500, 0, p);
+        this.burst(0.12, 0.12 * v, 'lowpass', 500, 220, 0, p);
+        break;
+      case 'oil':
+        this.burst(0.28, 0.2 * v, 'lowpass', 1200, 160, 0, p);
+        this.tone('sine', 220, 70, 0.22, 0.14 * v, 0, p);
+        break;
+      case 'plasma':
+        this.tone('sawtooth', 1600, 110, 0.45, 0.2 * v, 0, p);
+        this.tone('sine', 300, 70, 0.5, 0.3 * v, 0, p);
+        this.tone('square', 90, 50, 0.4, 0.16 * v, 0.02, p);
+        this.burst(0.32, 0.18 * v, 'bandpass', 3200, 500, 0, p);
+        break;
+      case 'vaporize':
+        this.tone('sawtooth', 120, 1500, 0.22, 0.14 * v, 0, p);
+        this.burst(0.7, 0.5 * v, 'lowpass', 4200, 120, 0.05, p);
+        this.tone('sine', 140, 28, 0.8, 0.5 * v, 0.05, p);
         break;
       case 'explosion':
         this.burst(0.55, 0.45 * v, 'lowpass', 2600, 140, 0, p);

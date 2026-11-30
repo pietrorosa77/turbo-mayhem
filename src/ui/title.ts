@@ -1,7 +1,6 @@
 import type { Action } from '../core/input';
-import { SONG_FILE_ACCEPT, songLabel } from '../core/customSong';
 import { keyLabel, type BindAction } from '../core/keymap';
-import { clear, h, money } from './dom';
+import { h, money } from './dom';
 import { Menu } from './menu';
 import type { AppApi, Screen } from './types';
 
@@ -27,81 +26,14 @@ export function createTitleScreen(app: AppApi): Screen {
     const who = saved.players.length > 1 ? `${saved.players.length} players` : money(saved.players[0]!.money);
     addButton('CONTINUE', done ? 'Season complete' : `Race ${saved.round + 1} of ${saved.totalRaces}  ·  ${who}`, () => app.continueGame());
   }
-  addButton('NEW CHAMPIONSHIP', null, () => app.openSetup());
-  addButton('MULTIPLAYER', '2 to 4 players  ·  split screen', () => app.openSetup(2));
+  addButton('NEW CHAMPIONSHIP', null, () => app.openSetup('championship'));
+  addButton('SINGLE RACE', 'one race on a track you pick', () => app.openSetup('race'));
+  addButton('PRACTICE', 'try every weapon', () => app.openSetup('practice'));
+  addButton('MULTIPLAYER', '2 to 4 players  ·  split screen', () => app.openSetup('championship', 2));
   addButton('HOW TO PLAY', null, () => app.openHelp());
-  addButton('CONTROLS', null, () => app.openControls());
+  addButton('SETTINGS', 'sound  ·  music  ·  controls', () => app.openSettings());
 
-  const toggle = (label: string, key: 'sound' | 'music' | 'aids'): void => {
-    const el = h('button', { class: 'btn', type: 'button' });
-    const refresh = (): void => {
-      el.textContent = `${label}: ${app.settings()[key] ? 'ON' : 'OFF'}`;
-    };
-    const flip = (): void => {
-      app.setSettings({ [key]: !app.settings()[key] });
-      app.sfx('select');
-      refresh();
-    };
-    refresh();
-    list.append(el);
-    menu.add({ el, onActivate: flip, onLeft: flip, onRight: flip });
-  };
-  toggle('SOUND', 'sound');
-  toggle('MUSIC', 'music');
-  toggle('DRIVING AIDS', 'aids');
-
-  // The player's own song for the menus: picked from their computer, kept in this browser only.
-  const toast = h('div', { class: 'toast' });
-  let toastTimer = 0;
-  const say = (msg: string): void => {
-    toast.textContent = msg;
-    toast.classList.add('show');
-    window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => toast.classList.remove('show'), 3600);
-  };
-  const songEl = h('button', { class: 'btn stack', type: 'button' });
-  const picker = h('input', { type: 'file', accept: SONG_FILE_ACCEPT, class: 'file-input', tabindex: '-1' });
-  const refreshSong = (): void => {
-    const own = app.customSong();
-    const using = own !== null && app.settings().menuSong === 'custom';
-    clear(songEl);
-    songEl.append(
-      h('span', { class: 'btn-label' }, using ? `MENU SONG: ${songLabel(own.name, 22)}` : 'MENU SONG: ORIGINAL'),
-      h('span', { class: 'btn-sub' }, own ? '← → switch  ·  BACKSPACE remove  ·  ENTER choose another file' : 'ENTER: play a file from your computer instead'),
-    );
-  };
-  const switchSong = (): void => {
-    if (!app.customSong()) {
-      app.sfx('error');
-      say('Press ENTER to pick an audio file from your computer');
-      return;
-    }
-    app.setSettings({ menuSong: app.settings().menuSong === 'custom' ? 'original' : 'custom' });
-    app.sfx('select');
-    refreshSong();
-  };
-  picker.addEventListener('change', () => {
-    const file = picker.files?.[0];
-    if (!file) return;
-    void app.importSong(file).then((result) => {
-      say(result.message);
-      app.sfx(result.ok ? 'buy' : 'error');
-      refreshSong();
-    });
-  });
-  refreshSong();
-  list.append(songEl);
-  menu.add({
-    el: songEl,
-    onActivate: () => {
-      picker.value = '';
-      picker.click();
-    },
-    onLeft: switchSong,
-    onRight: switchSong,
-  });
-
-  const creditsEl = h('button', { class: 'btn', type: 'button' }, 'CREDITS');
+  const creditsEl = h('button', { class: 'btn big', type: 'button' }, h('span', { class: 'btn-label' }, 'CREDITS'));
   list.append(creditsEl);
   menu.add({
     el: creditsEl,
@@ -117,25 +49,10 @@ export function createTitleScreen(app: AppApi): Screen {
     h('div', { class: 'logo' }, h('span', { class: 'logo-top' }, 'TURBO'), h('span', { class: 'logo-bottom' }, 'MAYHEM')),
     h('p', { class: 'tagline' }, 'Race. Shoot. Upgrade. Win the championship.'),
     list,
-    h('p', { class: 'hint' }, '↑ ↓ select   ·   ← → change   ·   ENTER confirm'),
-    picker,
-    toast,
+    h('p', { class: 'hint' }, '↑ ↓ select   ·   ENTER confirm'),
   );
 
-  return {
-    el,
-    onAction: (action: Action) => {
-      if (action === 'back' && menu.items[menu.index]?.el === songEl && app.customSong()) {
-        app.removeSong();
-        say('Removed your menu song');
-        app.sfx('select');
-        refreshSong();
-        return true;
-      }
-      return menu.handle(action);
-    },
-    dispose: () => window.clearTimeout(toastTimer),
-  };
+  return { el, onAction: (action: Action) => menu.handle(action) };
 }
 
 export function createHelpScreen(app: AppApi): Screen {
@@ -172,30 +89,36 @@ export function createHelpScreen(app: AppApi): Screen {
           row(keysOf('brake'), 'Brake, then reverse'),
           row(keysOf('steerL'), 'Steer left'),
           row(keysOf('steerR'), 'Steer right'),
-          row(keysOf('front'), 'Fire FRONT weapon (guns, laser, missiles)'),
-          row(keysOf('rear'), 'Fire REAR weapon (rear gun, laser, bombs)'),
+          row(keysOf('front'), 'Fire FRONT weapon (guns, laser, flames, missiles, plasma)'),
+          row(keysOf('rear'), 'Fire REAR weapon (guns, laser, flames, bombs, oil, plasma)'),
           row(keysOf('mine'), 'Drop a MINE behind you'),
           row(keysOf('reset'), 'Put your car back on the road'),
           row([...keysOf('pause'), key('ESC')], 'Pause'),
           row(keysOf('mute'), 'Sound on / off'),
           row(keysOf('fps'), 'Show the frame rate'),
-          h('p', { class: 'help-note' }, 'These are the keys of player 1, as you have chosen them. Players 2 to 4 and game pads: see CONTROLS.'),
+          h('p', { class: 'help-note' }, 'These are the keys of player 1, as you have chosen them. Players 2 to 4 and game pads: see CONTROLS in SETTINGS.'),
         ),
         h(
           'div',
           null,
+          h('h3', null, 'WAYS TO PLAY'),
+          h('ul', { class: 'rules' },
+            h('li', null, 'CHAMPIONSHIP: a season of races against computer drivers - 14 of them on your own. Each race has a brand new track.'),
+            h('li', null, 'SINGLE RACE: one race. Pick the track, the laps, how tough the computer is and how much cash you have for the garage. Nothing is saved.'),
+            h('li', null, 'PRACTICE: an endless drive with every weapon and a fully upgraded car, and computer cars to try them on. Press ENTER to change your weapons.'),
+            h('li', null, 'Up to 4 players can share the screen: choose MULTIPLAYER, or set the players in any of the setups. Players 2 to 4 have their own keys (see CONTROLS) or a game pad, and each one has a garage and a wallet of their own.'),
+          ),
           h('h3', null, 'THE CHAMPIONSHIP'),
           h('ul', { class: 'rules' },
-            h('li', null, 'Every season is a series of races against computer drivers - 14 of them on your own. Each race has a brand new track.'),
-            h('li', null, 'Up to 4 players can share the screen: choose MULTIPLAYER on the title screen. Players 2 to 4 have their own keys (see CONTROLS) or a game pad, and each one has a garage and a wallet of their own.'),
             h('li', null, 'Your finishing position earns prize money and championship points.'),
             h('li', null, 'Wrecking rivals pays a bounty. Cash, ammo and repair crates lie along the road.'),
             h('li', null, 'Grab the violet TIRE for ALL-TERRAIN TIRES: for 12 seconds grass, sand and snow slow you down no more than the road.'),
             h('li', null, 'Spend your money in the garage on engine, tires, armor and better weapons - your rivals get stronger every race.'),
+            h('li', null, 'The PLASMA CANNON destroys any car in one hit, but it has only a few shots and a long reload. The OIL SLICK spins out whoever drives through it.'),
             h('li', null, 'Speed without grip is hard to keep on the road: pair engine upgrades with tires. The garage CONTROL bar shows how well your car holds its line.'),
-            h('li', null, 'Driving aids (on by default, switch them in the menus) brake for you when you are about to overshoot a corner.'),
+            h('li', null, 'Driving aids (on by default, switch them in SETTINGS) brake for you when you are about to overshoot a corner.'),
             h('li', null, 'Grass and snow slow you down. Walls hurt. Mines and bombs spin cars out.'),
-            h('li', null, 'Want your own music in the menus? Choose an audio file in MENU SONG on the title screen. It plays from your computer and is never uploaded.'),
+            h('li', null, 'Want your own music in the menus? Choose an audio file in MENU SONG, in SETTINGS. It plays from your computer and is never uploaded.'),
             h('li', null, 'Most points after the last race is the champion.'),
           ),
         ),

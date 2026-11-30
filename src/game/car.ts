@@ -2,6 +2,7 @@ import { clamp } from '../core/math';
 import {
   CAR_MODELS,
   UPGRADE_EFFECTS,
+  WEAPON_ORDER,
   weaponStats,
   type CarModelId,
   type SlotId,
@@ -84,6 +85,13 @@ export interface AIProfile {
 
 export type WeaponLevels = Record<WeaponId, number>;
 
+/** A level for every weapon, so adding a weapon never means touching each place that lists them. */
+export function mapWeaponLevels(level: (id: WeaponId) => number): WeaponLevels {
+  const levels = {} as WeaponLevels;
+  for (const id of WEAPON_ORDER) levels[id] = level(id);
+  return levels;
+}
+
 export interface CarSetup {
   index: number;
   name: string;
@@ -144,6 +152,8 @@ export class Car {
   invuln = 0;
   spin = 0;
   spinDir = 1;
+  /** Seconds during which oil can't spin the car out again, so one slick never chains into endless spins. */
+  slick = 0;
   flash = 0;
   boost = 0;
   /** Seconds left of the all-terrain tires power-up: while it lasts, rough ground grips and drags like the road. */
@@ -213,6 +223,17 @@ export class Car {
     }
   }
 
+  /** Swaps the weapons in the middle of a race (practice mode) and loads them. */
+  setLoadout(front: WeaponId, rear: WeaponId, levels: WeaponLevels): void {
+    this.front = front;
+    this.rear = rear;
+    this.levels = { ...levels };
+    this.cooldown.front = 0;
+    this.cooldown.rear = 0;
+    this.cooldown.mine = 0;
+    this.refillAmmo();
+  }
+
   place(x: number, y: number, angle: number): void {
     this.x = x;
     this.y = y;
@@ -258,6 +279,7 @@ export class Car {
     this.flash = Math.max(0, this.flash - dt);
     this.boost = Math.max(0, this.boost - dt);
     this.terrain = Math.max(0, this.terrain - dt);
+    this.slick = Math.max(0, this.slick - dt);
     if (this.spin > 0) this.spin = Math.max(0, this.spin - dt);
 
     const wrecked = this.state === 'wrecked';

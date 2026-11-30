@@ -414,4 +414,21 @@ describe('saved championships', () => {
     store(undefined);
     expect(loadChampionship()).toBeNull();
   });
+
+  it('from before the flamethrower, oil slick and plasma cannon load, owning none of them', () => {
+    const champ = fresh(33, 4);
+    champ.players[0]!.weapons.laser = 3;
+    const old = JSON.parse(JSON.stringify(champ));
+    for (const player of old.players) for (const id of ['flame', 'oil', 'plasma']) delete player.weapons[id];
+    store(old);
+    const loaded = loadChampionship();
+    expect(loaded).not.toBeNull();
+    expect(loaded!.players[0]!.weapons).toEqual(champ.players[0]!.weapons);
+    expect(loaded!.players[0]!.weapons.laser).toBe(3);
+    expect(loaded!.players[0]!.weapons.plasma).toBe(0);
+
+    old.players[0].weapons.gun = 99;
+    store(old);
+    expect(loadChampionship()).toBeNull();
+  });
 });

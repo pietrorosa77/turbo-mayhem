@@ -1,6 +1,7 @@
 import { clamp, wrapAngle } from '../core/math';
 import { Rng, hashInts } from '../core/rng';
 import { maxTurnRate, type Car } from './car';
+import type { WeaponId } from './data';
 import { cornerSpeedLimit } from './planning';
 import type { Race } from './race';
 import { TrackLocation, TrackPoint } from './track';
@@ -8,6 +9,33 @@ import { TrackLocation, TrackPoint } from './track';
 /** Computer cars mostly fight the human; shooting each other is rarer so the field stays intact. */
 const HUMAN_TARGET_WEIGHT = 0.45;
 const AI_TARGET_WEIGHT = 0.2;
+/** The plasma cannon kills in one hit, so the computer holds its fire much longer than with other weapons. */
+const PLASMA_RESTRAINT = 0.35;
+
+/** How far a computer driver takes a shot with a weapon in the front slot. */
+const FRONT_RANGE: Partial<Record<WeaponId, number>> = { gun: 520, laser: 600, flame: 170, plasma: 780 };
+/** The same for the rear slot; bombs and the oil slick are for whoever is right behind. */
+const REAR_RANGE: Partial<Record<WeaponId, number>> = { gun: 480, laser: 560, flame: 170, plasma: 780, oil: 330 };
+
+/** Half width of the corridor a target must be in to be worth a shot, `d` units away. */
+function aimCone(id: WeaponId, d: number): number {
+  switch (id) {
+    case 'missile':
+      return 40 + d * 0.32;
+    case 'laser':
+      return 13 + d * 0.02;
+    case 'plasma':
+      return 12 + d * 0.015;
+    case 'flame':
+      return 18 + d * 0.12;
+    case 'bomb':
+      return 34;
+    case 'oil':
+      return 55;
+    default:
+      return 15 + d * 0.045;
+  }
+}
 
 export class AIDriver {
   private readonly rng: Rng;
@@ -28,6 +56,7 @@ export class AIDriver {
   private holdMine = 0;
   private mineTimer: number;
   private mineGap = 0;
+  private oilGap = 0;
 
   constructor(
     private readonly car: Car,
@@ -59,7 +88,9 @@ export class AIDriver {
     const speed = car.speed;
 
     if ((this.tick + car.index) % 4 === 0) this.perceive(vf, c, s);
-    if ((this.tick + car.index * 3) % 8 === 0) this.decideWeapons(dt * 8, c, s);
+    // Targets in a practice session don't shoot back unless asked to.
+    const peaceful = race.practice !== null && !race.practice.fightBack;
+    if (!peaceful && (this.tick + car.index * 3) % 8 === 0) this.decideWeapons(dt * 8, c, s);
     this.holdFront -= dt;
     this.holdRear -= dt;
     this.holdMine -= dt;
@@ -156,17 +187,19 @@ export class AIDriver {
     }
 
     for (const p of race.projectiles) {
-      if (p.kind !== 'mine') continue;
+      // Mines and oil lie on the road waiting for a car to drive over them.
+      const size = p.kind === 'mine' ? 26 : p.kind === 'oil' ? p.radius * 0.9 : 0;
+      if (size === 0) continue;
       const dx = p.x - car.x;
       const dy = p.y - car.y;
       const fx = dx * c + dy * s;
       if (fx < 10 || fx > reach + 90) continue;
       const ry = -dx * s + dy * c;
-      if (Math.abs(ry) > car.spec.radius + 26) continue;
+      if (Math.abs(ry) > car.spec.radius + size) continue;
       const aware = ((p.id * 7 + car.index * 13) % 100) / 100 < 0.35 + 0.6 * car.ai.skill;
       if (!aware) continue;
       race.track.locate(p.x, p.y, car.seg, this.mineLoc);
-      this.dodge(this.mineLoc.lateral, car.spec.radius + 40);
+      this.dodge(this.mineLoc.lateral, car.spec.radius + size + 14);
       return;
     }
   }
@@ -207,13 +240,14 @@ export class AIDriver {
     const { car, race, rng } = this;
     this.mineTimer -= think;
     this.mineGap -= think;
+    this.oilGap -= think;
     if (race.time < 3) return;
 
     const aggr = car.ai.aggression;
     const fw = car.front;
     const rw = car.rear;
-    const fRange = fw === 'gun' ? 520 : fw === 'laser' ? 600 : 780;
-    const rRange = rw === 'gun' ? 480 : rw === 'laser' ? 560 : 230;
+    const fRange = FRONT_RANGE[fw] ?? 780;
+    const rRange = REAR_RANGE[rw] ?? 230;
     let front = 0;
     let rear = 0;
     let chaser = 0;
@@ -225,23 +259,28 @@ export class AIDriver {
       const fx = dx * c + dy * s;
       const w = Math.abs(-dx * s + dy * c);
       if (fx > 30 && fx < fRange) {
-        const cone = fw === 'missile' ? 40 + fx * 0.32 : fw === 'laser' ? 13 + fx * 0.02 : 15 + fx * 0.045;
-        if (w < cone) front = Math.max(front, weight);
+        if (w < aimCone(fw, fx)) front = Math.max(front, weight);
       } else if (fx < -30) {
         const behind = -fx;
-        if (behind < rRange) {
-          const cone = rw === 'bomb' ? 34 : rw === 'laser' ? 13 + behind * 0.02 : 15 + behind * 0.045;
-          if (w < cone) rear = Math.max(rear, weight);
-        }
+        if (behind < rRange && w < aimCone(rw, behind)) rear = Math.max(rear, weight);
         if (behind > 60 && behind < 340 && w < 55) chaser = Math.max(chaser, o.human ? 0.5 : 0.12);
       }
     }
 
-    if (front > 0 && car.ammo.front > 0 && rng.chance((0.03 + 0.13 * aggr) * front)) {
-      this.holdFront = fw === 'gun' ? rng.range(0.2, 0.55) : 0.05;
+    const restraint = (id: WeaponId): number => (id === 'plasma' ? PLASMA_RESTRAINT : 1);
+    if (front > 0 && car.ammo.front > 0 && rng.chance((0.03 + 0.13 * aggr) * front * restraint(fw))) {
+      this.holdFront = fw === 'gun' ? rng.range(0.2, 0.55) : fw === 'flame' ? rng.range(0.3, 0.8) : 0.05;
     }
-    if (rear > 0 && car.ammo.rear > 0 && rng.chance((0.03 + 0.11 * aggr) * rear)) {
-      this.holdRear = rw === 'gun' ? rng.range(0.2, 0.5) : 0.05;
+    if (rear > 0 && car.ammo.rear > 0 && rng.chance((0.03 + 0.11 * aggr) * rear * restraint(rw))) {
+      if (rw === 'oil') {
+        // One slick at a time: a second one right on top of the first would be wasted.
+        if (this.oilGap <= 0) {
+          this.holdRear = 0.05;
+          this.oilGap = rng.range(5, 10);
+        }
+      } else {
+        this.holdRear = rw === 'gun' ? rng.range(0.2, 0.5) : rw === 'flame' ? rng.range(0.3, 0.8) : 0.05;
+      }
     }
 
     if (car.ammo.mine > 0 && this.mineGap <= 0) {

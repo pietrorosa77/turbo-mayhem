@@ -1,6 +1,7 @@
 import { clamp } from '../core/math';
 import { Rng, hashInts } from '../core/rng';
 import type { AIProfile, CarSetup, WeaponLevels } from './car';
+import { mapWeaponLevels } from './car';
 import { applyCheat } from './cheats';
 import {
   CAR_COLORS,
@@ -27,6 +28,7 @@ import {
   type WeaponId,
 } from './data';
 import { Race, type RaceResultEntry } from './race';
+import type { RaceRules } from './modes';
 import type { Track } from './track';
 import { TRACK_SCALE, generateTrack } from './trackgen';
 
@@ -153,7 +155,7 @@ export function createChampionship(opts: NewChampionshipOptions): Championship {
     money: START_MONEY,
     earnings: 0,
     upgrades: { engine: 0, tires: 0, armor: 0 },
-    weapons: { gun: 1, laser: 0, missile: 0, bomb: 0, mine: 1 },
+    weapons: mapWeaponLevels((id) => (id === 'gun' || id === 'mine' ? 1 : 0)),
     front: 'gun',
     rear: 'gun',
   }));
@@ -191,13 +193,22 @@ export function roundSeed(champ: Championship, round: number): number {
   return hashInts(champ.seed, round, 0x7aac);
 }
 
-export function buildTrack(champ: Championship, round: number = champ.round): Track {
-  return generateTrack({ seed: roundSeed(champ, round), theme: roundTheme(champ, round) });
+export function buildTrack(champ: Championship, round: number = champ.round, theme: ThemeId = roundTheme(champ, round)): Track {
+  return generateTrack({ seed: roundSeed(champ, round), theme });
 }
 
 /** Aim for races of a similar duration regardless of how long the lap is. */
 export function lapsFor(track: Track): number {
   return clamp(Math.round((40000 * TRACK_SCALE) / track.length), 3, 5);
+}
+
+/** Laps of a practice session, which only ends when the players quit. */
+const ENDLESS_LAPS = 9999;
+
+/** How many laps a race has: the track decides in a championship, the rules may say otherwise elsewhere. */
+export function raceLaps(track: Track, rules: RaceRules | null = null): number {
+  if (rules?.practice) return ENDLESS_LAPS;
+  return rules && rules.laps > 0 ? rules.laps : lapsFor(track);
 }
 
 /* ------------------------------------------------------------------ setups */
@@ -216,13 +227,7 @@ export function playerSetup(champ: Championship, index = 0): CarSetup {
     upgrades: { ...p.upgrades },
     front: p.front,
     rear: p.rear,
-    levels: {
-      gun: Math.max(1, p.weapons.gun),
-      laser: Math.max(1, p.weapons.laser),
-      missile: Math.max(1, p.weapons.missile),
-      bomb: Math.max(1, p.weapons.bomb),
-      mine: Math.max(1, p.weapons.mine),
-    },
+    levels: mapWeaponLevels((id) => Math.max(1, p.weapons[id])),
     human: true,
     ai: PLAYER_AUTOPILOT,
   };
@@ -240,12 +245,20 @@ export function opponentSetup(champ: Championship, driver: DriverProfile, round:
   const rng = new Rng(hashInts(champ.seed, driver.slot, round, 0x3a7));
   const fronts: WeaponId[] = ['gun', 'gun'];
   if (round >= 1) fronts.push('laser');
-  if (round >= 2) fronts.push('missile', 'missile');
+  if (round >= 2) fronts.push('missile', 'missile', 'flame');
   const rears: WeaponId[] = ['gun', 'gun'];
   if (round >= 1) rears.push('bomb');
-  if (round >= 3) rears.push('laser');
+  if (round >= 2) rears.push('oil');
+  if (round >= 3) rears.push('laser', 'flame');
   const wLevel = (): number => clamp(Math.floor(1 + level * 0.8 + rng.range(-0.4, 0.8)), 1, MAX_WEAPON_LEVEL);
-  const levels: WeaponLevels = { gun: wLevel(), laser: wLevel(), missile: wLevel(), bomb: wLevel(), mine: wLevel() };
+  const levels = mapWeaponLevels(wLevel);
+  let front = rng.pick(fronts);
+  let rear = rng.pick(rears);
+  // The plasma cannon kills in one hit, so only a few of the hardest computer drivers carry one, late in a season.
+  if (champ.difficulty === 'hard' && round >= 4 && rng.chance(0.07 + 0.01 * (round - 4))) {
+    if (rng.chance(0.5)) front = 'plasma';
+    else rear = 'plasma';
+  }
   return {
     index: driver.slot,
     name: driver.name,
@@ -253,8 +266,8 @@ export function opponentSetup(champ: Championship, driver: DriverProfile, round:
     number: driver.number,
     modelId: driver.modelId,
     upgrades: { engine: level, tires: level * 0.9, armor: level * 0.8 },
-    front: rng.pick(fronts),
-    rear: rng.pick(rears),
+    front,
+    rear,
     levels,
     human: false,
     ai: {
@@ -272,18 +285,34 @@ export function gridOrder(champ: Championship): number[] {
   return new Rng(hashInts(champ.seed, champ.round, 0x9e1d)).shuffle(indices);
 }
 
-export function createRace(champ: Championship, track: Track, opts: { attract?: boolean; assist?: boolean } = {}): Race {
+export interface RaceOptions {
+  /** Computer drivers only, for the race behind the menus. */
+  attract?: boolean;
+  assist?: boolean;
+  /** Set for a single race or a practice session; a race of a championship has none. */
+  rules?: RaceRules | null;
+}
+
+export function createRace(champ: Championship, track: Track, opts: RaceOptions = {}): Race {
+  const rules = opts.rules ?? null;
+  const practice = rules?.practice ?? null;
   const players = champ.players.map((_, i) => playerSetup(champ, i));
   if (opts.attract) for (const p of players) p.human = false;
-  const setups: CarSetup[] = [...players, ...champ.drivers.map((d) => opponentSetup(champ, d))];
+  // A practice session only has as many computer cars as the players asked for.
+  const drivers = practice ? champ.drivers.slice(0, practice.targets) : champ.drivers;
+  const strength = rules?.strength ?? champ.round;
+  const setups: CarSetup[] = [...players, ...drivers.map((d) => opponentSetup(champ, d, strength))];
+  // In practice the targets start in front and the players at the back, with the whole pack to chase.
+  const grid = practice ? [...drivers.map((d) => d.slot), ...players.map((_, i) => i).reverse()] : gridOrder(champ);
   return new Race({
     track,
-    laps: lapsFor(track),
+    laps: raceLaps(track, rules),
     setups,
-    grid: gridOrder(champ),
+    grid,
     seed: roundSeed(champ, champ.round),
     difficulty: champ.difficulty,
     assist: opts.assist ?? false,
+    practice: practice ? { fightBack: practice.fightBack } : undefined,
   });
 }
 

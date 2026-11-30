@@ -5,7 +5,7 @@ export const SIM_HZ = 120;
 export const SIM_DT = 1 / SIM_HZ;
 
 export type SlotId = 'front' | 'rear' | 'mine';
-export type WeaponId = 'gun' | 'laser' | 'missile' | 'bomb' | 'mine';
+export type WeaponId = 'gun' | 'laser' | 'missile' | 'bomb' | 'mine' | 'flame' | 'oil' | 'plasma';
 export type UpgradeId = 'engine' | 'tires' | 'armor';
 export type ThemeId = 'meadow' | 'desert' | 'arctic' | 'volcano' | 'city';
 export type Difficulty = 'easy' | 'normal' | 'hard';
@@ -28,6 +28,10 @@ export interface WeaponDef {
   baseDamage: number;
   baseCooldown: number;
   range: number;
+  /** Shown in the garage instead of a damage number, for weapons that do something other than plain damage. */
+  effect?: string;
+  /** A stream of many small shots: the garage shows how many per second. */
+  rapid?: boolean;
 }
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
@@ -42,6 +46,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     baseDamage: 2.6,
     baseCooldown: 0.1,
     range: 650,
+    rapid: true,
   },
   laser: {
     id: 'laser',
@@ -91,9 +96,48 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     baseCooldown: 0.45,
     range: 0,
   },
+  flame: {
+    id: 'flame',
+    name: 'Flamethrower',
+    blurb: 'A stream of fire that burns whatever is close. Short range. Front or rear.',
+    mounts: ['front', 'rear'],
+    buyPrice: 1100,
+    upgradePrices: [400, 750, 1200, 1800],
+    baseAmmo: 100,
+    baseDamage: 1.7,
+    baseCooldown: 0.055,
+    range: 175,
+    rapid: true,
+  },
+  oil: {
+    id: 'oil',
+    name: 'Oil Slick',
+    blurb: 'Leaves a slick on the road behind you that spins out every car driving through it. Rear only.',
+    mounts: ['rear'],
+    buyPrice: 700,
+    upgradePrices: [300, 550, 900, 1400],
+    baseAmmo: 4,
+    baseDamage: 0,
+    baseCooldown: 0.9,
+    range: 0,
+    effect: 'Spins cars out',
+  },
+  plasma: {
+    id: 'plasma',
+    name: 'Plasma Cannon',
+    blurb: 'One bolt, one wreck: whatever it hits is destroyed. Only a few shots and a long reload. Front or rear.',
+    mounts: ['front', 'rear'],
+    buyPrice: 4000,
+    upgradePrices: [1500, 2400, 3500, 5000],
+    baseAmmo: 3,
+    baseDamage: 9999,
+    baseCooldown: 2.4,
+    range: 900,
+    effect: 'Destroys on a hit',
+  },
 };
 
-export const WEAPON_ORDER: WeaponId[] = ['gun', 'laser', 'missile', 'bomb', 'mine'];
+export const WEAPON_ORDER: WeaponId[] = ['gun', 'laser', 'flame', 'missile', 'bomb', 'oil', 'plasma', 'mine'];
 
 export interface WeaponStats {
   damage: number;

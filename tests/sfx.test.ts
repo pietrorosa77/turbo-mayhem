@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { AudioEngine, type Sfx } from '../src/core/audio';
+
+/**
+ * A stand-in for the browser's audio context that makes no sound at all: every call is accepted and the sources the
+ * engine starts are only counted.
+ */
+function silentEngine(): { engine: AudioEngine; started: () => number } {
+  let started = 0;
+  const node: any = new Proxy(() => undefined, {
+    get: (_target, prop) => {
+      if (prop === 'currentTime') return 0;
+      if (prop === 'createOscillator' || prop === 'createBufferSource') {
+        return () => {
+          started++;
+          return node;
+        };
+      }
+      return node;
+    },
+    set: () => true,
+    apply: () => node,
+  });
+  const engine = new AudioEngine();
+  Object.assign(engine as unknown as Record<string, unknown>, { ctx: node, sfxBus: node, noise: node });
+  engine.sound = true;
+  return { engine, started: () => started };
+}
+
+describe('sound effects', () => {
+  it('make a sound for every weapon, including the flamethrower, the oil slick and the plasma cannon', () => {
+    const sfx: Sfx[] = ['gun', 'laser', 'missile', 'bomb', 'mine', 'flame', 'oil', 'plasma', 'vaporize'];
+    for (const name of sfx) {
+      const { engine, started } = silentEngine();
+      engine.play(name);
+      expect(started(), name).toBeGreaterThan(0);
+    }
+  });
+
+  it('are skipped, without touching the audio device, while the sound is off', () => {
+    const { engine, started } = silentEngine();
+    engine.sound = false;
+    engine.play('plasma');
+    expect(started()).toBe(0);
+  });
+});

@@ -2,6 +2,7 @@ import type { ControlLabels } from '../core/controls';
 import type { Action } from '../core/input';
 import type { Settings } from '../core/storage';
 import type { Championship, NewChampionshipOptions } from '../game/championship';
+import type { GameMode, PracticeOptions, RaceRules, SingleRaceOptions } from '../game/modes';
 
 export interface Screen {
   el: HTMLElement;
@@ -26,13 +27,20 @@ export interface AppApi {
   /** Forget the player's own menu song. */
   removeSong(): void;
   savedGame(): Championship | null;
+  /** The season being played, or the throwaway one behind a single race or a practice session. */
   champ(): Championship;
+  /** What is special about the race being set up or driven when it is not part of a championship, otherwise null. */
+  rules(): RaceRules | null;
   save(): void;
   continueGame(): void;
-  /** The screen for starting a championship, with that many people already chosen to play (1 to 4). */
-  openSetup(players?: number): void;
+  /** The screen for starting a game in that mode, with that many people already chosen to play (1 to 4). */
+  openSetup(mode?: GameMode, players?: number): void;
   startChampionship(opts: NewChampionshipOptions): void;
+  startSingleRace(opts: SingleRaceOptions): void;
+  startPractice(opts: PracticeOptions): void;
   openHelp(): void;
+  /** Sound, music, driving aids, the menu song and the controls. */
+  openSettings(): void;
   /** The screen where the players pick their keys and game pads. */
   openControls(): void;
   openCredits(): void;
@@ -46,7 +54,11 @@ export interface AppApi {
   toTitle(): void;
   /** A player has finished in the garage: the next player goes in, or the race starts after the last one. */
   garageDone(player: number): void;
+  /** Practice: every player picks weapons again, in the middle of the session. */
+  openLoadout(): void;
   afterResults(): void;
+  /** After a single race: the same kind of race again, on a new track. */
+  raceAgain(): void;
   resume(): void;
   restartRace(): void;
 }

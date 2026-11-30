@@ -359,16 +359,30 @@ export class RaceView {
         const s = this.spatial(e.x, e.y);
         const own = this.race.humanOf(cars[e.car]!) !== undefined;
         const vol = own ? 1 : s.volume * 0.8;
-        if (e.weapon === 'gun') a.play('gun', { volume: vol * 0.8, pan: s.pan });
-        else if (e.weapon === 'laser') a.play('laser', { volume: vol, pan: s.pan });
-        else if (e.weapon === 'missile') a.play('missile', { volume: vol, pan: s.pan });
-        else if (e.weapon === 'bomb') a.play('bomb', { volume: vol, pan: s.pan });
-        else a.play('mine', { volume: vol, pan: s.pan });
+        switch (e.weapon) {
+          case 'gun':
+            a.play('gun', { volume: vol * 0.8, pan: s.pan });
+            break;
+          case 'laser':
+          case 'missile':
+          case 'bomb':
+          case 'plasma':
+          case 'oil':
+            a.play(e.weapon, { volume: vol, pan: s.pan });
+            break;
+          case 'flame':
+            a.play('flame', { volume: vol * 0.8, pan: s.pan });
+            break;
+          default:
+            a.play('mine', { volume: vol, pan: s.pan });
+        }
         break;
       }
       case 'explosion': {
         const s = this.spatial(e.x, e.y);
-        a?.play(e.radius > 100 ? 'bigExplosion' : 'explosion', { volume: s.volume, pan: s.pan });
+        // A plasma bolt that hits the barrier only fizzles.
+        if (e.weapon === 'plasma' && e.radius < 40) a?.play('hit', { volume: s.volume * 0.6, pan: s.pan });
+        else a?.play(e.radius > 100 ? 'bigExplosion' : 'explosion', { volume: s.volume, pan: s.pan });
         // Every view shakes by how close the blast was to it.
         for (const vp of this.views) this.shake(vp, clamp((e.radius / 110) * this.loudness(vp.car, e.x, e.y) * 9, 0, 9));
         break;
@@ -376,6 +390,11 @@ export class RaceView {
       case 'hit': {
         const s = this.spatial(e.x, e.y);
         const vp = this.viewFor(e.car);
+        // Fire hits many times a second: it only rattles the screen, the sound comes from the flamethrower itself.
+        if (e.source === 'flame') {
+          if (vp) this.shake(vp, 0.5);
+          break;
+        }
         if (vp) {
           a?.play('hit', { volume: 0.9, pan: s.pan });
           this.shake(vp, 2.5);
@@ -396,16 +415,20 @@ export class RaceView {
         const car = cars[e.car]!;
         const killer = e.by >= 0 ? cars[e.by] : undefined;
         const s = this.spatial(e.x, e.y);
-        a?.play('wreck', { volume: s.volume, pan: s.pan });
+        const plasma = e.source === 'plasma';
+        const verb = plasma ? 'vaporized' : 'wrecked';
+        // There is no money in practice.
+        const bounty = this.race.practice ? '' : `  +$${KILL_BOUNTY}`;
+        a?.play(plasma ? 'vaporize' : 'wreck', { volume: s.volume, pan: s.pan });
         for (const vp of this.views) {
           const mine = vp.human?.car;
           if (mine && car === mine) {
-            vp.banner = { text: 'WRECKED!', sub: killer ? `by ${killer.name}` : undefined, color: '#ff5d5d', age: 0, ttl: 1.7, pop: true };
+            vp.banner = { text: plasma ? 'VAPORIZED!' : 'WRECKED!', sub: killer ? `by ${killer.name}` : undefined, color: '#ff5d5d', age: 0, ttl: 1.7, pop: true };
             this.shake(vp, 9);
           } else if (mine && killer === mine) {
-            this.say(vp, `You wrecked ${car.name}  +$${KILL_BOUNTY}`, '#ffd23f');
+            this.say(vp, `You ${verb} ${car.name}${bounty}`, '#ffd23f');
           } else if (killer) {
-            this.say(vp, `${killer.name} wrecked ${car.name}`, 'rgba(255,255,255,0.8)', 2.6);
+            this.say(vp, `${killer.name} ${verb} ${car.name}`, 'rgba(255,255,255,0.8)', 2.6);
           } else {
             this.say(vp, `${car.name} crashed out`, 'rgba(255,255,255,0.7)', 2.4);
           }
@@ -686,11 +709,40 @@ export class RaceView {
 
   private drawGroundWeapons(ctx: CanvasRenderingContext2D, view: ViewRect): void {
     for (const p of this.race.projectiles) {
-      if (p.kind !== 'mine' && p.kind !== 'bomb') continue;
-      if (!this.visible(view, p.x, p.y, 30)) continue;
+      if (p.kind !== 'mine' && p.kind !== 'bomb' && p.kind !== 'oil') continue;
+      if (!this.visible(view, p.x, p.y, p.kind === 'oil' ? p.radius + 10 : 30)) continue;
       if (p.kind === 'mine') this.drawMine(ctx, p);
-      else this.drawBomb(ctx, p);
+      else if (p.kind === 'bomb') this.drawBomb(ctx, p);
+      else this.drawOil(ctx, p);
     }
+  }
+
+  /** A dark, glossy puddle that spreads when it lands and thins out before it dries up. */
+  private drawOil(ctx: CanvasRenderingContext2D, p: Projectile): void {
+    const spread = Math.min(1, p.age / 0.35);
+    const r = p.radius * (0.3 + 0.7 * spread);
+    const seed = p.id * 2.399;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.globalAlpha = 0.92 * Math.min(1, p.life / 3);
+    ctx.fillStyle = '#0c0a12';
+    for (let i = 0; i < 6; i++) {
+      const a = seed + i * 1.047;
+      const k = 0.42 + 0.14 * Math.sin(seed * 3 + i * 2.3);
+      ctx.beginPath();
+      ctx.ellipse(Math.cos(a) * r * 0.3, Math.sin(a) * r * 0.3, r * (0.62 + 0.12 * Math.sin(seed + i * 1.7)), r * k, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha *= 0.5;
+    ctx.fillStyle = '#5b5fc9';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.22, -r * 0.2, r * 0.32, r * 0.16, -0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#3fbf9a';
+    ctx.beginPath();
+    ctx.ellipse(r * 0.24, r * 0.2, r * 0.2, r * 0.09, -0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   private drawMine(ctx: CanvasRenderingContext2D, p: Projectile): void {
@@ -853,47 +905,110 @@ export class RaceView {
     ctx.fillStyle = '#17171c';
     const ready = (slot: 'front' | 'rear'): boolean => car.cooldown[slot] <= 0 && car.ammo[slot] > 0;
 
-    const front = car.front;
-    if (front === 'gun') {
-      ctx.fillRect(L / 2 - 4, -W * 0.2 - 1.1, 7, 2.2);
-      ctx.fillRect(L / 2 - 4, W * 0.2 - 1.1, 7, 2.2);
-    } else if (front === 'laser') {
+    // Everything is drawn for the front of the car (+x); the rear weapons are the same art turned around.
+    const nozzle = (x: number, dir: 1 | -1, lit: boolean, glow: string, dim: string): void => {
+      ctx.fillStyle = '#17171c';
+      ctx.fillRect(x - 5 * dir - (dir < 0 ? 8 : 0), -2.6, 8, 5.2);
+      ctx.fillStyle = '#2f2f38';
       ctx.beginPath();
-      ctx.arc(L / 2 - 2, 0, 3.4, 0, Math.PI * 2);
+      ctx.moveTo(x + 2 * dir, -2.6);
+      ctx.lineTo(x + 6 * dir, -4);
+      ctx.lineTo(x + 6 * dir, 4);
+      ctx.lineTo(x + 2 * dir, 2.6);
+      ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = ready('front') ? '#6fe6ff' : '#2b4650';
+      ctx.fillStyle = lit ? glow : dim;
       ctx.beginPath();
-      ctx.arc(L / 2 - 1.2, 0, 1.7, 0, Math.PI * 2);
+      ctx.arc(x + 5.6 * dir, 0, 1.9, 0, Math.PI * 2);
       ctx.fill();
-    } else {
-      for (const side of [-1, 1]) {
-        ctx.fillStyle = '#2a2a32';
-        ctx.fillRect(L * 0.08, side * W * 0.27 - 2.2, 10, 4.4);
-        ctx.fillStyle = ready('front') ? '#ff4d3a' : '#5a2a25';
-        ctx.fillRect(L * 0.08 + 10, side * W * 0.27 - 1.6, 1.8, 3.2);
+    };
+    const cannon = (x: number, dir: 1 | -1, lit: boolean): void => {
+      ctx.fillStyle = '#1b1b22';
+      ctx.fillRect(x - 6 * dir - (dir < 0 ? 12 : 0), -3.4, 12, 6.8);
+      ctx.fillStyle = '#3a3a48';
+      ctx.fillRect(x - 3 * dir - (dir < 0 ? 2 : 0), -4.4, 2, 8.8);
+      ctx.fillRect(x + 1 * dir - (dir < 0 ? 2 : 0), -4.4, 2, 8.8);
+      ctx.fillStyle = lit ? '#b98cff' : '#3a2f55';
+      ctx.beginPath();
+      ctx.arc(x + 6 * dir, 0, 3, 0, Math.PI * 2);
+      ctx.fill();
+      if (lit) {
+        ctx.fillStyle = '#e6f7ff';
+        ctx.beginPath();
+        ctx.arc(x + 6 * dir, 0, 1.3, 0, Math.PI * 2);
+        ctx.fill();
       }
+    };
+
+    switch (car.front) {
+      case 'gun':
+        ctx.fillRect(L / 2 - 4, -W * 0.2 - 1.1, 7, 2.2);
+        ctx.fillRect(L / 2 - 4, W * 0.2 - 1.1, 7, 2.2);
+        break;
+      case 'laser':
+        ctx.beginPath();
+        ctx.arc(L / 2 - 2, 0, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = ready('front') ? '#6fe6ff' : '#2b4650';
+        ctx.beginPath();
+        ctx.arc(L / 2 - 1.2, 0, 1.7, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      case 'flame':
+        nozzle(L / 2 - 1, 1, ready('front'), '#ff9b2e', '#4a2c16');
+        break;
+      case 'plasma':
+        cannon(L / 2 - 4, 1, ready('front'));
+        break;
+      default:
+        for (const side of [-1, 1]) {
+          ctx.fillStyle = '#2a2a32';
+          ctx.fillRect(L * 0.08, side * W * 0.27 - 2.2, 10, 4.4);
+          ctx.fillStyle = ready('front') ? '#ff4d3a' : '#5a2a25';
+          ctx.fillRect(L * 0.08 + 10, side * W * 0.27 - 1.6, 1.8, 3.2);
+        }
     }
 
     ctx.fillStyle = '#17171c';
-    const rear = car.rear;
-    if (rear === 'gun') {
-      ctx.fillRect(-L / 2 - 3, -W * 0.2 - 1.1, 7, 2.2);
-      ctx.fillRect(-L / 2 - 3, W * 0.2 - 1.1, 7, 2.2);
-    } else if (rear === 'laser') {
-      ctx.beginPath();
-      ctx.arc(-L / 2 + 1.5, 0, 3.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = ready('rear') ? '#ff6a6a' : '#4a2a2a';
-      ctx.beginPath();
-      ctx.arc(-L / 2 + 0.6, 0, 1.7, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.beginPath();
-      ctx.arc(-L / 2 + 2, 0, 4.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#6b6b78';
-      ctx.lineWidth = 1;
-      ctx.stroke();
+    switch (car.rear) {
+      case 'gun':
+        ctx.fillRect(-L / 2 - 3, -W * 0.2 - 1.1, 7, 2.2);
+        ctx.fillRect(-L / 2 - 3, W * 0.2 - 1.1, 7, 2.2);
+        break;
+      case 'laser':
+        ctx.beginPath();
+        ctx.arc(-L / 2 + 1.5, 0, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = ready('rear') ? '#ff6a6a' : '#4a2a2a';
+        ctx.beginPath();
+        ctx.arc(-L / 2 + 0.6, 0, 1.7, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      case 'flame':
+        nozzle(-L / 2 + 1, -1, ready('rear'), '#ff9b2e', '#4a2c16');
+        break;
+      case 'plasma':
+        cannon(-L / 2 + 4, -1, ready('rear'));
+        break;
+      case 'oil': {
+        // A little tank with a spout over the back bumper.
+        ctx.fillStyle = '#1b1b22';
+        ctx.beginPath();
+        ctx.roundRect(-L / 2 + 1, -W * 0.22, 6, W * 0.44, 2);
+        ctx.fill();
+        ctx.fillStyle = ready('rear') ? '#7a74ff' : '#34324f';
+        ctx.beginPath();
+        ctx.arc(-L / 2 + 2, 0, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      default:
+        ctx.beginPath();
+        ctx.arc(-L / 2 + 2, 0, 4.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#6b6b78';
+        ctx.lineWidth = 1;
+        ctx.stroke();
     }
     if (car.ammo.mine > 0) {
       ctx.fillStyle = '#ffb347';
@@ -940,8 +1055,64 @@ export class RaceView {
         ctx.fillRect(-7, -5, 4, 2.4);
         ctx.fillRect(-7, 2.6, 4, 2.4);
         ctx.restore();
+      } else if (p.kind === 'plasma') {
+        this.drawPlasma(ctx, p);
+      } else if (p.kind === 'flame') {
+        this.drawFlame(ctx, p);
       }
     }
+  }
+
+  /** One puff of fire: it starts small and white-hot at the nozzle and ends big, red and thin, so a stream of them is a flame. */
+  private drawFlame(ctx: CanvasRenderingContext2D, p: Projectile): void {
+    const x = lerp(p.px, p.x, this.alpha);
+    const y = lerp(p.py, p.y, this.alpha);
+    const t = clamp(p.age / 0.27, 0, 1);
+    const r = 9 + t * 24;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(255,${Math.round(245 - 80 * t)},${Math.round(170 - 150 * t)},${0.95 - 0.35 * t})`);
+    g.addColorStop(0.45, `rgba(255,${Math.round(150 - 80 * t)},30,${0.7 * (1 - t)})`);
+    g.addColorStop(1, 'rgba(200,40,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** A bright violet-white bolt with a long glowing tail. */
+  private drawPlasma(ctx: CanvasRenderingContext2D, p: Projectile): void {
+    const x = lerp(p.px, p.x, this.alpha);
+    const y = lerp(p.py, p.y, this.alpha);
+    const speed = Math.hypot(p.vx, p.vy) || 1;
+    const tx = x - (p.vx / speed) * 90;
+    const ty = y - (p.vy / speed) * 90;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(150,80,255,0.4)';
+    ctx.lineWidth = 15;
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(110,225,255,0.85)';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    const glow = ctx.createRadialGradient(x, y, 1, x, y, 22);
+    glow.addColorStop(0, 'rgba(255,255,255,1)');
+    glow.addColorStop(0.35, 'rgba(120,230,255,0.75)');
+    glow.addColorStop(1, 'rgba(150,80,255,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, y, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   private drawBeams(ctx: CanvasRenderingContext2D): void {

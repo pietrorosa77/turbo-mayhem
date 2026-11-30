@@ -21,7 +21,10 @@ export function createPauseScreen(app: AppApi): Screen {
   };
 
   add('RESUME', () => app.resume());
-  add('RESTART RACE', () => app.restartRace());
+  const rules = app.rules();
+  // In practice the players can swap their weapons at any time.
+  if (rules?.practice) add('CHANGE WEAPONS', () => app.openLoadout());
+  add(rules?.practice ? 'RESTART PRACTICE' : 'RESTART RACE', () => app.restartRace());
   add('CONTROLS', () => app.openControls());
 
   const toggle = (label: string, key: 'sound' | 'music' | 'aids'): void => {

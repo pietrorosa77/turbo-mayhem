@@ -122,7 +122,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
     const ph = 150 * k;
     const x = W - pw - 16 * k;
     drawMinimap(ctx, x, 16 * k, pw, ph, k, s.race, s.trackView, focus, s.humans);
-    drawLeaderboard(ctx, x, 16 * k + ph + 8 * k, pw, k, race, [focus], 5);
+    if (!race.practice) drawLeaderboard(ctx, x, 16 * k + ph + 8 * k, pw, k, race, [focus], 5);
   } else if (s.mode === 'split') {
     const pw = 150 * k;
     const ph = 110 * k;
@@ -131,9 +131,9 @@ export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
   drawSpeedometer(ctx, H, k, focus);
   drawBadges(ctx, H, k, s);
   drawWeapons(ctx, W, H, k, focus, s.time, s.keys);
-  drawCash(ctx, W, k, focus, race);
+  if (!race.practice) drawCash(ctx, W, k, focus, race);
   drawFeed(ctx, W, k, s.feed);
-  if (s.showHints) drawHints(ctx, W, H, k, s.keys);
+  if (s.showHints) drawHints(ctx, W, H, k, s.keys, race.practice !== null);
   if (s.skipHint) outlined(ctx, 'PRESS  ENTER  FOR  RESULTS', W / 2, H - 170 * k, 20 * k, '#ffe08a');
   else if (s.waiting) outlined(ctx, 'FINISHED  -  WAITING  FOR  THE  OTHERS', W / 2, H - 170 * k, 17 * k, '#ffe08a');
   if (s.banner) drawBanner(ctx, W, H, k, s.banner);
@@ -167,7 +167,7 @@ export function drawSpare(ctx: CanvasRenderingContext2D, W: number, H: number, r
   const boardH = (rows + humans.length) * rowH + 10 * k;
   const ph = Math.max(90 * k, Math.min(H - gap * 3 - boardH, pw * 0.72));
   drawMinimap(ctx, x, gap, pw, ph, k * 1.25, race, trackView, null, humans);
-  drawLeaderboard(ctx, x, gap * 2 + ph, pw, k, race, humans, rows);
+  if (!race.practice) drawLeaderboard(ctx, x, gap * 2 + ph, pw, k, race, humans, rows);
   ctx.restore();
 }
 
@@ -193,6 +193,10 @@ function drawPosition(ctx: CanvasRenderingContext2D, k: number, s: HudState): vo
   const x = 16 * k;
   const y = 16 * k;
   panel(ctx, x, y, 244 * k, 104 * k, 12 * k);
+  if (race.practice) {
+    drawPracticeStats(ctx, x, y, k, s);
+    return;
+  }
   text(ctx, 'POS', x + 14 * k, y + 22 * k, 13 * k, 'rgba(255,255,255,0.6)');
   text(ctx, String(focus.position), x + 14 * k, y + 80 * k, 62 * k, '#ffffff');
   const nw = ctx.measureText(String(focus.position)).width;
@@ -205,6 +209,17 @@ function drawPosition(ctx: CanvasRenderingContext2D, k: number, s: HudState): vo
   const lapNow = race.phase === 'countdown' ? 0 : race.time - focus.lapStart;
   text(ctx, formatTime(focus.lap < 0 ? 0 : lapNow), cx, y + 62 * k, 17 * k, '#9fe3ff', 'center');
   text(ctx, `BEST ${formatTime(focus.bestLap)}`, cx, y + 86 * k, 12 * k, 'rgba(255,255,255,0.6)', 'center');
+}
+
+/** Practice has no positions or laps: it counts the cars the player has wrecked. */
+function drawPracticeStats(ctx: CanvasRenderingContext2D, x: number, y: number, k: number, s: HudState): void {
+  const { race, focus } = s;
+  text(ctx, 'WRECKED', x + 14 * k, y + 22 * k, 13 * k, 'rgba(255,255,255,0.6)');
+  text(ctx, String(focus.kills), x + 14 * k, y + 80 * k, 62 * k, '#ffffff');
+  const cx = x + 176 * k;
+  text(ctx, 'PRACTICE', cx, y + 36 * k, 18 * k, '#ffd23f', 'center');
+  text(ctx, formatTime(race.phase === 'countdown' ? 0 : race.time), cx, y + 62 * k, 17 * k, '#9fe3ff', 'center');
+  text(ctx, 'ENTER: WEAPONS', cx, y + 86 * k, 11 * k, 'rgba(255,255,255,0.65)', 'center');
 }
 
 /**
@@ -461,7 +476,7 @@ function drawFeed(ctx: CanvasRenderingContext2D, W: number, k: number, feed: Fee
   ctx.globalAlpha = 1;
 }
 
-function drawHints(ctx: CanvasRenderingContext2D, W: number, H: number, k: number, keys: HudKeys): void {
+function drawHints(ctx: CanvasRenderingContext2D, W: number, H: number, k: number, keys: HudKeys, practice: boolean): void {
   const items = [
     `${keys.accel} GAS`,
     `${keys.brake} BRAKE / REVERSE`,
@@ -469,6 +484,7 @@ function drawHints(ctx: CanvasRenderingContext2D, W: number, H: number, k: numbe
     `${keys.front} FRONT GUN`,
     `${keys.rear} REAR GUN`,
     `${keys.mine} DROP MINE`,
+    ...(practice ? ['ENTER CHANGE WEAPONS'] : []),
   ];
   ctx.font = `700 ${13 * k}px ${FONT}`;
   const pad = 14 * k;

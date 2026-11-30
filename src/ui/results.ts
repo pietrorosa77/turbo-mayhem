@@ -161,6 +161,128 @@ export function createResultsScreen(app: AppApi, data: ResultsData): Screen {
   };
 }
 
+export interface RaceResultsData {
+  results: RaceResultEntry[];
+  trackName: string;
+  laps: number;
+}
+
+const stat = (label: string, value: string): HTMLElement => h('div', { class: 'pay-line' }, h('span', null, label), h('b', null, value));
+
+/** The result of a single race: who finished where, with nothing to carry over to a next race. */
+export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Screen {
+  const champ = app.champ();
+  const { results, laps } = data;
+  const humans = champ.players.length;
+  const many = humans > 1;
+  const menu = new Menu((k) => app.sfx(k));
+  const winnerTime = results.find((r) => r.finished)?.time ?? 0;
+
+  const rows = results.map((r) => {
+    const info = driverInfo(champ, r.car);
+    const human = r.car < humans;
+    const time = r.finished ? (r.time === winnerTime ? formatTime(r.time) : `+${(r.time - winnerTime).toFixed(1)}s`) : `Lap ${Math.min(laps, r.lapsDone + 1)}/${laps}`;
+    return h(
+      'tr',
+      { class: human ? 'me' : '' },
+      h('td', { class: 'pos' }, String(r.position)),
+      h(
+        'td',
+        null,
+        chip(info.color),
+        h('span', { class: 'name' }, info.name),
+        many && human ? h('span', { class: 'tag player' }, `P${r.car + 1}`) : null,
+        r.fastestLap ? h('span', { class: 'tag' }, 'FASTEST LAP') : null,
+      ),
+      h('td', { class: 'dim car' }, CAR_MODELS[info.modelId].name),
+      h('td', { class: r.finished ? '' : 'dim' }, time),
+      h('td', { class: 'dim' }, formatTime(r.bestLap)),
+      h('td', { class: 'num kills' }, r.kills > 0 ? String(r.kills) : '-'),
+    );
+  });
+
+  const again = h('button', { class: 'btn big primary', type: 'button' }, 'RACE AGAIN');
+  const toMenu = h('button', { class: 'btn', type: 'button' }, 'MAIN MENU');
+  menu.add({
+    el: again,
+    onActivate: () => {
+      app.sfx('select');
+      app.raceAgain();
+    },
+  });
+  menu.add({
+    el: toMenu,
+    onActivate: () => {
+      app.sfx('back');
+      app.toTitle();
+    },
+  });
+
+  const entryOf = (index: number): RaceResultEntry => results.find((r) => r.car === index)!;
+  const placeOf = (r: RaceResultEntry): string => (r.finished ? ordinal(r.position) : `${ordinal(r.position)}*`);
+
+  const summary = many
+    ? h(
+        'div',
+        { class: 'payouts' },
+        ...champ.players.map((player, i) => {
+          const r = entryOf(i);
+          return h(
+            'div',
+            { class: 'payout compact' },
+            owner(i, player.name, player.color, placeOf(r)),
+            h('div', { class: 'pay-detail' }, r.finished ? `Time ${formatTime(r.time)}  ·  Best lap ${formatTime(r.bestLap)}` : 'Did not finish'),
+            h('div', { class: 'pay-foot' }, h('span', null, `${r.kills} wrecked`), h('span', null, r.fastestLap ? 'fastest lap' : '')),
+          );
+        }),
+      )
+    : h(
+        'div',
+        { class: 'payout' },
+        h('div', { class: 'big-pos' }, placeOf(entryOf(0))),
+        h('div', { class: 'big-label' }, 'YOUR RESULT'),
+        stat('Finish time', entryOf(0).finished ? formatTime(entryOf(0).time) : 'did not finish'),
+        stat('Best lap', formatTime(entryOf(0).bestLap)),
+        stat('Cars wrecked', String(entryOf(0).kills)),
+        entryOf(0).fastestLap ? h('p', { class: 'note' }, 'Fastest lap of the race!') : null,
+        h('div', { class: 'actions' }, again, toMenu),
+      );
+
+  const el = h(
+    'div',
+    { class: 'screen results' },
+    h(
+      'div',
+      { class: 'panel full' },
+      h('div', { class: 'garage-head' }, h('h2', null, 'RACE RESULTS'), h('div', { class: 'head-right' }, h('span', { class: 'label' }, data.trackName))),
+      h(
+        'div',
+        { class: 'results-body single' },
+        h(
+          'div',
+          { class: 'table-wrap' },
+          h(
+            'table',
+            { class: 'tbl' },
+            h('thead', null, h('tr', null, h('th', null, 'P'), h('th', null, 'DRIVER'), h('th', { class: 'car' }, 'CAR'), h('th', null, 'TIME'), h('th', null, 'BEST LAP'), h('th', { class: 'num kills' }, 'KILLS'))),
+            h('tbody', null, ...rows),
+          ),
+        ),
+        summary,
+      ),
+      many ? h('div', { class: 'actions footer-actions' }, again, toMenu) : null,
+    ),
+  );
+
+  return {
+    el,
+    onAction: (action: Action) => {
+      if (action === 'back') return true;
+      return menu.handle(action);
+    },
+  };
+}
+
 export function createFinaleScreen(app: AppApi): Screen {
   const champ = app.champ();
   const rows = standings(champ);
@@ -189,7 +311,7 @@ export function createFinaleScreen(app: AppApi): Screen {
     el: again,
     onActivate: () => {
       app.sfx('select');
-      app.openSetup(champ.players.length);
+      app.openSetup('championship', champ.players.length);
     },
   });
   menu.add({

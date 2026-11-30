@@ -20,6 +20,18 @@ const MINE_OWNER_SAFE = 1.8;
 const MINE_BLAST = 72;
 const MINE_LIFE = 50;
 const SPIN_TIME = 0.85;
+const PLASMA_SPEED = 1050;
+const PLASMA_INHERIT = 0.5;
+const PLASMA_BLAST = 72;
+const PLASMA_SPLASH = 28;
+const FLAME_SPEED = 640;
+const FLAME_SPREAD = 0.15;
+const OIL_RADIUS = 58;
+const OIL_LIFE = 14;
+const OIL_ARM = 0.25;
+const OIL_OWNER_SAFE = 1.5;
+/** After skidding in oil a car can't be spun by oil again for a while, so one slick never means a string of spins. */
+const OIL_IMMUNITY = 3;
 
 const scratch = makeSegmentClosest();
 const wallLoc = new TrackLocation();
@@ -108,6 +120,36 @@ export function fireWeapon(race: Race, car: Car, slot: SlotId): boolean {
       my = by;
       break;
     }
+    case 'plasma': {
+      const p = projectile(
+        race, 'plasma', car, slot, mx, my,
+        dx * PLASMA_SPEED + car.vx * PLASMA_INHERIT,
+        dy * PLASMA_SPEED + car.vy * PLASMA_INHERIT,
+        st.range / PLASMA_SPEED, st.damage,
+      );
+      p.radius = PLASMA_BLAST;
+      race.projectiles.push(p);
+      break;
+    }
+    case 'flame': {
+      // Fired from a moving nozzle, so the fire keeps the car's speed: it reaches as far at a standstill as flat out.
+      const ang = dir + race.rng.range(-FLAME_SPREAD, FLAME_SPREAD);
+      const speed = FLAME_SPEED * race.rng.range(0.85, 1.1);
+      race.projectiles.push(
+        projectile(race, 'flame', car, slot, mx, my, Math.cos(ang) * speed + car.vx, Math.sin(ang) * speed + car.vy, st.range / FLAME_SPEED, st.damage),
+      );
+      break;
+    }
+    case 'oil': {
+      const bx = car.x + dx * (muzzle + 12);
+      const by = car.y + dy * (muzzle + 12);
+      const p = projectile(race, 'oil', car, slot, bx, by, car.vx * 0.15, car.vy * 0.15, OIL_LIFE, 0);
+      p.radius = OIL_RADIUS;
+      race.projectiles.push(p);
+      mx = bx;
+      my = by;
+      break;
+    }
   }
   race.emit({ type: 'shot', weapon: id, slot, car: car.index, x: mx, y: my });
   return true;
@@ -191,6 +233,15 @@ export function updateProjectiles(race: Race, dt: number): void {
         break;
       case 'mine':
         dead = updateMine(race, p, dt);
+        break;
+      case 'plasma':
+        dead = updatePlasma(race, p, dt);
+        break;
+      case 'flame':
+        dead = updateFlame(race, p, dt);
+        break;
+      case 'oil':
+        dead = updateOil(race, p, dt);
         break;
     }
     if (dead) {
@@ -315,11 +366,67 @@ function updateMine(race: Race, p: Projectile, dt: number): boolean {
   return p.life <= 0;
 }
 
+function updatePlasma(race: Race, p: Projectile, dt: number): boolean {
+  p.x += p.vx * dt;
+  p.y += p.vy * dt;
+  for (const car of race.cars) {
+    // The bolt flies through its owner and through cars that are still flashing after a respawn.
+    if (car.index === p.owner || car.state !== 'racing' || car.invuln > 0) continue;
+    if (!hitsCar(car, p.px, p.py, p.x, p.y, 8)) continue;
+    // Enough damage to finish the car whatever its armor.
+    damageCar(race, car, car.hp / (1 - car.spec.damageReduction) + 1, p.owner, 'plasma', scratch.c1x, scratch.c1y);
+    explode(race, p.x, p.y, p.radius, PLASMA_SPLASH, p.owner, 'plasma', false, 300, true);
+    return true;
+  }
+  if (outsideBarrier(race, p)) {
+    race.emit({ type: 'explosion', x: p.x, y: p.y, radius: 26, weapon: 'plasma' });
+    return true;
+  }
+  return p.life <= 0;
+}
+
+function updateFlame(race: Race, p: Projectile, dt: number): boolean {
+  p.x += p.vx * dt;
+  p.y += p.vy * dt;
+  // The fire widens as it travels.
+  const pad = 4 + p.age * 36;
+  for (const car of race.cars) {
+    if (car.index === p.owner || car.state !== 'racing' || car.invuln > 0) continue;
+    if (!hitsCar(car, p.px, p.py, p.x, p.y, pad)) continue;
+    damageCar(race, car, p.damage, p.owner, 'flame', scratch.c1x, scratch.c1y);
+    return true;
+  }
+  return p.life <= 0 || outsideBarrier(race, p);
+}
+
+function updateOil(race: Race, p: Projectile, dt: number): boolean {
+  const k = Math.exp(-4 * dt);
+  p.vx *= k;
+  p.vy *= k;
+  p.x += p.vx * dt;
+  p.y += p.vy * dt;
+  if (p.age >= OIL_ARM) {
+    for (const car of race.cars) {
+      if (car.state !== 'racing' || car.invuln > 0 || car.slick > 0) continue;
+      if (car.index === p.owner && p.age < OIL_OWNER_SAFE) continue;
+      const c = Math.cos(car.angle);
+      const s = Math.sin(car.angle);
+      const h = car.spec.half;
+      const r = p.radius * 0.9 + car.spec.radius * 0.5;
+      if (pointSegmentDist2(p.x, p.y, car.x + c * h, car.y + s * h, car.x - c * h, car.y - s * h) < r * r) {
+        car.slick = OIL_IMMUNITY;
+        startSpin(race, car);
+      }
+    }
+  }
+  return p.life <= 0;
+}
+
 export function explode(
   race: Race, x: number, y: number, radius: number, damage: number, owner: number,
   weapon: WeaponId, spin: boolean, push: number, ownerImmune: boolean,
 ): void {
-  race.emit({ type: 'explosion', x, y, radius });
+  race.emit({ type: 'explosion', x, y, radius, weapon });
   for (const car of race.cars) {
     const c = Math.cos(car.angle);
     const s = Math.sin(car.angle);
@@ -358,5 +465,5 @@ export function damageCar(race: Race, car: Car, amount: number, owner: number, s
   const src = owner >= 0 ? race.cars[owner] : undefined;
   if (src && src !== car) src.damageDealt += dmg;
   race.emit({ type: 'hit', x, y, car: car.index, source, damage: dmg });
-  if (car.hp <= 0) race.wreck(car, owner);
+  if (car.hp <= 0) race.wreck(car, owner, source);
 }

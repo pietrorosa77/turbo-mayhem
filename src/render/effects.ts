@@ -95,20 +95,34 @@ export class Effects {
           for (let i = 0; i < 4; i++) this.spawn('smoke', e.x, e.y, rnd(-30, 30), rnd(-30, 30), rnd(0.4, 0.8), 6, 18, '#cfcfd4', 0.6);
         } else if (e.weapon === 'laser') {
           this.spawn('flash', e.x, e.y, 0, 0, 0.1, 11, -70, '#aef0ff', 0.9);
+        } else if (e.weapon === 'flame') {
+          this.spawn('flash', e.x, e.y, 0, 0, 0.08, 8, -60, '#ffb347', 0.8);
+        } else if (e.weapon === 'plasma') {
+          this.spawn('flash', e.x, e.y, 0, 0, 0.2, 24, -90, '#e4f8ff', 0.95);
+          this.spawn('ring', e.x, e.y, 0, 0, 0.32, 8, 100, '#a56bff', 0.9);
+        } else if (e.weapon === 'oil') {
+          for (let i = 0; i < 5; i++) this.spawn('dust', e.x, e.y, rnd(-40, 40), rnd(-40, 40), rnd(0.3, 0.6), 4, 14, '#2b2540', 0.6);
         } else {
           for (let i = 0; i < 4; i++) this.spawn('dust', e.x, e.y, rnd(-40, 40), rnd(-40, 40), rnd(0.3, 0.6), 4, 14, '#bdb6a8', 0.5);
         }
         break;
       }
       case 'explosion':
-        this.explosion(e.x, e.y, e.radius);
+        if (e.weapon === 'plasma') this.plasmaBurst(e.x, e.y, e.radius);
+        else this.explosion(e.x, e.y, e.radius);
         break;
       case 'hit': {
-        const n = e.source === 'gun' ? 3 : 6;
+        if (e.source === 'flame') {
+          // Fire hits many times a second: a flicker of flame on the car, not a shower of sparks.
+          if (Math.random() < 0.5) this.spawn('fire', e.x, e.y, rnd(-40, 40), rnd(-40, 40), rnd(0.2, 0.4), 6, 20, '#ff9b2e', 0.9, 2);
+          break;
+        }
+        const plasma = e.source === 'plasma';
+        const n = plasma ? 14 : e.source === 'gun' ? 3 : 6;
         for (let i = 0; i < n; i++) {
           const a = Math.random() * TAU;
           const s = rnd(80, 260);
-          this.spawn('spark', e.x, e.y, Math.cos(a) * s, Math.sin(a) * s, rnd(0.12, 0.3), 2, 0, '#ffd36a', 1, 2);
+          this.spawn('spark', e.x, e.y, Math.cos(a) * s, Math.sin(a) * s, rnd(0.12, 0.3), 2, 0, plasma ? (i % 2 ? '#8fe8ff' : '#c79bff') : '#ffd36a', 1, 2);
         }
         break;
       }
@@ -130,7 +144,8 @@ export class Effects {
         break;
       }
       case 'wreck': {
-        this.explosion(e.x, e.y, 110);
+        // A plasma kill already has its own explosion.
+        if (e.source !== 'plasma') this.explosion(e.x, e.y, 110);
         for (let i = 0; i < 8; i++) {
           const p = this.spawn('debris', e.x, e.y, rnd(-260, 260), rnd(-260, 260), rnd(0.7, 1.5), rnd(2, 4), 0, '#1d1d22', 1, 1.6);
           if (p) {
@@ -154,6 +169,23 @@ export class Effects {
         break;
       default:
         break;
+    }
+  }
+
+  /** A plasma hit: a cold violet and cyan burst instead of orange fire. */
+  private plasmaBurst(x: number, y: number, radius: number): void {
+    for (let i = 0; i < 18; i++) {
+      const a = Math.random() * TAU;
+      const s = rnd(30, radius * 2.6);
+      this.spawn('flash', x, y, Math.cos(a) * s, Math.sin(a) * s, rnd(0.25, 0.55), rnd(6, radius * 0.26), -rnd(8, 24), i % 2 ? '#7fe3ff' : '#b07bff', 0.9, 2.6);
+    }
+    this.spawn('flash', x, y, 0, 0, 0.16, radius * 0.55, -radius * 3.4, '#f2fcff', 0.9);
+    this.spawn('ring', x, y, 0, 0, 0.45, 10, radius * 5, '#7fe3ff', 0.85);
+    this.spawn('ring', x, y, 0, 0, 0.6, 6, radius * 3.2, '#b07bff', 0.8);
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * TAU;
+      const s = rnd(140, 460);
+      this.spawn('spark', x, y, Math.cos(a) * s, Math.sin(a) * s, rnd(0.25, 0.6), 2, 0, i % 2 ? '#aef0ff' : '#d3b3ff', 1, 2);
     }
   }
 
@@ -195,6 +227,11 @@ export class Effects {
         if (Math.random() < dt * 60) this.spawn('fire', p.x, p.y, rnd(-20, 20), rnd(-20, 20), 0.18, 5, -14, '#ffb347', 0.9);
       } else if (p.kind === 'bomb' && Math.random() < dt * 25) {
         this.spawn('spark', p.x, p.y, rnd(-50, 50), rnd(-50, 50), 0.2, 2, 0, '#ffd36a', 1, 2);
+      } else if (p.kind === 'flame') {
+        // The fire itself is made of particles: one per frame along the way joins the single shots into a stream.
+        this.spawn('fire', p.x + rnd(-3, 3), p.y + rnd(-3, 3), rnd(-25, 25), rnd(-25, 25), rnd(0.14, 0.26), 4 + p.age * 26, 34, '#ffb347', 0.85, 2);
+      } else if (p.kind === 'plasma' && Math.random() < dt * 120) {
+        this.spawn('flash', p.x, p.y, rnd(-30, 30), rnd(-30, 30), rnd(0.15, 0.3), rnd(3, 6), -10, Math.random() < 0.5 ? '#9fe9ff' : '#c79bff', 0.8, 2);
       }
     }
 

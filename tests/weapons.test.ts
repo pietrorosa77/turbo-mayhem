@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTrack, createRace } from '../src/game/championship';
-import { KILL_BOUNTY, SIM_DT } from '../src/game/data';
-import type { Race, RaceEvent } from '../src/game/race';
+import { KILL_BOUNTY, SIM_DT, type WeaponId } from '../src/game/data';
+import type { Projectile, Race, RaceEvent } from '../src/game/race';
 import { TrackPoint } from '../src/game/track';
 import { fireWeapon, updateProjectiles } from '../src/game/weapons';
 import { season } from './helpers/champ';
@@ -140,5 +140,178 @@ describe('weapons', () => {
     expect(b.invuln).toBeGreaterThan(0);
     expect(b.hp).toBeGreaterThan(0);
     expect(b.loc.dist).toBeLessThan(b.loc.hw);
+  });
+});
+
+function arm(race: Race, id: WeaponId, slot: 'front' | 'rear'): void {
+  const a = race.cars[0]!;
+  a[slot] = id;
+  a.levels[id] = 1;
+  a.ammo[slot] = a.stats(slot).maxAmmo;
+  a.cooldown[slot] = 0;
+}
+
+describe('plasma cannon', () => {
+  it('destroys a car in one hit, however much armor it has', () => {
+    const race = newRace();
+    faceOff(race, 400);
+    const [a, b] = [race.cars[0]!, race.cars[1]!];
+    arm(race, 'plasma', 'front');
+    b.spec = { ...b.spec, damageReduction: 0.6, maxHp: 400 };
+    b.hp = 400;
+    const events: RaceEvent[] = [];
+    race.onEvent = (e) => events.push(e);
+    expect(fireWeapon(race, a, 'front')).toBe(true);
+    advance(race, 1);
+    expect(b.state).toBe('wrecked');
+    expect(a.kills).toBe(1);
+    const wreck = events.find((e) => e.type === 'wreck');
+    expect(wreck).toMatchObject({ car: b.index, by: a.index, source: 'plasma' });
+    expect(race.projectiles.some((p) => p.kind === 'plasma')).toBe(false);
+  });
+
+  it('keeps its victim out longer than an ordinary wreck, and has few shots with a long reload', () => {
+    const race = newRace();
+    faceOff(race, 300);
+    const [a, b] = [race.cars[0]!, race.cars[1]!];
+    arm(race, 'plasma', 'front');
+    const shots = a.ammo.front;
+    expect(shots).toBeLessThanOrEqual(3);
+    fireWeapon(race, a, 'front');
+    expect(a.cooldown.front).toBeGreaterThan(1.5);
+    expect(fireWeapon(race, a, 'front')).toBe(false);
+    advance(race, 1);
+    expect(b.state).toBe('wrecked');
+    const ordinary = newRace();
+    faceOff(ordinary, 300);
+    ordinary.wreck(ordinary.cars[1]!, 0);
+    expect(b.wreckTimer).toBeGreaterThan(ordinary.cars[1]!.wreckTimer);
+  });
+
+  it('flies through the car that fired it and through cars that are protected after a respawn', () => {
+    const race = newRace();
+    faceOff(race, 300);
+    const [a, b] = [race.cars[0]!, race.cars[1]!];
+    arm(race, 'plasma', 'front');
+    b.invuln = 5;
+    const before = b.hp;
+    fireWeapon(race, a, 'front');
+    advance(race, 1.2);
+    expect(b.state).toBe('racing');
+    expect(b.hp).toBe(before);
+    expect(a.state).toBe('racing');
+    expect(race.projectiles.some((p) => p.kind === 'plasma')).toBe(false);
+  });
+
+  it('works from the rear too', () => {
+    const race = newRace();
+    faceOff(race, 300);
+    const [a, b] = [race.cars[0]!, race.cars[1]!];
+    b.rear = 'plasma';
+    b.levels.plasma = 1;
+    b.ammo.rear = b.stats('rear').maxAmmo;
+    b.cooldown.rear = 0;
+    expect(fireWeapon(race, b, 'rear')).toBe(true);
+    advance(race, 1);
+    expect(a.state).toBe('wrecked');
+  });
+});
+
+describe('flamethrower', () => {
+  function burn(gap: number): number {
+    const race = newRace();
+    faceOff(race, gap);
+    const [a, b] = [race.cars[0]!, race.cars[1]!];
+    arm(race, 'flame', 'front');
+    const before = b.hp;
+    for (let i = 0; i < 30; i++) {
+      a.cooldown.front = 0;
+      fireWeapon(race, a, 'front');
+      advance(race, 0.055);
+    }
+    advance(race, 0.5);
+    return before - b.hp;
+  }
+
+  it('burns what is close', () => {
+    expect(burn(110)).toBeGreaterThan(5);
+  });
+
+  it('does not reach far', () => {
+    expect(burn(420)).toBe(0);
+  });
+
+  it('is a stream of many shots from a big magazine', () => {
+    const race = newRace();
+    faceOff(race, 200);
+    arm(race, 'flame', 'front');
+    expect(race.cars[0]!.stats('front').maxAmmo).toBeGreaterThan(60);
+    expect(race.cars[0]!.stats('front').cooldown).toBeLessThan(0.1);
+  });
+});
+
+describe('oil slick', () => {
+  function dropOilOn(race: Race): Projectile {
+    const [a, b] = [race.cars[0]!, race.cars[1]!];
+    arm(race, 'oil', 'rear');
+    expect(fireWeapon(race, a, 'rear')).toBe(true);
+    const oil = race.projectiles.find((p) => p.kind === 'oil')!;
+    expect(oil).toBeDefined();
+    b.place(oil.x, oil.y, b.angle);
+    return oil;
+  }
+
+  it('is left on the road behind the car and spins out a car that drives through it, without damage', () => {
+    const race = newRace();
+    faceOff(race, 400);
+    const [a, b] = [race.cars[0]!, race.cars[1]!];
+    const oil = dropOilOn(race);
+    expect((oil.x - a.x) * Math.cos(a.angle) + (oil.y - a.y) * Math.sin(a.angle)).toBeLessThan(0);
+    const before = b.hp;
+    advance(race, 0.6);
+    expect(b.spin).toBeGreaterThan(0);
+    expect(b.slick).toBeGreaterThan(0);
+    expect(b.hp).toBe(before);
+    expect(race.projectiles.some((p) => p.kind === 'oil')).toBe(true);
+  });
+
+  it('spins a car out once, not again and again while it slides through the same patch', () => {
+    const race = newRace();
+    faceOff(race, 400);
+    const b = race.cars[1]!;
+    const oil = dropOilOn(race);
+    advance(race, 0.6);
+    const spins: RaceEvent[] = [];
+    race.onEvent = (e) => {
+      if (e.type === 'spin') spins.push(e);
+    };
+    b.spin = 0;
+    b.place(oil.x, oil.y, b.angle);
+    advance(race, 0.5);
+    expect(spins).toHaveLength(0);
+    expect(b.spin).toBe(0);
+  });
+
+  it('does not catch its owner right away, then does', () => {
+    const race = newRace();
+    faceOff(race, 400);
+    const a = race.cars[0]!;
+    arm(race, 'oil', 'rear');
+    fireWeapon(race, a, 'rear');
+    const oil = race.projectiles.find((p) => p.kind === 'oil')!;
+    a.place(oil.x, oil.y, a.angle);
+    advance(race, 1);
+    expect(a.spin).toBe(0);
+    advance(race, 1);
+    expect(a.spin).toBeGreaterThan(0);
+  });
+
+  it('only exists for a while', () => {
+    const race = newRace();
+    faceOff(race, 400);
+    arm(race, 'oil', 'rear');
+    fireWeapon(race, race.cars[0]!, 'rear');
+    advance(race, 20);
+    expect(race.projectiles.some((p) => p.kind === 'oil')).toBe(false);
   });
 });

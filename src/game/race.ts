@@ -15,7 +15,7 @@ export type HitSource = WeaponId | 'ram' | 'wall';
 
 export interface Projectile {
   id: number;
-  kind: 'bullet' | 'missile' | 'mine' | 'bomb';
+  kind: 'bullet' | 'missile' | 'mine' | 'bomb' | 'plasma' | 'flame' | 'oil';
   owner: number;
   x: number;
   y: number;
@@ -57,11 +57,11 @@ export type RaceEvent =
   | { type: 'countdown'; n: number }
   | { type: 'go' }
   | { type: 'shot'; weapon: WeaponId; slot: SlotId; car: number; x: number; y: number }
-  | { type: 'explosion'; x: number; y: number; radius: number }
+  | { type: 'explosion'; x: number; y: number; radius: number; weapon?: WeaponId }
   | { type: 'hit'; x: number; y: number; car: number; source: HitSource; damage: number }
   | { type: 'spark'; x: number; y: number }
   | { type: 'impact'; x: number; y: number; car: number; strength: number; wall: boolean }
-  | { type: 'wreck'; car: number; by: number; x: number; y: number }
+  | { type: 'wreck'; car: number; by: number; x: number; y: number; source?: HitSource }
   | { type: 'pickup'; car: number; kind: PickupKind; x: number; y: number; value: number }
   | { type: 'lap'; car: number; lap: number; time: number; best: boolean }
   | { type: 'finish'; car: number; position: number }
@@ -97,6 +97,12 @@ export interface HumanDriver {
   assisting: number;
 }
 
+/** A practice session: an endless race against computer cars that stand in as targets. */
+export interface PracticeSettings {
+  /** Whether the computer cars shoot back. */
+  fightBack: boolean;
+}
+
 export interface RaceConfig {
   track: Track;
   laps: number;
@@ -107,6 +113,8 @@ export interface RaceConfig {
   difficulty: Difficulty;
   /** Driving aid for the human: brake automatically before a corner that would be taken too fast. */
   assist?: boolean;
+  /** Turns the race into a practice session: it never ends, the humans never run out of ammunition. */
+  practice?: PracticeSettings;
 }
 
 export interface RaceResultEntry {
@@ -127,6 +135,10 @@ export const COUNTDOWN_TIME = 4;
 const FINISH_GRACE = 9;
 const MAX_RACE_TIME = 900;
 const WRECK_TIME = 2.0;
+/** A plasma hit is a clean kill: the victim stays out for longer than after any other kind of wreck. */
+const PLASMA_WRECK_TIME = 3.6;
+/** In practice the computer cars drive slower, so a player can catch them and test weapons on them. */
+const PRACTICE_PACE = 0.8;
 /** Seconds before a pickup somebody took is back on the road. The tires stay away longer: they are worth more. */
 const PICKUP_RESPAWN = 14;
 const TIRES_RESPAWN = 24;
@@ -142,6 +154,8 @@ export class Race {
   readonly rng: Rng;
   /** Whether the humans' driving aid is on. It can be switched during a race. */
   assist: boolean;
+  /** Set for a practice session. */
+  readonly practice: PracticeSettings | null;
 
   projectiles: Projectile[] = [];
   beams: Beam[] = [];
@@ -169,7 +183,8 @@ export class Race {
     this.laps = cfg.laps;
     this.difficulty = cfg.difficulty;
     const diff = DIFFICULTIES[cfg.difficulty];
-    this.aiSpeed = diff.aiSpeed;
+    this.practice = cfg.practice ?? null;
+    this.aiSpeed = diff.aiSpeed * (this.practice ? PRACTICE_PACE : 1);
     this.catchUp = diff.catchUp;
     this.rng = new Rng(hashInts(cfg.seed, 0xace));
     this.assist = cfg.assist ?? false;
@@ -239,6 +254,8 @@ export class Race {
 
     this.time += dt;
     this.readInputs(dt);
+    // Practice is for trying weapons: nobody runs dry, the computer cars included, so a fight stays lively however long it lasts.
+    if (this.practice) for (const car of this.cars) car.refillAmmo();
     for (const car of this.cars) car.integrate(dt, this.surface);
     this.collide(dt);
     this.updateTracking();
@@ -414,7 +431,7 @@ export class Race {
   private makePickups(seed: number): void {
     const track = this.track;
     const rng = new Rng(hashInts(seed, 0x91c));
-    const kinds: PickupKind[] = ['ammo', 'cash', 'repair', 'cash', 'tires', 'ammo', 'cash'];
+    const kinds: PickupKind[] = this.practice ? ['repair', 'tires', 'repair'] : ['ammo', 'cash', 'repair', 'cash', 'tires', 'ammo', 'cash'];
     let s = 750 + rng.range(0, 300);
     let k = rng.int(0, kinds.length - 1);
     while (s < track.length - 900) {
@@ -471,9 +488,9 @@ export class Race {
     }
   }
 
-  wreck(car: Car, by: number): void {
+  wreck(car: Car, by: number, source?: HitSource): void {
     car.state = 'wrecked';
-    car.wreckTimer = WRECK_TIME;
+    car.wreckTimer = source === 'plasma' ? PLASMA_WRECK_TIME : WRECK_TIME;
     car.hp = 0;
     car.wrecks++;
     // The tires go up in the explosion with everything else.
@@ -486,7 +503,7 @@ export class Race {
       killer.kills++;
       killer.cash += KILL_BOUNTY;
     }
-    this.emit({ type: 'wreck', car: car.index, by: killer ? killer.index : -1, x: car.x, y: car.y });
+    this.emit({ type: 'wreck', car: car.index, by: killer ? killer.index : -1, x: car.x, y: car.y, source });
   }
 
   /** Put a car back on the road slightly behind where it was. */
@@ -522,6 +539,7 @@ export class Race {
 
   /** Ends once every human has finished and the rest of the field has had a moment to follow (or the players skip). */
   private checkEnd(dt: number): void {
+    if (this.practice) return;
     const allDone = this.cars.every((c) => c.finished);
     if (this.humans.length) {
       if (this.humans.every((h) => h.car.finished)) {

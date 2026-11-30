@@ -163,8 +163,22 @@ function upgradeSave(data: unknown): unknown {
   };
 }
 
+/** Saves from before a weapon existed don't list it: the player just doesn't own that weapon yet. */
+function addNewWeapons(data: unknown): unknown {
+  if (!isObj(data) || !Array.isArray(data.players)) return data;
+  return {
+    ...data,
+    players: data.players.map((player: unknown) => {
+      if (!isObj(player) || !isObj(player.weapons)) return player;
+      const weapons = { ...player.weapons };
+      for (const id of WEAPON_ORDER) if (weapons[id] === undefined) weapons[id] = 0;
+      return { ...player, weapons };
+    }),
+  };
+}
+
 export function loadChampionship(): Championship | null {
-  const data = upgradeSave(read<unknown>(SAVE_KEY));
+  const data = addNewWeapons(upgradeSave(read<unknown>(SAVE_KEY)));
   if (!isChampionship(data)) return null;
   // Secret driver names work on old saves too.
   for (const player of data.players) applyCheat(player, false);

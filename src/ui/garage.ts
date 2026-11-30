@@ -6,7 +6,7 @@ import {
   buyUpgrade,
   canMount,
   equipWeapon,
-  lapsFor,
+  raceLaps,
   upgradeCost,
   weaponOffer,
 } from '../game/championship';
@@ -47,14 +47,36 @@ function effectText(id: UpgradeId, level: number): string {
   }
 }
 
+/** One line about a weapon: what it does to a car, how much there is of it, how fast it comes. */
+function weaponLine(id: WeaponId, level: number, infiniteAmmo: boolean): string {
+  const def = WEAPONS[id];
+  const st = weaponStats(id, Math.max(1, level));
+  const parts = [def.effect ?? `Damage ${fmt(st.damage)}`, infiniteAmmo ? 'Ammo ∞' : `Ammo ${st.maxAmmo}`];
+  if (def.rapid) parts.push(`${(1 / st.cooldown).toFixed(0)}/s`);
+  else if (st.cooldown >= 1.5) parts.push(`reload ${st.cooldown.toFixed(1)}s`);
+  return parts.join('  ·  ');
+}
+
+export interface GarageOptions {
+  /** Practice: everything is owned already, so the screen only chooses which weapons to carry. */
+  loadout?: boolean;
+  /** In the middle of a practice session: leaving the screen goes back to the race. */
+  inRace?: boolean;
+  /** The last player to visit in this round of visits: the one who starts the race (or goes back to it). */
+  lastPlayer?: number;
+}
+
 /**
  * The garage of one player. With several players each visits in turn (`index` is who), and the last one starts the race.
  */
-export function createGarageScreen(app: AppApi, track: Track, index = 0): Screen {
+export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: GarageOptions = {}): Screen {
   const champ = app.champ();
+  const rules = app.rules();
+  const loadout = opts.loadout ?? false;
+  const inRace = opts.inRace ?? false;
   const player = champ.players[index]!;
   const many = champ.players.length > 1;
-  const last = index === champ.players.length - 1;
+  const last = index >= (opts.lastPlayer ?? champ.players.length - 1);
   const menu = new Menu((k) => app.sfx(k));
   const refreshers: (() => void)[] = [];
   const refreshAll = (): void => refreshers.forEach((fn) => fn());
@@ -73,7 +95,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0): Screen
 
   const moneyEl = h('div', { class: 'money' });
   const theme = THEMES[track.theme];
-  const laps = lapsFor(track);
+  const laps = raceLaps(track, rules);
 
   /* ------------------------------------------------------------- car panel */
 
@@ -111,24 +133,27 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0): Screen
 
   const mapCanvas = h('canvas', { class: 'track-preview', width: 360, height: 200 });
   drawTrackPreview(mapCanvas, track);
+  const heading = rules ? (rules.practice ? 'PRACTICE' : 'SINGLE RACE') : `RACE ${champ.round + 1} OF ${champ.totalRaces}`;
   const raceCard = h(
     'div',
     { class: 'race-card' },
-    h('div', { class: 'race-round' }, `RACE ${champ.round + 1} OF ${champ.totalRaces}`),
+    h('div', { class: 'race-round' }, heading),
     mapCanvas,
     h('div', { class: 'race-name' }, track.name),
-    h('div', { class: 'race-info' }, `${theme.name}  ·  ${laps} laps  ·  ${(track.length * 0.09 / 1000).toFixed(1)} km`),
+    h('div', { class: 'race-info' }, `${theme.name}  ·  ${rules?.practice ? 'endless' : `${laps} laps`}  ·  ${(track.length * 0.09 / 1000).toFixed(1)} km`),
   );
 
   /* ----------------------------------------------------------------- shop */
 
   const list = h('div', { class: 'shop-list' });
 
+  const startLabel = last ? (inRace ? 'BACK TO PRACTICE' : loadout ? 'START PRACTICE' : 'START RACE') : 'DONE';
+  const startSub = last ? (inRace ? 'carry on ▶' : `${track.name} ▶`) : `${champ.players[index + 1]!.name} is next ▶`;
   const startBtn = h(
     'button',
     { class: 'btn big primary', type: 'button' },
-    h('span', { class: 'btn-label' }, last ? 'START RACE' : 'DONE'),
-    h('span', { class: 'btn-sub' }, last ? `${track.name} ▶` : `${champ.players[index + 1]!.name} is next ▶`),
+    h('span', { class: 'btn-label' }, startLabel),
+    h('span', { class: 'btn-sub' }, startSub),
   );
   list.append(startBtn);
   menu.add({
@@ -139,51 +164,53 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0): Screen
     },
   });
 
-  list.append(h('h3', { class: 'section' }, 'CAR UPGRADES'));
-  for (const id of UPGRADE_ORDER) {
-    const def = UPGRADES[id];
-    const effect = h('div', { class: 'row-effect' });
-    const levelEl = h('div', { class: 'row-level' });
-    const priceEl = h('div', { class: 'price' });
-    const el = h(
-      'div',
-      { class: 'shop-row upgrade' },
-      h('img', { class: 'row-icon', src: upgradeIconUrl(id, 56), alt: '' }),
-      h('div', { class: 'row-title' }, def.name, levelEl),
-      effect,
-      priceEl,
-    );
-    list.append(el);
-    menu.add({
-      el,
-      onActivate: () => {
+  if (!loadout) {
+    list.append(h('h3', { class: 'section' }, 'CAR UPGRADES'));
+    for (const id of UPGRADE_ORDER) {
+      const def = UPGRADES[id];
+      const effect = h('div', { class: 'row-effect' });
+      const levelEl = h('div', { class: 'row-level' });
+      const priceEl = h('div', { class: 'price' });
+      const el = h(
+        'div',
+        { class: 'shop-row upgrade' },
+        h('img', { class: 'row-icon', src: upgradeIconUrl(id, 56), alt: '' }),
+        h('div', { class: 'row-title' }, def.name, levelEl),
+        effect,
+        priceEl,
+      );
+      list.append(el);
+      menu.add({
+        el,
+        onActivate: () => {
+          const cost = upgradeCost(player, id);
+          if (cost === null) {
+            app.sfx('error');
+            toast(`${def.name} is already at the maximum level`);
+          } else if (buyUpgrade(player, id)) {
+            app.sfx('buy');
+            app.save();
+            toast(`${def.name} upgraded to level ${player.upgrades[id]}`);
+            refreshAll();
+          } else {
+            app.sfx('error');
+            toast(`You need ${money(cost - player.money)} more`);
+          }
+        },
+      });
+      refreshers.push(() => {
+        const lvl = player.upgrades[id];
+        effect.textContent = lvl === 0 ? def.blurb : effectText(id, lvl);
+        clear(levelEl);
+        levelEl.append(pips(lvl, MAX_UPGRADE_LEVEL));
         const cost = upgradeCost(player, id);
-        if (cost === null) {
-          app.sfx('error');
-          toast(`${def.name} is already at the maximum level`);
-        } else if (buyUpgrade(player, id)) {
-          app.sfx('buy');
-          app.save();
-          toast(`${def.name} upgraded to level ${player.upgrades[id]}`);
-          refreshAll();
-        } else {
-          app.sfx('error');
-          toast(`You need ${money(cost - player.money)} more`);
-        }
-      },
-    });
-    refreshers.push(() => {
-      const lvl = player.upgrades[id];
-      effect.textContent = lvl === 0 ? def.blurb : effectText(id, lvl);
-      clear(levelEl);
-      levelEl.append(pips(lvl, MAX_UPGRADE_LEVEL));
-      const cost = upgradeCost(player, id);
-      priceEl.textContent = cost === null ? 'MAX' : `UPGRADE ${money(cost)}`;
-      priceEl.className = cost === null ? 'price max' : player.money < cost ? 'price cant' : 'price';
-    });
+        priceEl.textContent = cost === null ? 'MAX' : `UPGRADE ${money(cost)}`;
+        priceEl.className = cost === null ? 'price max' : player.money < cost ? 'price cant' : 'price';
+      });
+    }
   }
 
-  list.append(h('h3', { class: 'section' }, 'WEAPONS'));
+  list.append(h('h3', { class: 'section' }, loadout ? 'CHOOSE YOUR WEAPONS' : 'WEAPONS'));
   for (const id of WEAPON_ORDER) {
     const def = WEAPONS[id];
     const stats = h('div', { class: 'row-effect' });
@@ -219,12 +246,16 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0): Screen
       h('div', { class: 'row-title' }, def.name, levelEl),
       stats,
       badges,
-      priceEl,
+      loadout ? null : priceEl,
     );
     list.append(el);
     const item = menu.add({
       el,
       onActivate: () => {
+        if (loadout) {
+          autoMount(id);
+          return;
+        }
         const offer = weaponOffer(player, id);
         if (offer.kind === 'max') {
           app.sfx('error');
@@ -256,9 +287,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0): Screen
     weaponRows.set(menu.items.indexOf(item), id);
     refreshers.push(() => {
       const lvl = player.weapons[id];
-      const st = weaponStats(id, Math.max(1, lvl));
-      const rate = id === 'laser' || id === 'missile' || id === 'bomb' || id === 'mine' ? '' : `  ·  ${(1 / st.cooldown).toFixed(0)}/s`;
-      stats.textContent = lvl === 0 ? def.blurb : `Damage ${fmt(st.damage)}  ·  Ammo ${st.maxAmmo}${rate}`;
+      stats.textContent = lvl === 0 ? def.blurb : weaponLine(id, lvl, loadout);
       clear(levelEl);
       levelEl.append(lvl === 0 ? h('span', { class: 'unowned' }, 'NOT OWNED') : pips(lvl, MAX_WEAPON_LEVEL));
       const offer = weaponOffer(player, id);
@@ -294,8 +323,21 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0): Screen
     }
   }
 
+  /** Practice has no shop, so ENTER on a weapon mounts it: front first, then rear if it was already in front. */
+  function autoMount(id: WeaponId): void {
+    const slots = (['front', 'rear'] as const).filter((slot) => canMount(player, slot, id));
+    const slot = slots.find((s) => player[s] !== id) ?? slots[0];
+    if (!slot) {
+      app.sfx('error');
+      toast(`${WEAPONS[id].name} is always on the ${keyOf('mine')} key`);
+      return;
+    }
+    mount(slot, id);
+  }
+
   refreshAll();
 
+  const title = loadout ? 'LOADOUT' : 'GARAGE';
   const el = h(
     'div',
     { class: 'screen garage' },
@@ -308,10 +350,10 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0): Screen
         h(
           'h2',
           null,
-          'GARAGE',
+          title,
           many ? h('span', { class: 'garage-player' }, h('span', { class: 'swatch', style: `background:${player.color}` }), `P${index + 1} · ${player.name}`) : null,
         ),
-        h('div', { class: 'head-right' }, h('span', { class: 'label' }, 'CASH'), moneyEl),
+        loadout ? null : h('div', { class: 'head-right' }, h('span', { class: 'label' }, 'CASH'), moneyEl),
       ),
       h(
         'div',
@@ -319,7 +361,12 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0): Screen
         h('aside', { class: 'car-panel' }, preview, carName, statsEl, tipEl, loadoutEl, raceCard),
         h('section', { class: 'shop' }, list),
       ),
-      h('div', { class: 'footer' }, toastEl, h('p', { class: 'hint' }, `↑ ↓ select  ·  ENTER buy / upgrade  ·  ${keyOf('front')} mount front  ·  ${keyOf('rear')} mount rear`)),
+      h(
+        'div',
+        { class: 'footer' },
+        toastEl,
+        h('p', { class: 'hint' }, `↑ ↓ select  ·  ENTER ${loadout ? 'mount' : 'buy / upgrade'}  ·  ${keyOf('front')} mount front  ·  ${keyOf('rear')} mount rear`),
+      ),
     ),
   );
 
@@ -337,7 +384,9 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0): Screen
       }
       if (action === 'pause') {
         app.sfx('back');
-        app.toTitle();
+        // In the middle of a practice session ESC goes straight back to the race, whoever's turn it was.
+        if (inRace) app.garageDone(opts.lastPlayer ?? champ.players.length - 1);
+        else app.toTitle();
         return true;
       }
       return menu.handle(action);

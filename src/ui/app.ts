@@ -11,11 +11,13 @@ import {
   championshipOver,
   createChampionship,
   createRace,
+  playerSetup,
   recordRace,
   type Championship,
   type NewChampionshipOptions,
 } from '../game/championship';
 import { CAR_COLORS, CAR_MODEL_ORDER } from '../game/data';
+import { createPractice, createSingleRace, type GameMode, type PracticeOptions, type RaceRules, type SingleRaceOptions } from '../game/modes';
 import { COUNTDOWN_TIME } from '../game/race';
 import type { Track } from '../game/track';
 import { RaceView } from '../render/raceView';
@@ -24,7 +26,8 @@ import { createCreditsScreen } from './credits';
 import { clear } from './dom';
 import { createGarageScreen } from './garage';
 import { createPauseScreen } from './pause';
-import { createFinaleScreen, createResultsScreen } from './results';
+import { createFinaleScreen, createRaceResultsScreen, createResultsScreen } from './results';
+import { createSettingsScreen } from './settings';
 import { createSetupScreen } from './setup';
 import { createHelpScreen, createTitleScreen } from './title';
 import type { AppApi, Screen, SfxKind } from './types';
@@ -54,6 +57,15 @@ export class App implements AppApi {
   });
 
   private champion: Championship | null = null;
+  /**
+   * Set for a single race or a practice session. The championship behind it is a throwaway one that only holds the
+   * players' cars, and nothing is ever saved.
+   */
+  private raceRules: RaceRules | null = null;
+  /** Starts the same kind of single race or practice session again. */
+  private repeat: (() => void) | null = null;
+  /** Practice: the players picking weapons in the middle of the session, from whoever pressed up to player `last`. */
+  private loadout: { last: number } | null = null;
   private track: Track | null = null;
   private view: RaceView | null = null;
   private mode: Mode = 'menu';
@@ -233,7 +245,11 @@ export class App implements AppApi {
       if (!view) return;
       if (action === 'pause') this.pause();
       else if (action === 'reset') view.requestReset(player);
-      else if (action === 'confirm' && view.race.humans.length && view.race.humans.every((h) => h.car.finished)) view.race.skip();
+      else if (action === 'confirm') {
+        if (view.race.humans.length && view.race.humans.every((h) => h.car.finished)) view.race.skip();
+        // In practice ENTER opens the weapons of whoever pressed it; the keyboard's ENTER belongs to nobody, so player 1.
+        else if (this.raceRules?.practice) this.beginLoadout(Math.max(0, player), Math.max(0, player));
+      }
       return;
     }
     this.screen?.onAction(action, player);
@@ -322,8 +338,12 @@ export class App implements AppApi {
     return this.champion;
   }
 
+  rules(): RaceRules | null {
+    return this.raceRules;
+  }
+
   save(): void {
-    if (this.champion) saveChampionship(this.champion);
+    if (this.champion && !this.raceRules) saveChampionship(this.champion);
   }
 
   /* --------------------------------------------------------------- screens */
@@ -357,6 +377,10 @@ export class App implements AppApi {
     this.mount(createHelpScreen(this), true);
   }
 
+  openSettings(): void {
+    this.mount(createSettingsScreen(this), true);
+  }
+
   openControls(): void {
     this.mount(createControlsScreen(this), true);
   }
@@ -387,9 +411,9 @@ export class App implements AppApi {
     this.screen = below;
   }
 
-  openSetup(players = 1): void {
+  openSetup(mode: GameMode = 'championship', players = 1): void {
     this.backdrop(true);
-    this.mount(createSetupScreen(this, players));
+    this.mount(createSetupScreen(this, mode, players));
   }
 
   /* ------------------------------------------------------------------ flow */
@@ -397,6 +421,9 @@ export class App implements AppApi {
   toTitle(): void {
     this.disposeView();
     this.champion = null;
+    this.raceRules = null;
+    this.repeat = null;
+    this.loadout = null;
     this.paused = false;
     this.mode = 'menu';
     this.startAttract();
@@ -409,33 +436,98 @@ export class App implements AppApi {
     const saved = loadChampionship();
     if (!saved) return;
     this.champion = saved;
+    this.raceRules = null;
     if (championshipOver(saved)) this.showFinale();
     else this.goGarage();
   }
 
   startChampionship(opts: NewChampionshipOptions): void {
     this.champion = createChampionship(opts);
+    this.raceRules = null;
     this.save();
     this.goGarage();
+  }
+
+  startSingleRace(opts: SingleRaceOptions): void {
+    const { champ, rules } = createSingleRace(opts);
+    this.champion = champ;
+    this.raceRules = rules;
+    this.repeat = () => this.startSingleRace(opts);
+    this.track = null;
+    this.goGarage();
+  }
+
+  startPractice(opts: PracticeOptions): void {
+    const { champ, rules } = createPractice(opts);
+    this.champion = champ;
+    this.raceRules = rules;
+    this.repeat = () => this.startPractice(opts);
+    this.track = null;
+    this.goGarage();
+  }
+
+  /** A single race again: the same options, but a new track and new opponents. */
+  raceAgain(): void {
+    this.repeat?.();
   }
 
   /** Each player in turn visits the garage, then the race starts. */
   private goGarage(player = 0): void {
     const champ = this.champ();
     // The whole party sees the same next track, so it is made once per round.
-    if (player === 0 || !this.track) this.track = buildTrack(champ);
+    if (player === 0 || !this.track) this.track = buildTrack(champ, champ.round, this.raceRules?.theme);
     this.mode = 'menu';
     if (player === 0) {
       this.startAttract();
       this.music('menu');
     }
     this.backdrop(true);
-    this.mount(createGarageScreen(this, this.track, player));
+    this.mount(createGarageScreen(this, this.track, player, { loadout: this.raceRules?.practice != null }));
   }
 
   garageDone(player: number): void {
+    if (this.loadout) {
+      if (player < this.loadout.last) this.mountLoadout(player + 1);
+      else this.finishLoadout();
+      return;
+    }
     if (player + 1 < this.champ().players.length) this.goGarage(player + 1);
     else this.startRace();
+  }
+
+  /* ---------------------------------------------------------------- loadout */
+
+  openLoadout(): void {
+    this.beginLoadout(0, this.champ().players.length - 1);
+  }
+
+  /** Practice: freezes the race while the players from `first` to `last` pick their weapons. */
+  private beginLoadout(first: number, last: number): void {
+    if (this.mode !== 'race' || !this.view || !this.raceRules?.practice || !this.track || this.loadout) return;
+    // A game pad can belong to a player slot that nobody is playing in: its press must not freeze the race for a screen that cannot open.
+    if (first < 0 || last >= this.champ().players.length) return;
+    if (!this.paused) this.freeze();
+    this.loadout = { last };
+    this.mountLoadout(first);
+  }
+
+  private mountLoadout(player: number): void {
+    this.backdrop(true);
+    this.mount(createGarageScreen(this, this.track!, player, { loadout: true, inRace: true, lastPlayer: this.loadout!.last }));
+  }
+
+  /** The cars take on the weapons their players chose, and the session goes on. */
+  private finishLoadout(): void {
+    this.loadout = null;
+    const view = this.view;
+    const champ = this.champion;
+    if (view && champ) {
+      view.race.humans.forEach((human, i) => {
+        const player = champ.players[i];
+        if (player) human.car.setLoadout(player.front, player.rear, playerSetup(champ, i).levels);
+      });
+    }
+    this.resume();
   }
 
   private showFinale(): void {
@@ -447,13 +539,14 @@ export class App implements AppApi {
 
   private startRace(): void {
     const champ = this.champ();
-    const track = this.track ?? buildTrack(champ);
+    const track = this.track ?? buildTrack(champ, champ.round, this.raceRules?.theme);
     this.track = track;
     this.disposeView();
-    const race = createRace(champ, track, { assist: this.cfg.aids });
+    const race = createRace(champ, track, { assist: this.cfg.aids, rules: this.raceRules });
     this.view = new RaceView(race, { audio: this.audio, hud: true, keys: (player) => this.controlLabels(player) });
     this.mode = 'race';
     this.paused = false;
+    this.loadout = null;
     this.raceEnded = false;
     this.input.releaseAll();
     this.hideUi();
@@ -490,13 +583,18 @@ export class App implements AppApi {
     if (!view || !champ || !track) return;
     const race = view.race;
     const results = race.results();
-    const outcomes = recordRace(champ, results, track, race.laps);
-    this.save();
     this.mode = 'results';
     view.paused = true;
     this.raceEnded = false;
     this.backdrop(true);
-    this.mount(createResultsScreen(this, { results, outcomes, trackName: track.name, laps: race.laps }));
+    if (this.raceRules) {
+      // A single race has no prize money or points to hand out.
+      this.mount(createRaceResultsScreen(this, { results, trackName: track.name, laps: race.laps }));
+    } else {
+      const outcomes = recordRace(champ, results, track, race.laps);
+      this.save();
+      this.mount(createResultsScreen(this, { results, outcomes, trackName: track.name, laps: race.laps }));
+    }
     this.music('menu');
   }
 
@@ -514,12 +612,18 @@ export class App implements AppApi {
 
   private pause(): void {
     if (this.mode !== 'race' || this.paused || !this.view) return;
+    this.freeze();
+    this.mount(createPauseScreen(this));
+  }
+
+  /** Stops the race and the sound of it; whatever menu comes next is up to the caller. */
+  private freeze(): void {
+    if (!this.view) return;
     this.paused = true;
     this.view.paused = true;
     this.audio.silenceLoops();
     this.input.releaseAll();
     this.backdrop(true);
-    this.mount(createPauseScreen(this));
   }
 
   resume(): void {

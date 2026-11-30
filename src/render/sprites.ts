@@ -412,6 +412,60 @@ export function drawWeaponIcon(ctx: CanvasRenderingContext2D, id: WeaponId, cx: 
         ctx.fill();
       }
       break;
+    case 'flame':
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(1, -11.5);
+      ctx.bezierCurveTo(1, -6, 8, -3, 8, 3);
+      ctx.bezierCurveTo(8, 8, 4.5, 11.5, 0, 11.5);
+      ctx.bezierCurveTo(-4.5, 11.5, -8, 8, -8, 3.5);
+      ctx.bezierCurveTo(-8, 0, -5.5, -2, -5, -5.5);
+      ctx.bezierCurveTo(-2.5, -3.5, -1.5, -7, 1, -11.5);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0.5, -1);
+      ctx.bezierCurveTo(0.5, 1.5, 4, 3, 4, 6);
+      ctx.bezierCurveTo(4, 8.5, 2.2, 9.5, 0, 9.5);
+      ctx.bezierCurveTo(-2.4, 9.5, -4, 8, -4, 6);
+      ctx.bezierCurveTo(-4, 4, -1.5, 3, 0.5, -1);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 'oil':
+      ctx.beginPath();
+      ctx.moveTo(0, -11);
+      ctx.bezierCurveTo(3, -6, 7, -2, 7, 2);
+      ctx.bezierCurveTo(7, 5.5, 4, 7.5, 0, 7.5);
+      ctx.bezierCurveTo(-4, 7.5, -7, 5.5, -7, 2);
+      ctx.bezierCurveTo(-7, -2, -3, -6, 0, -11);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 10.6, 10.5, 2.2, 0, 0, TAU);
+      ctx.stroke();
+      break;
+    case 'plasma':
+      ctx.beginPath();
+      ctx.arc(4.5, 0, 5.5, 0, TAU);
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-11, 0);
+      ctx.lineTo(-1, 0);
+      ctx.stroke();
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(-9, -5.5);
+      ctx.lineTo(-2.5, -3.4);
+      ctx.moveTo(-9, 5.5);
+      ctx.lineTo(-2.5, 3.4);
+      ctx.stroke();
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(4.5, 0, 9.2, -1.0, 1.0);
+      ctx.stroke();
+      break;
   }
   ctx.restore();
 }
