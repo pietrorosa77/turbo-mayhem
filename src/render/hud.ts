@@ -34,6 +34,11 @@ export interface HudState {
   race: Race;
   /** The car this view belongs to. */
   focus: Car;
+  /**
+   * The viewer's own car when it is out of the race for good (the view then follows `focus`, another car, and the HUD shows
+   * how the viewer did instead of what the car is doing), otherwise null.
+   */
+  outCar: Car | null;
   /** Every human car, marked on the minimap. */
   humans: readonly Car[];
   trackView: TrackView;
@@ -113,6 +118,7 @@ function outlined(ctx: CanvasRenderingContext2D, s: string, x: number, y: number
 export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: HudState): void {
   const k = hudScale(W, H);
   const { race, focus } = s;
+  const out = s.outCar;
   ctx.save();
 
   drawPosition(ctx, k, s);
@@ -122,30 +128,34 @@ export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
     const ph = 150 * k;
     const x = W - pw - 16 * k;
     drawMinimap(ctx, x, 16 * k, pw, ph, k, s.race, s.trackView, focus, s.humans);
-    if (!race.practice) drawLeaderboard(ctx, x, 16 * k + ph + 8 * k, pw, k, race, [focus], 5);
+    if (!race.practice) drawLeaderboard(ctx, x, 16 * k + ph + 8 * k, pw, k, race, [out ?? focus], 5);
   } else if (s.mode === 'split') {
     const pw = 150 * k;
     const ph = 110 * k;
     drawMinimap(ctx, W - pw - 14 * k, 14 * k, pw, ph, k * 0.78, s.race, s.trackView, focus, s.humans);
   }
-  drawSpeedometer(ctx, H, k, focus);
-  drawBadges(ctx, H, k, s);
   const practice = race.practice !== null;
-  const specials = specialsOf(focus, practice);
-  if (specials.nitro) drawNitro(ctx, W, H, k, focus, s.time, s.keys.nitro, practice, 0);
-  if (specials.jump) drawJump(ctx, W, H, k, focus, s.time, s.keys.jump, practice, specials.nitro ? 1 : 0);
-  drawWeapons(ctx, W, H, k, focus, s.time, s.keys);
-  if (!race.practice) drawCash(ctx, W, k, focus, race);
+  // Out of the race there is no car of one's own to show the speed, the weapons or the cash of.
+  if (!out) {
+    drawSpeedometer(ctx, H, k, focus);
+    drawBadges(ctx, H, k, s);
+    const specials = specialsOf(focus, practice);
+    if (specials.nitro) drawNitro(ctx, W, H, k, focus, s.time, s.keys.nitro, practice, 0);
+    if (specials.jump) drawJump(ctx, W, H, k, focus, s.time, s.keys.jump, practice, specials.nitro ? 1 : 0);
+    drawWeapons(ctx, W, H, k, focus, s.time, s.keys);
+    if (!race.practice) drawCash(ctx, W, k, focus, race);
+  }
   drawFeed(ctx, W, k, s.feed);
-  if (s.showHints) drawHints(ctx, W, H, k, s.keys, practice, focus);
+  if (s.showHints && !out) drawHints(ctx, W, H, k, s.keys, practice, focus);
   if (s.skipHint) outlined(ctx, 'PRESS  ENTER  FOR  RESULTS', W / 2, H - 170 * k, 20 * k, '#ffe08a');
   else if (s.waiting) outlined(ctx, 'FINISHED  -  WAITING  FOR  THE  OTHERS', W / 2, H - 170 * k, 17 * k, '#ffe08a');
+  else if (out) outlined(ctx, `OUT  -  WATCHING  ${focus.name.toUpperCase()}`, W / 2, H - 170 * k, 17 * k, '#ff8f8f');
   if (s.banner) drawBanner(ctx, W, H, k, s.banner);
-  if (s.wrongWay && race.phase === 'running' && focus.state === 'racing') {
+  if (s.wrongWay && race.phase === 'running' && focus.state === 'racing' && !out) {
     const blink = Math.floor(s.time * 3) % 2 === 0;
     if (blink) outlined(ctx, 'WRONG WAY', W / 2, H * 0.3, 46 * k, '#ff4d4d');
   }
-  if (s.stuckHint && focus.state === 'racing') {
+  if (s.stuckHint && focus.state === 'racing' && !out) {
     outlined(ctx, `STUCK?  PRESS  ${s.keys.reset}  TO RESET`, W / 2, H * 0.36, 22 * k, '#ffe08a');
   }
   ctx.restore();
@@ -194,6 +204,8 @@ function drawTag(ctx: CanvasRenderingContext2D, k: number, label: string, color:
 
 function drawPosition(ctx: CanvasRenderingContext2D, k: number, s: HudState): void {
   const { race, focus } = s;
+  // Out of the race the place is the viewer's own (where they went out), while the car on screen is somebody else's.
+  const mine = s.outCar ?? focus;
   const x = 16 * k;
   const y = 16 * k;
   panel(ctx, x, y, 244 * k, 104 * k, 12 * k);
@@ -201,18 +213,28 @@ function drawPosition(ctx: CanvasRenderingContext2D, k: number, s: HudState): vo
     drawPracticeStats(ctx, x, y, k, s);
     return;
   }
-  text(ctx, 'POS', x + 14 * k, y + 22 * k, 13 * k, 'rgba(255,255,255,0.6)');
-  text(ctx, String(focus.position), x + 14 * k, y + 80 * k, 62 * k, '#ffffff');
-  const nw = ctx.measureText(String(focus.position)).width;
-  text(ctx, ordinal(focus.position), x + 20 * k + nw, y + 50 * k, 20 * k, '#ffd23f');
+  text(ctx, s.outCar ? 'OUT' : 'POS', x + 14 * k, y + 22 * k, 13 * k, s.outCar ? '#ff6b6b' : 'rgba(255,255,255,0.6)');
+  text(ctx, String(mine.position), x + 14 * k, y + 80 * k, 62 * k, '#ffffff');
+  const nw = ctx.measureText(String(mine.position)).width;
+  text(ctx, ordinal(mine.position), x + 20 * k + nw, y + 50 * k, 20 * k, '#ffd23f');
   text(ctx, `/${race.cars.length}`, x + 20 * k + nw, y + 78 * k, 16 * k, 'rgba(255,255,255,0.65)');
 
   const cx = x + 186 * k;
+  if (s.outCar) {
+    const name = focus.name.length > 12 ? `${focus.name.slice(0, 11)}…` : focus.name;
+    text(ctx, 'WATCHING', cx, y + 36 * k, 12 * k, 'rgba(255,255,255,0.6)', 'center');
+    text(ctx, name, cx, y + 62 * k, 15 * k, focus.color, 'center');
+    text(ctx, `${race.cars.filter((c) => !c.out).length} ALIVE`, cx, y + 86 * k, 12 * k, 'rgba(255,255,255,0.6)', 'center');
+    return;
+  }
+
   const lap = clamp(focus.lap + 1, 1, race.laps);
   text(ctx, `LAP ${lap}/${race.laps}`, cx, y + 36 * k, 18 * k, '#ffffff', 'center');
   const lapNow = race.phase === 'countdown' ? 0 : race.time - focus.lapStart;
   text(ctx, formatTime(focus.lap < 0 ? 0 : lapNow), cx, y + 62 * k, 17 * k, '#9fe3ff', 'center');
-  text(ctx, `BEST ${formatTime(focus.bestLap)}`, cx, y + 86 * k, 12 * k, 'rgba(255,255,255,0.6)', 'center');
+  // Where wrecks stay out, how many cars are left matters more than the best lap.
+  const last = race.wrecksOut ? `${race.cars.filter((c) => !c.out).length} ALIVE` : `BEST ${formatTime(focus.bestLap)}`;
+  text(ctx, last, cx, y + 86 * k, 12 * k, 'rgba(255,255,255,0.6)', 'center');
 }
 
 /** Practice has no positions or laps: it counts the cars the player has wrecked. */
@@ -319,7 +341,8 @@ function drawLeaderboard(ctx: CanvasRenderingContext2D, x: number, y: number, w:
     ctx.fillRect(x + 34 * k, ry + 4 * k, 9 * k, 11 * k);
     const name = car.name.length > 15 ? `${car.name.slice(0, 14)}…` : car.name;
     text(ctx, name, x + 50 * k, ry + 14 * k, 12.5 * k, highlighted ? '#ffd23f' : 'rgba(255,255,255,0.88)', 'left', '700', false);
-    if (car.state === 'wrecked') text(ctx, '✖', x + w - 12 * k, ry + 14 * k, 12 * k, '#ff6b6b', 'right', '700', false);
+    if (car.out) text(ctx, 'OUT', x + w - 10 * k, ry + 14 * k, 11 * k, '#ff6b6b', 'right', '800', false);
+    else if (car.state === 'wrecked') text(ctx, '✖', x + w - 12 * k, ry + 14 * k, 12 * k, '#ff6b6b', 'right', '700', false);
     else if (car.finished) text(ctx, '🏁', x + w - 10 * k, ry + 14 * k, 12 * k, '#ffffff', 'right', '700', false);
   });
 }

@@ -327,6 +327,7 @@ export function createRace(champ: Championship, track: Track, opts: RaceOptions 
     difficulty: champ.difficulty,
     assist: opts.assist ?? false,
     practice: practice ? { fightBack: practice.fightBack } : undefined,
+    wrecksOut: rules?.mode === 'race' && rules.wrecks === 'out',
   });
 }
 

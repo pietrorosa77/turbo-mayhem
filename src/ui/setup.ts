@@ -19,6 +19,7 @@ import {
   MODE_ORDER,
   TARGET_CHOICES,
   THEME_CHOICES,
+  WRECK_RULES,
   carsAfterPlayersChange,
   clampCars,
   isDeathRace,
@@ -61,6 +62,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
   let diff = indexOr(DIFFICULTY_ORDER, memory.difficulty, 1);
   let season = indexOr(SEASON_LENGTHS, memory.totalRaces, 2);
   let lapsIx = indexOr(LAP_CHOICES, memory.laps, 0);
+  let wrecksIx = indexOr(WRECK_RULES, memory.wrecks, 0);
   let themeIx = indexOr(THEME_CHOICES, memory.theme, 0);
   let budgetIx = indexOr(BUDGET_CHOICES, memory.budget, 2);
   let targetsIx = indexOr(TARGET_CHOICES, memory.targets, 1);
@@ -230,6 +232,18 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
       app.sfx('move');
     },
   );
+  const wrecksSel: Selector = selector(
+    'WRECKS',
+    () => {
+      const out = WRECK_RULES[wrecksIx] === 'out';
+      return [h('strong', null, out ? 'OUT' : 'RESPAWN'), h('small', null, out ? 'a wrecked car is out for good: the last one on the road wins' : 'a wrecked car comes back after a moment')];
+    },
+    (d) => {
+      wrecksIx = wrap(wrecksIx, d, WRECK_RULES.length);
+      wrecksSel.refresh();
+      app.sfx('move');
+    },
+  );
   const trackSel: Selector = selector(
     'TRACK',
     () => {
@@ -321,6 +335,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
         theme: code ? code.theme : THEME_CHOICES[themeIx]!,
         budget: BUDGET_CHOICES[budgetIx]!,
         cars,
+        wrecks: WRECK_RULES[wrecksIx]!,
         ...(code ? { seed: code.seed } : {}),
       });
     } else {
@@ -387,6 +402,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
   addModal(seasonSel, ['championship']);
   addModal(lapsSel, ['race']);
   addModal(carsSel, ['race']);
+  addModal(wrecksSel, ['race']);
   addModal(trackSel, ['race', 'practice']);
   let codeFocusTimer = 0;
   const codeItem = addRow(
@@ -470,6 +486,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
           seasonSel.el,
           lapsSel.el,
           carsSel.el,
+          wrecksSel.el,
           trackSel.el,
           codeRow,
           budgetSel.el,
@@ -492,6 +509,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
       theme: THEME_CHOICES[themeIx]!,
       budget: BUDGET_CHOICES[budgetIx]!,
       ...(carsChosen && cars > count ? { cars } : memory.cars !== undefined ? { cars: memory.cars } : {}),
+      wrecks: WRECK_RULES[wrecksIx]!,
       targets: TARGET_CHOICES[targetsIx]!,
       fightBack,
     });

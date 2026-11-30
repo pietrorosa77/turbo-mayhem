@@ -19,7 +19,7 @@ import {
   type Difficulty,
   type WeaponId,
 } from '../game/data';
-import { BUDGET_CHOICES, LAP_CHOICES, MIN_CARS, TARGET_CHOICES, THEME_CHOICES, type ThemeChoice } from '../game/modes';
+import { BUDGET_CHOICES, LAP_CHOICES, MIN_CARS, TARGET_CHOICES, THEME_CHOICES, WRECK_RULES, type ThemeChoice, type WreckRule } from '../game/modes';
 import { defaultBindings, sanitizeBindings, type KeyBindings } from './keymap';
 
 const SAVE_KEY = 'turbo-mayhem-save';
@@ -282,6 +282,7 @@ export interface SetupMemory {
   budget?: number;
   /** How many cars a single race has, the players included. */
   cars?: number;
+  wrecks?: WreckRule;
   targets?: number;
   fightBack?: boolean;
 }
@@ -310,6 +311,7 @@ export function sanitizeSetup(value: unknown): SetupMemory {
   if (isStr(value.theme) && (THEME_CHOICES as string[]).includes(value.theme)) memory.theme = value.theme as ThemeChoice;
   if (isNum(value.budget) && BUDGET_CHOICES.includes(value.budget)) memory.budget = value.budget;
   if (isNum(value.cars) && Number.isInteger(value.cars) && value.cars >= MIN_CARS && value.cars <= FIELD_SIZE) memory.cars = value.cars;
+  if (isStr(value.wrecks) && (WRECK_RULES as string[]).includes(value.wrecks)) memory.wrecks = value.wrecks as WreckRule;
   if (isNum(value.targets) && TARGET_CHOICES.includes(value.targets)) memory.targets = value.targets;
   if (typeof value.fightBack === 'boolean') memory.fightBack = value.fightBack;
   return memory;

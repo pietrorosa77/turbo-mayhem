@@ -28,6 +28,7 @@ describe('the remembered setup', () => {
       theme: 'volcano' as const,
       budget: 15000,
       cars: 7,
+      wrecks: 'out' as const,
       targets: 10,
       fightBack: true,
     };
@@ -53,11 +54,14 @@ describe('the remembered setup', () => {
       theme: 'moon',
       budget: 123,
       cars: 99,
+      wrecks: 'sometimes',
       targets: 5,
       fightBack: 'yes',
     });
     expect(memory.drivers).toEqual([driver('Ana'), null, null, null]);
     expect(memory).toEqual({ drivers: memory.drivers });
+    expect(sanitizeSetup({ wrecks: 'respawn' }).wrecks).toBe('respawn');
+    expect(sanitizeSetup({ wrecks: 'out' }).wrecks).toBe('out');
     expect(sanitizeSetup({ cars: 1 }).cars).toBeUndefined();
     expect(sanitizeSetup({ cars: FIELD_SIZE }).cars).toBe(FIELD_SIZE);
     expect(sanitizeSetup({ cars: 2.5 }).cars).toBeUndefined();

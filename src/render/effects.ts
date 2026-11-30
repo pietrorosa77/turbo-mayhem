@@ -245,7 +245,7 @@ export class Effects {
   update(dt: number, race: Race, views: readonly ViewRect[]): void {
     const theme = THEMES[race.track.theme];
 
-    for (const car of race.cars) this.emitFromCar(car, dt, theme.shoulder);
+    for (const car of race.cars) this.emitFromCar(car, dt, theme.shoulder, race.time, views);
 
     for (const p of race.projectiles) {
       if (p.kind === 'missile') {
@@ -284,7 +284,7 @@ export class Effects {
     }
   }
 
-  private emitFromCar(car: Car, dt: number, dustColor: string): void {
+  private emitFromCar(car: Car, dt: number, dustColor: string, now: number, views: readonly ViewRect[]): void {
     const c = Math.cos(car.angle);
     const s = Math.sin(car.angle);
     const half = car.spec.length / 2;
@@ -324,9 +324,11 @@ export class Effects {
         this.spawn('fire', car.x + c * half * 0.3, car.y + s * half * 0.3, rnd(-10, 10), rnd(-10, 10), 0.3, 6, -10, '#ff9a3c', 0.9);
       }
     }
-    if (car.state === 'wrecked') {
-      if (Math.random() < dt * 70) this.spawn('fire', car.x + rnd(-14, 14), car.y + rnd(-10, 10), rnd(-20, 20), rnd(-30, 0), rnd(0.25, 0.5), rnd(5, 10), -8, '#ff8a2a', 0.95);
-      if (Math.random() < dt * 50) {
+    if (car.state === 'wrecked' && (!car.out || views.some((v) => car.x > v.x0 - 400 && car.x < v.x1 + 400 && car.y > v.y0 - 400 && car.y < v.y1 + 400))) {
+      // A car that is out of the race burns on for the rest of it, but only where somebody can see it, and gently once the blast is over.
+      const rate = car.out && now - car.outAt > 2.5 ? 0.15 : 1;
+      if (Math.random() < dt * 70 * rate) this.spawn('fire', car.x + rnd(-14, 14), car.y + rnd(-10, 10), rnd(-20, 20), rnd(-30, 0), rnd(0.25, 0.5), rnd(5, 10), -8, '#ff8a2a', 0.95);
+      if (Math.random() < dt * 50 * rate) {
         const g = Math.round(rnd(20, 50));
         this.spawn('smoke', car.x + rnd(-10, 10), car.y + rnd(-8, 8), rnd(-20, 20), rnd(-40, -10), rnd(0.9, 1.6), 8, 20, `rgb(${g},${g},${g})`, 0.75);
       }

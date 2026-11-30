@@ -258,7 +258,7 @@ export class App implements AppApi {
       if (action === 'pause') this.pause();
       else if (action === 'reset') view.requestReset(player);
       else if (action === 'confirm') {
-        if (view.race.humans.length && view.race.humans.every((h) => h.car.finished)) view.race.skip();
+        if (view.race.humansDone) view.race.skip();
         // In practice ENTER opens the weapons of whoever pressed it; the keyboard's ENTER belongs to nobody, so player 1.
         else if (this.raceRules?.practice) this.beginLoadout(Math.max(0, player), Math.max(0, player));
       }

@@ -236,6 +236,12 @@ export class Car {
   position = 0;
   /** Set once the human's car crosses the line so the computer takes over. */
   autopilot = false;
+  /** Whether the car is out of the race for good: a wreck that is never put back on the road (see `Race.wrecksOut`). */
+  out = false;
+  /** The order the cars went out in, 1 for the first: of two cars that are out, the one that lasted longer ranks higher. */
+  outOrder = 0;
+  /** The race time at which the car went out. */
+  outAt = 0;
 
   kills = 0;
   wrecks = 0;

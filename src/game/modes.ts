@@ -64,6 +64,10 @@ export function carsAfterPlayersChange(cars: number, before: number, after: numb
 export type ThemeChoice = ThemeId | 'random';
 export const THEME_CHOICES: ThemeChoice[] = ['random', ...THEME_ORDER];
 
+/** What happens to a car that is wrecked in a single race: it comes back after a moment, or it is out of the race for good. */
+export type WreckRule = 'respawn' | 'out';
+export const WRECK_RULES: WreckRule[] = ['respawn', 'out'];
+
 /** How strong the computer drivers of a single race are, as the round of a season they stand for. */
 const SINGLE_RACE_STRENGTH: Record<Difficulty, number> = { easy: 1, normal: 2, hard: 3 };
 const PRACTICE_STRENGTH = 3;
@@ -78,6 +82,8 @@ export interface RaceRules {
   strength: number;
   /** How many cars are on the grid: the people take the first places and computer drivers fill the rest. */
   cars: number;
+  /** Whether a wrecked car comes back (always in practice) or is out for good. */
+  wrecks: WreckRule;
   /** Set for practice: how many computer cars are on the track and whether they shoot back. */
   practice: { targets: number; fightBack: boolean } | null;
 }
@@ -101,6 +107,8 @@ export interface SingleRaceOptions {
   budget: number;
   /** How many cars race, the people included: two to the whole grid. As many as there are people leaves no computer drivers at all. */
   cars?: number;
+  /** Whether a wrecked car comes back after a moment (the usual) or is out of the race for good. */
+  wrecks?: WreckRule;
   seed?: number;
 }
 
@@ -131,6 +139,7 @@ export function createSingleRace(opts: SingleRaceOptions): Session {
       theme: pickTheme(champ, opts.theme),
       strength: SINGLE_RACE_STRENGTH[opts.difficulty],
       cars: clampCars(opts.cars ?? FIELD_SIZE, champ.players.length),
+      wrecks: opts.wrecks === 'out' ? 'out' : 'respawn',
       practice: null,
     },
   };
@@ -158,6 +167,7 @@ export function createPractice(opts: PracticeOptions): Session {
       theme: pickTheme(champ, opts.theme),
       strength: PRACTICE_STRENGTH,
       cars: champ.players.length + targets,
+      wrecks: 'respawn',
       practice: { targets, fightBack: opts.fightBack },
     },
   };

@@ -183,7 +183,15 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
   const rows = results.map((r) => {
     const info = driverInfo(champ, r.car);
     const human = r.car < humans;
-    const time = r.finished ? (r.time === winnerTime ? formatTime(r.time) : `+${(r.time - winnerTime).toFixed(1)}s`) : `Lap ${Math.min(laps, r.lapsDone + 1)}/${laps}`;
+    const time = r.finished
+      ? r.time === winnerTime
+        ? formatTime(r.time)
+        : `+${(r.time - winnerTime).toFixed(1)}s`
+      : r.out
+        ? 'OUT'
+        : r.survived
+          ? 'LAST STANDING'
+          : `Lap ${Math.min(laps, r.lapsDone + 1)}/${laps}`;
     return h(
       'tr',
       { class: human ? 'me' : '' },
@@ -197,7 +205,7 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
         r.fastestLap ? h('span', { class: 'tag' }, 'FASTEST LAP') : null,
       ),
       h('td', { class: 'dim car' }, CAR_MODELS[info.modelId].name),
-      h('td', { class: r.finished ? '' : 'dim' }, time),
+      h('td', { class: r.finished || r.survived ? '' : 'dim' }, time),
       h('td', { class: 'dim' }, formatTime(r.bestLap)),
       h('td', { class: 'num kills' }, r.kills > 0 ? String(r.kills) : '-'),
     );
@@ -252,7 +260,10 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
   }
 
   const entryOf = (index: number): RaceResultEntry => results.find((r) => r.car === index)!;
-  const placeOf = (r: RaceResultEntry): string => (r.finished ? ordinal(r.position) : `${ordinal(r.position)}*`);
+  /** A star after the place says the car never reached the flag, unless it won by being the last one on the road. */
+  const placeOf = (r: RaceResultEntry): string => (r.finished || r.survived ? ordinal(r.position) : `${ordinal(r.position)}*`);
+  /** What became of a car that did not finish. */
+  const fate = (r: RaceResultEntry): string => (r.out ? 'Out of the race' : r.survived ? 'Last car standing' : 'Did not finish');
 
   const summary = many
     ? h(
@@ -264,7 +275,7 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
             'div',
             { class: 'payout compact' },
             owner(i, player.name, player.color, placeOf(r)),
-            h('div', { class: 'pay-detail' }, r.finished ? `Time ${formatTime(r.time)}  ·  Best lap ${formatTime(r.bestLap)}` : 'Did not finish'),
+            h('div', { class: 'pay-detail' }, r.finished ? `Time ${formatTime(r.time)}  ·  Best lap ${formatTime(r.bestLap)}` : fate(r)),
             h('div', { class: 'pay-foot' }, h('span', null, `${r.kills} wrecked`), h('span', null, r.fastestLap ? 'fastest lap' : '')),
           );
         }),
@@ -274,7 +285,7 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
         { class: 'payout' },
         h('div', { class: 'big-pos' }, placeOf(entryOf(0))),
         h('div', { class: 'big-label' }, 'YOUR RESULT'),
-        stat('Finish time', entryOf(0).finished ? formatTime(entryOf(0).time) : 'did not finish'),
+        stat('Finish time', entryOf(0).finished ? formatTime(entryOf(0).time) : fate(entryOf(0)).toLowerCase()),
         stat('Best lap', formatTime(entryOf(0).bestLap)),
         stat('Cars wrecked', String(entryOf(0).kills)),
         entryOf(0).fastestLap ? h('p', { class: 'note' }, 'Fastest lap of the race!') : null,

@@ -35,6 +35,8 @@ function results(order: number[], left: (car: number) => { nitro: number; jumps:
     color: '#fff',
     position: i + 1,
     finished: true,
+    out: false,
+    survived: false,
     time: 60 + i,
     bestLap: 20 + i,
     fastestLap: false,

@@ -5,6 +5,7 @@ import { createPractice, createSingleRace } from '../src/game/modes';
 import type { Race } from '../src/game/race';
 import { drawHud, hudScale, type HudState } from '../src/render/hud';
 import { drawEquipmentIcon } from '../src/render/sprites';
+import type { TrackView } from '../src/render/trackView';
 import { season } from './helpers/champ';
 
 /** A canvas context that draws nothing and remembers the text and the rounded rectangles (the panels) it was asked for. */
@@ -43,6 +44,7 @@ function stateOf(race: Race, hints = false): HudState {
   return {
     race,
     focus: car,
+    outCar: null,
     humans: [car],
     trackView: null as never,
     feed: [],
@@ -81,6 +83,61 @@ describe('the position panel', () => {
     const texts = hud(small).texts;
     expect(texts).toContain('/4');
     expect(texts).not.toContain(`/${FIELD_SIZE}`);
+  });
+});
+
+describe('the HUD of a race where wrecks stay out', () => {
+  const outRace = (wrecks: 'respawn' | 'out') => {
+    const { champ, rules } = createSingleRace({ players: [{ name: 'T', modelId: 'rally', color: '#1d6fe5' }], difficulty: 'normal', laps: 0, theme: 'meadow', budget: 0, cars: 5, wrecks, seed: 2 });
+    return createRace(champ, buildTrack(champ, 0, rules.theme), { rules });
+  };
+
+  it('counts the cars that are left instead of the best lap, and only where wrecks stay out', () => {
+    const race = outRace('out');
+    expect(hud(race).texts).toContain('5 ALIVE');
+    race.wreck(race.cars[3]!, -1);
+    race.wreck(race.cars[4]!, -1);
+    const texts = hud(race).texts;
+    expect(texts).toContain('3 ALIVE');
+    expect(texts.some((t) => t.startsWith('BEST'))).toBe(false);
+    const usual = hud(outRace('respawn')).texts;
+    expect(usual.some((t) => t.startsWith('BEST'))).toBe(true);
+    expect(usual.some((t) => t.endsWith('ALIVE'))).toBe(false);
+  });
+
+  it('marks the cars that are out on the standings', () => {
+    const race = outRace('out');
+    // The standings are drawn beside the minimap, in the view of a single player.
+    const solo = (): string[] => {
+      const out = fakeCtx();
+      const trackView = { minimapArt: () => null, outline: {} } as unknown as TrackView;
+      drawHud(out.ctx, 1280, 720, { ...stateOf(race), mode: 'solo', trackView });
+      return out.texts;
+    };
+    expect(solo()).not.toContain('OUT');
+    race.wreck(race.cars[2]!, -1);
+    expect(solo()).toContain('OUT');
+  });
+
+  it('shows a player who is out where they finished and who they are watching, without their own gauges', () => {
+    const race = outRace('out');
+    const mine = race.humans[0]!.car;
+    const watched = race.cars[1]!;
+    race.wreck(mine, 1);
+    const driving = hud(race, true).texts;
+    expect(driving).toContain('KM/H');
+    const out = fakeCtx();
+    drawHud(out.ctx, 1280, 720, { ...stateOf(race, true), focus: watched, outCar: mine });
+    expect(out.texts).toContain('OUT');
+    expect(out.texts).not.toContain('POS');
+    expect(out.texts).toContain('WATCHING');
+    expect(out.texts).toContain(watched.name);
+    // Where the player ended is the big number, not where the car on screen is.
+    expect(out.texts).toContain(String(mine.position));
+    // No speedometer, weapons or hints of a car they no longer have.
+    expect(out.texts).not.toContain('KM/H');
+    expect(out.texts.some((t) => /FRONT|REAR|DROP/.test(t))).toBe(false);
+    expect(out.texts.some((t) => t.includes('OUT  -  WATCHING'))).toBe(true);
   });
 });
 

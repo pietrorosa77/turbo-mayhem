@@ -64,6 +64,8 @@ interface Viewport {
   wrongTimer: number;
   stuckTimer: number;
   resetCooldown: number;
+  /** Seconds since a view without a driver last switched the car it follows. */
+  followAge: number;
   /** The part of the world this view showed last frame: what the weather and the tile cache work from. */
   view: ViewRect;
 }
@@ -103,7 +105,6 @@ export class RaceView {
   /** The countdown banner, which everybody sees. */
   private banner: Banner | null = null;
   private hintTimer = 0;
-  private followAge = 0;
   private readonly pt = new TrackPoint();
   private readonly drawOrder: Car[];
   private readonly engineFeeds: EngineFeed[] = [];
@@ -126,6 +127,7 @@ export class RaceView {
       wrongTimer: 0,
       stuckTimer: 0,
       resetCooldown: 0,
+      followAge: 0,
       view: { x0: 0, y0: 0, x1: 1, y1: 1 },
     });
     this.views = race.humans.length ? race.humans.map((h) => makeView(h.car, h)) : [makeView(race.order[0] ?? race.cars[0]!, null)];
@@ -147,14 +149,28 @@ export class RaceView {
     for (const layer of this.hudLayers) layer.dispose();
   }
 
-  /** Without a human driver the camera tracks the leader, switching only now and then. */
+  /**
+   * A view with nobody at the controls (a race of computer drivers, or a player who is out of the race) follows the leader,
+   * switching only now and then; a view with a person driving follows their car. A car that has finished is not worth
+   * watching while others are still racing.
+   */
   private updateFollow(dt: number): void {
-    const vp = this.views[0]!;
-    if (vp.human) return;
-    this.followAge += dt;
-    if (vp.car.state === 'wrecked' || this.followAge > 9) {
-      vp.car = this.race.order.find((c) => c.state === 'racing') ?? this.race.order[0] ?? vp.car;
-      this.followAge = 0;
+    const order = this.race.order;
+    for (const vp of this.views) {
+      if (vp.human && !vp.human.car.out) {
+        vp.car = vp.human.car;
+        continue;
+      }
+      vp.followAge += dt;
+      if (vp.car.state === 'wrecked' || vp.car.out || vp.followAge > 9) {
+        vp.car =
+          order.find((c) => c.state === 'racing' && !c.out && !c.finished) ??
+          order.find((c) => c.state === 'racing' && !c.out) ??
+          order.find((c) => !c.out) ??
+          order[0] ??
+          vp.car;
+        vp.followAge = 0;
+      }
     }
   }
 
@@ -467,19 +483,33 @@ export class RaceView {
         const verb = plasma ? 'vaporized' : 'wrecked';
         // There is no money in practice.
         const bounty = this.race.practice ? '' : `  +$${KILL_BOUNTY}`;
+        // Where wrecks stay out, the car just wrecked is out of the race for good.
+        const out = car.out;
+        const tail = out ? '  ·  OUT' : '';
         a?.play(plasma ? 'vaporize' : 'wreck', { volume: s.volume, pan: s.pan });
         for (const vp of this.views) {
           const mine = vp.human?.car;
           if (mine && car === mine) {
-            vp.banner = { text: plasma ? 'VAPORIZED!' : 'WRECKED!', sub: killer ? `by ${killer.name}` : undefined, color: '#ff5d5d', age: 0, ttl: 1.7, pop: true };
+            vp.banner = out
+              ? { text: 'YOU ARE OUT!', sub: killer ? `${verb} by ${killer.name}` : undefined, color: '#ff5d5d', age: 0, ttl: 3.2, pop: true }
+              : { text: plasma ? 'VAPORIZED!' : 'WRECKED!', sub: killer ? `by ${killer.name}` : undefined, color: '#ff5d5d', age: 0, ttl: 1.7, pop: true };
             this.shake(vp, 9);
           } else if (mine && killer === mine) {
-            this.say(vp, `You ${verb} ${car.name}${bounty}`, '#ffd23f');
+            this.say(vp, `You ${verb} ${car.name}${bounty}${tail}`, '#ffd23f');
           } else if (killer) {
-            this.say(vp, `${killer.name} ${verb} ${car.name}`, 'rgba(255,255,255,0.8)', 2.6);
+            this.say(vp, `${killer.name} ${verb} ${car.name}${tail}`, 'rgba(255,255,255,0.8)', 2.6);
           } else {
             this.say(vp, `${car.name} crashed out`, 'rgba(255,255,255,0.7)', 2.4);
           }
+        }
+        break;
+      }
+      case 'survivor': {
+        const car = cars[e.car]!;
+        a?.play('finish');
+        for (const vp of this.views) {
+          if (vp.human?.car === car) vp.banner = { text: 'LAST CAR STANDING!', sub: 'You win the race', color: '#ffd23f', age: 0, ttl: 3.2, pop: true };
+          else this.say(vp, `${car.name} is the last car standing`, '#ffd23f', 3.2);
         }
         break;
       }
@@ -691,10 +721,11 @@ export class RaceView {
     const race = this.race;
     const f = vp.car;
     const human = vp.human;
-    const allFinished = humans.length > 0 && humans.every((c) => c.finished);
+    const done = race.humansDone;
     return {
       race,
       focus: f,
+      outCar: human?.car.out ? human.car : null,
       humans,
       trackView: this.trackView,
       feed: vp.feed,
@@ -702,8 +733,9 @@ export class RaceView {
       mode,
       tag: mode === 'solo' || !human ? null : `P${human.player + 1}  ${f.name.toUpperCase()}`,
       showHints: this.hintTimer > 0 || race.phase === 'countdown',
-      skipHint: allFinished && race.phase === 'running',
-      waiting: mode !== 'solo' && f.finished && !allFinished && race.phase === 'running',
+      skipHint: done && race.phase === 'running',
+      // Whether the player is done is about their own car, which is not the one on screen when they are out.
+      waiting: mode !== 'solo' && (human?.car ?? f).finished && !done && race.phase === 'running',
       wrongWay: vp.wrongTimer > 0.8,
       stuckHint: vp.stuckTimer > 3,
       autoBrake: !!human && human.assisting > 0,

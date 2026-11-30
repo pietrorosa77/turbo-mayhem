@@ -177,7 +177,13 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
   drawTrackPreview(mapCanvas, track);
   const deathRace = isDeathRace(rules, champ.players.length);
   const heading = rules ? (rules.practice ? 'PRACTICE' : deathRace ? 'DEATH RACE' : 'SINGLE RACE') : `RACE ${champ.round + 1} OF ${champ.totalRaces}`;
-  const raceInfo = [theme.name, rules?.practice ? 'endless' : `${laps} laps`, `${(track.length * 0.09 / 1000).toFixed(1)} km`, ...(rules?.mode === 'race' ? [`${rules.cars} cars`] : [])];
+  const raceInfo = [
+    theme.name,
+    rules?.practice ? 'endless' : `${laps} laps`,
+    `${(track.length * 0.09 / 1000).toFixed(1)} km`,
+    ...(rules?.mode === 'race' ? [`${rules.cars} cars`] : []),
+    ...(rules?.mode === 'race' && rules.wrecks === 'out' ? ['wrecks are OUT'] : []),
+  ];
   const code = app.trackCode();
   const raceCard = h(
     'div',

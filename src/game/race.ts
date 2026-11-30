@@ -72,7 +72,9 @@ export type RaceEvent =
   | { type: 'nitro'; car: number; x: number; y: number }
   /** A car takes off on a turbo jump, and (a moment later) lands; `speed` is how fast it comes down. */
   | { type: 'jump'; car: number; x: number; y: number }
-  | { type: 'land'; car: number; x: number; y: number; speed: number };
+  | { type: 'land'; car: number; x: number; y: number; speed: number }
+  /** The race is over because this car is the last one that has not been wrecked (and nobody has crossed the line). */
+  | { type: 'survivor'; car: number };
 
 export interface HumanKeys {
   up: boolean;
@@ -123,6 +125,8 @@ export interface RaceConfig {
   assist?: boolean;
   /** Turns the race into a practice session: it never ends, the humans never run out of ammunition. */
   practice?: PracticeSettings;
+  /** A wrecked car is out of the race for good instead of coming back after a few seconds. */
+  wrecksOut?: boolean;
 }
 
 export interface RaceResultEntry {
@@ -131,6 +135,10 @@ export interface RaceResultEntry {
   color: string;
   position: number;
   finished: boolean;
+  /** Wrecked in a race where wrecks stay out: the car did not last. */
+  out: boolean;
+  /** The race ended because this was the last car that was not out, before anybody reached the line. */
+  survived: boolean;
   time: number;
   bestLap: number;
   fastestLap: boolean;
@@ -170,6 +178,8 @@ export class Race {
   assist: boolean;
   /** Set for a practice session. */
   readonly practice: PracticeSettings | null;
+  /** Whether a wrecked car is out for good (a single race can be played that way). */
+  readonly wrecksOut: boolean;
 
   projectiles: Projectile[] = [];
   beams: Beam[] = [];
@@ -183,11 +193,14 @@ export class Race {
   onEvent: ((e: RaceEvent) => void) | null = null;
   finishedCount = 0;
   nextProjectileId = 1;
+  /** The car that won by being the last one that was not out, when that is how the race ended. */
+  survivor: Car | null = null;
 
   private readonly humanAt: (HumanDriver | undefined)[] = [];
   private drivers: AIDriver[] = [];
   private finishGrace = 0;
   private skipRequested = false;
+  private outCount = 0;
   private readonly contact = makeContact();
   private readonly tmpLoc = new TrackLocation();
   private readonly tmpPt = new TrackPoint();
@@ -198,6 +211,7 @@ export class Race {
     this.difficulty = cfg.difficulty;
     const diff = DIFFICULTIES[cfg.difficulty];
     this.practice = cfg.practice ?? null;
+    this.wrecksOut = !!cfg.wrecksOut && !this.practice;
     this.aiSpeed = diff.aiSpeed * (this.practice ? PRACTICE_PACE : 1);
     this.catchUp = diff.catchUp;
     this.rng = new Rng(hashInts(cfg.seed, 0xace));
@@ -257,6 +271,11 @@ export class Race {
   /** Jump to the results once every human has finished. */
   skip(): void {
     this.skipRequested = true;
+  }
+
+  /** Whether every human has finished or is out for good: there is nothing left for them to do in the race. */
+  get humansDone(): boolean {
+    return this.humans.length > 0 && this.humans.every((h) => h.car.finished || h.car.out);
   }
 
   step(dt: number = SIM_DT): void {
@@ -377,8 +396,9 @@ export class Race {
         }
         const base = Math.max(0, speed - 110) * 0.045;
         if (base > 0) {
-          damageCar(this, a, base * clamp(b.spec.mass / a.spec.mass, 0.5, 2), b.index, 'ram', this.contact.x, this.contact.y);
-          damageCar(this, b, base * clamp(a.spec.mass / b.spec.mass, 0.5, 2), a.index, 'ram', this.contact.x, this.contact.y);
+          // A car that is out for good cannot take credit for what runs into its wreck.
+          damageCar(this, a, base * clamp(b.spec.mass / a.spec.mass, 0.5, 2), b.out ? -1 : b.index, 'ram', this.contact.x, this.contact.y);
+          damageCar(this, b, base * clamp(a.spec.mass / b.spec.mass, 0.5, 2), a.out ? -1 : a.index, 'ram', this.contact.x, this.contact.y);
         }
       }
     }
@@ -421,6 +441,8 @@ export class Race {
   }
 
   private onLineCrossed(car: Car): void {
+    // A wreck that slides over the line after it went out has not finished anything.
+    if (car.out) return;
     if (car.lap <= car.maxLap) return;
     car.maxLap = car.lap;
     // Cars keep circulating after the flag; those extra laps must not affect times or the fastest-lap bonus.
@@ -535,7 +557,8 @@ export class Race {
 
   private updateWrecks(dt: number): void {
     for (const car of this.cars) {
-      if (car.state !== 'wrecked') continue;
+      // A car that is out stays where it is, burning, for the rest of the race.
+      if (car.state !== 'wrecked' || car.out) continue;
       car.wreckTimer -= dt;
       if (car.wreckTimer <= 0) this.respawn(car, true);
     }
@@ -557,6 +580,12 @@ export class Race {
     car.input.mine = false;
     car.input.nitro = false;
     car.input.jump = false;
+    // Where wrecks stay out, a car is out for good; one that has crossed the line is done racing anyway and comes back as usual.
+    if (this.wrecksOut && !car.finished && !car.out) {
+      car.out = true;
+      car.outOrder = ++this.outCount;
+      car.outAt = this.time;
+    }
     const killer = by >= 0 && by !== car.index ? this.cars[by] : undefined;
     if (killer) {
       killer.kills++;
@@ -586,23 +615,43 @@ export class Race {
     this.emit({ type: 'respawn', car: car.index, x: car.x, y: car.y });
   }
 
+  /**
+   * Finished cars first, in the order they crossed the line. Then the cars still racing, by how far they have got. Last
+   * (in a race where wrecks stay out) the cars that are out: the one that lasted longest ahead, and of two that went out
+   * in the same moment (a head-on at the end of a duel) the one that had got further.
+   */
   private sortOrder(): void {
     const order = this.order.length ? this.order : (this.order = [...this.cars]);
     order.sort((a, b) => {
       if (a.finished && b.finished) return a.finishPos - b.finishPos;
       if (a.finished) return -1;
       if (b.finished) return 1;
+      if (a.out && b.out) return b.outAt - a.outAt || b.progress - a.progress || b.outOrder - a.outOrder;
+      if (a.out) return 1;
+      if (b.out) return -1;
       return b.progress - a.progress;
     });
     for (let i = 0; i < order.length; i++) order[i]!.position = i + 1;
   }
 
-  /** Ends once every human has finished and the rest of the field has had a moment to follow (or the players skip). */
+  /**
+   * Ends once every human has finished (or is out) and the rest of the field has had a moment to follow (or the players skip).
+   * Where wrecks stay out it also ends when only one car is left that is not out and nobody has reached the line: it wins.
+   */
   private checkEnd(dt: number): void {
     if (this.practice) return;
-    const allDone = this.cars.every((c) => c.finished);
+    const allDone = this.cars.every((c) => c.finished || c.out);
+    if (this.wrecksOut && !allDone && this.finishedCount === 0) {
+      const standing = this.cars.filter((c) => !c.out);
+      if (standing.length === 1 && this.cars.length > 1) {
+        this.survivor = standing[0]!;
+        this.phase = 'over';
+        this.emit({ type: 'survivor', car: this.survivor.index });
+        return;
+      }
+    }
     if (this.humans.length) {
-      if (this.humans.every((h) => h.car.finished)) {
+      if (this.humansDone) {
         this.finishGrace += dt;
         if (allDone || this.finishGrace > FINISH_GRACE || this.skipRequested) this.phase = 'over';
       }
@@ -628,6 +677,8 @@ export class Race {
       color: c.color,
       position: i + 1,
       finished: c.finished,
+      out: c.out,
+      survived: c === this.survivor,
       time: c.finished ? c.finishTime : 0,
       bestLap: c.bestLap,
       fastestLap: c.index === fastest,
