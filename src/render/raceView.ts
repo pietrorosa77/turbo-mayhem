@@ -25,6 +25,8 @@ const RIVAL_ENGINES = 3;
 const RIVAL_ENGINE_GAIN = 0.55;
 /** Colour of the dividing lines between the views of a shared screen. */
 const DIVIDER = '#05070d';
+/** The little dispensers at the back of a car, in the colour of what the drop key carries: mines, bombs or oil. */
+const DROP_COLORS: Readonly<Record<string, string>> = { mine: '#ffb347', bomb: '#ff5a47', oil: '#7a74ff' };
 
 interface Camera {
   x: number;
@@ -1015,7 +1017,7 @@ export class RaceView {
         ctx.stroke();
     }
     if (car.ammo.mine > 0) {
-      ctx.fillStyle = '#ffb347';
+      ctx.fillStyle = DROP_COLORS[car.mine] ?? DROP_COLORS.mine!;
       const y = apart(0.34, -L / 2 + 6, 0.85);
       for (const side of [-1, 1]) ctx.fillRect(-L / 2 + 5, side * y - 1.4, 2.8, 2.8);
     }

@@ -25,7 +25,7 @@ No assets, no external services and no runtime dependencies: all graphics and so
 
 - **Three ways to play**: the **championship** (a season of 4 to 10 races, 15 cars on the grid, points for the final standings and prize money for every finishing position), a **single race** on the track, laps and budget you choose, and **practice**, an endless session with every weapon to try on the computer cars.
 - **A new track every race**: procedurally generated circuits in five themes (grass, desert, ice, lava and neon city).
-- **Combat**: machine guns, lasers, a flamethrower, homing missiles, bombs, an oil slick, mines and the **plasma cannon** that destroys a car in one hit, fired forwards and backwards.
+- **Combat**: machine guns, lasers, a flamethrower, homing missiles, bombs, an oil slick, mines and the **plasma cannon** that destroys a car in one hit, fired forwards and backwards; the **C** key drops mines, or the bombs or oil slick you mount on it.
 - **Garage**: spend money on engine, tires, armor and weapons between races. Rivals get stronger every round.
 - **Power-ups on the road**: cash, ammo, repairs and the **all-terrain tires** that make grass, sand and snow as grippy as the road for a few seconds.
 - **1 to 4 players on one screen** (split screen), with keyboard or game pads: choose **MULTIPLAYER** on the title screen. The computer fills the rest of the 15-car field.
@@ -77,14 +77,14 @@ These are the default keys. **Every one of them can be changed**: choose **SETTI
 | **←  →** | Steer |
 | **Z** | Fire the **front** weapon (machine gun, laser, missiles) |
 | **X** | Fire the **rear** weapon (rear gun, laser, bombs) |
-| **C** | Drop a **mine** behind you |
+| **C** | **Drop** a mine behind you. The drop key carries mines, or the bombs or the oil slick if you mount them on it in the garage |
 | **R** | Put your car back on the road if you are stuck |
 | **P** / **Esc** | Pause (anybody can) |
 | **M** | Sound on / off |
 | **F** | Show the frame rate (FPS) |
 | **Enter** | Confirm in menus, or skip to the results after everybody has crossed the finish line |
 
-Menus are fully keyboard driven (↑ ↓ to select, ← → to change a value, Enter to confirm) and also respond to the mouse and to a game pad. In the garage, your front and rear weapon keys mount the highlighted weapon on the front or rear.
+Menus are fully keyboard driven (↑ ↓ to select, ← → to change a value, Enter to confirm) and also respond to the mouse and to a game pad. In the garage, your front, rear and drop keys (**Z**, **X** and **C**) mount the highlighted weapon on the front, the rear or the drop slot.
 
 **Steering.** The wheel eases in and out instead of snapping to full lock: a short tap nudges the car a few degrees, holding the key turns it further, and the car turns more gently the faster it goes. Tires add grip and steering, so a car with better tires can turn harder before it slides.
 
@@ -100,7 +100,7 @@ Everybody gets a different corner of the keyboard:
 | Steer right | **D** | **L** | **Numpad 6** |
 | Front weapon | **Q** | **U** | **Numpad 7** |
 | Rear weapon | **E** | **O** | **Numpad 9** |
-| Drop mine | **V** | **,** | **Numpad 0** |
+| Drop (mines, bombs or oil) | **V** | **,** | **Numpad 0** |
 | Reset car | **T** | **.** | **Numpad .** |
 
 Pause, sound and the frame rate are shared and stay on **P**, **M** and **F**.
@@ -118,11 +118,11 @@ Any pad with the standard layout (Xbox, PlayStation, Switch Pro and most others)
 | **Left stick** or **d-pad** | Steer (the stick is analog) |
 | **X** | Front weapon |
 | **Y** | Rear weapon |
-| **B** | Drop a mine |
+| **B** | Drop a mine (or the bombs or oil slick mounted on the drop key) |
 | **Back / View** | Reset car |
 | **Start / Menu** | Pause |
 | **A** | Confirm in menus (and skip to the results once everybody has finished) |
-| **B** | Back in menus (it drops a mine in a race) |
+| **B** | Back in menus (it drops in a race) |
 
 Any connected pad can also move around the menus, even before it has been given to a player. Browsers only show a pad after a button has been pressed on it.
 
@@ -183,7 +183,7 @@ Rivals get stronger every round, so you have to keep investing. Speed without gr
 
 **Driving aids.** Tracks change every race, so you cannot learn the corners. With driving aids on (the default) the car brakes for you, and an **AUTO-BRAKE** light shows on the HUD, when you are about to take a corner much too fast. Turn them on or off in **SETTINGS** or in the pause menu.
 
-**Weapons.** Each car has a front slot, a rear slot and a mine slot.
+**Weapons.** Each car has a front slot (**Z**), a rear slot (**X**) and a drop slot (**C**). The front and rear slots fire forwards and backwards; the drop slot leaves its weapon on the road behind you. It carries mines until you mount bombs or the oil slick on it in the garage (press the weapon's mount key, or click its badge). Bombs and oil may go on the rear slot or the drop slot, so you can keep a rear gun and still drop oil. Every slot has its own ammunition and reload, and a weapon mounted on two slots has a magazine in each.
 
 | Weapon | Mounts | Notes |
 | --- | --- | --- |
@@ -191,10 +191,10 @@ Rivals get stronger every round, so you have to keep investing. Speed without gr
 | Laser | front or rear | Instant hit along a line |
 | Flamethrower | front or rear | A stream of fire with a short reach (about 175 units) and a big magazine. It burns whatever is close |
 | Missiles | front | Homing, with a blast radius |
-| Bombs | rear | Lobbed backwards, explode after a short fuse |
-| Oil slick | rear | Leaves a puddle on the road for 14 seconds. Every car that drives through it is spun out once (no damage), and then cannot be spun by oil again for 3 seconds. You are safe from your own oil for the first second and a half. The computer drivers steer round it |
+| Bombs | rear or drop | Lobbed backwards, explode after a short fuse |
+| Oil slick | rear or drop | Leaves a puddle on the road for 14 seconds. Every car that drives through it is spun out once (no damage), and then cannot be spun by oil again for 3 seconds. You are safe from your own oil for the first second and a half. The computer drivers steer round it |
 | **Plasma cannon** | front or rear | **One bolt, one wreck.** Whatever it hits is destroyed, whatever its armor, and stays out about twice as long as after an ordinary wreck. Only a few shots (3 at level 1, 7 at level 5) and a long reload (2.4 seconds at level 1). The bolt flies through its owner and through cars that are still flashing after a respawn. It is the most expensive weapon in the garage |
-| Mines | mine slot | Explode when a car drives over them and spin it out |
+| Mines | drop | Explode when a car drives over them and spin it out |
 
 The computer drivers start using the flamethrower and the oil slick in the third race of a season. Only the **Legend** drivers ever carry a plasma cannon, a few of them and only from the fifth race on, and they hold their fire much longer with it than with other weapons.
 
@@ -521,9 +521,9 @@ The simulation has no DOM dependencies, so full 15-car races run headless. `npm 
 
 | Suite | What it checks |
 | --- | --- |
-| `trackgen`, `physics`, `weapons` | Valid tracks, collisions, every weapon (the flamethrower, oil slick and plasma cannon included), bounties and respawns |
+| `trackgen`, `physics`, `weapons` | Valid tracks, collisions, every weapon (the flamethrower, oil slick and plasma cannon included), what the drop key fires (mines, bombs, oil), bounties and respawns |
 | `race` | Complete races, determinism, laps, the start lights, races with several humans (4 people, ending when every human has finished) |
-| `championship`, `season`, `cheats` | The economy, saving and loading, upgrading old saves (also those from before the newest weapons), whole short seasons (one and three people), the cheat names |
+| `championship`, `season`, `cheats` | The economy, mounting weapons (the drop key included), saving and loading, upgrading old saves (also those from before the newest weapons and before the drop key could carry bombs and oil), whole short seasons (one and three people), the cheat names |
 | `modes` | Single races (cash, laps, scenery, the secret names), practice (the field, never ending, endless ammunition, computer cars that only shoot back when asked, swapping weapons) and who gets the plasma cannon |
 | `handling`, `steering` | A keyboard-like bot (`tests/helpers/bot.ts`) laps every car; how far a tap or a hold turns the car. The constants live in `src/game/tuning.ts` |
 | `cars` | The 12 models: no car beats another at everything, the stat bars agree with the numbers, and every car paints inside its sprite (checked with a fake canvas, since there is no DOM) |

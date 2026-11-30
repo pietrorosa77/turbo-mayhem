@@ -196,7 +196,7 @@ export function createControlsScreen(app: AppApi): Screen {
   const padNote = h(
     'p',
     { class: 'pad-note' },
-    'RT gas  ·  LT brake  ·  left stick or d-pad steers  ·  X front weapon  ·  Y rear weapon  ·  B drops a mine  ·  BACK resets the car  ·  START pauses. The keys below still work too.',
+    'RT gas  ·  LT brake  ·  left stick or d-pad steers  ·  X front weapon  ·  Y rear weapon  ·  B drops a mine (or a bomb or oil)  ·  BACK resets the car  ·  START pauses. The keys below still work too.',
   );
 
   const addRow = (label: string, resolve: (p: number) => BindAction | null): void => {

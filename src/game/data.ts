@@ -4,7 +4,14 @@ export const MAX_PLAYERS = 4;
 export const SIM_HZ = 120;
 export const SIM_DT = 1 / SIM_HZ;
 
+/**
+ * Where a weapon is mounted. Front and rear are fired by their own keys; `mine` is the drop key (C), which carries
+ * mines until the player mounts bombs or an oil slick there instead.
+ */
 export type SlotId = 'front' | 'rear' | 'mine';
+export const SLOT_ORDER: readonly SlotId[] = ['front', 'rear', 'mine'];
+/** What each slot is called on screen. */
+export const SLOT_NAMES: Readonly<Record<SlotId, string>> = { front: 'FRONT', rear: 'REAR', mine: 'DROP' };
 export type WeaponId = 'gun' | 'laser' | 'missile' | 'bomb' | 'mine' | 'flame' | 'oil' | 'plasma';
 export type UpgradeId = 'engine' | 'tires' | 'armor';
 export type ThemeId = 'meadow' | 'desert' | 'arctic' | 'volcano' | 'city';
@@ -77,8 +84,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   bomb: {
     id: 'bomb',
     name: 'Bombs',
-    blurb: 'Lobbed out of the back, explodes after a short fuse. Rear only.',
-    mounts: ['rear'],
+    blurb: 'Lobbed out of the back, explodes after a short fuse. Rear or drop key.',
+    mounts: ['rear', 'mine'],
     buyPrice: 900,
     upgradePrices: [400, 800, 1300, 2000],
     baseAmmo: 5,
@@ -89,7 +96,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   mine: {
     id: 'mine',
     name: 'Mines',
-    blurb: 'Dropped on the road, explodes when a car drives over it.',
+    blurb: 'Dropped on the road, explodes when a car drives over it. Drop key only.',
     mounts: ['mine'],
     buyPrice: 0,
     upgradePrices: [300, 600, 1000, 1600],
@@ -114,8 +121,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   oil: {
     id: 'oil',
     name: 'Oil Slick',
-    blurb: 'Leaves a slick on the road behind you that spins out every car driving through it. Rear only.',
-    mounts: ['rear'],
+    blurb: 'Leaves a slick on the road behind you that spins out every car driving through it. Rear or drop key.',
+    mounts: ['rear', 'mine'],
     buyPrice: 700,
     upgradePrices: [300, 550, 900, 1400],
     baseAmmo: 4,

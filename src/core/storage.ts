@@ -11,6 +11,7 @@ import {
   UPGRADE_ORDER,
   WEAPONS,
   WEAPON_ORDER,
+  type WeaponId,
 } from '../game/data';
 import { defaultBindings, sanitizeBindings, type KeyBindings } from './keymap';
 
@@ -82,7 +83,9 @@ function isPlayer(p: unknown): boolean {
     UPGRADE_ORDER.every((id) => isLevel(upgrades[id], MAX_UPGRADE_LEVEL)) &&
     WEAPON_ORDER.every((id) => isLevel(weapons[id], MAX_WEAPON_LEVEL)) &&
     isKeyOf(WEAPONS, p.front) &&
-    isKeyOf(WEAPONS, p.rear)
+    isKeyOf(WEAPONS, p.rear) &&
+    isKeyOf(WEAPONS, p.mine) &&
+    WEAPONS[p.mine as WeaponId].mounts.includes('mine')
   );
 }
 
@@ -163,7 +166,10 @@ function upgradeSave(data: unknown): unknown {
   };
 }
 
-/** Saves from before a weapon existed don't list it: the player just doesn't own that weapon yet. */
+/**
+ * Saves from before a weapon existed don't list it: the player just doesn't own that weapon yet. Saves from before the
+ * drop key could carry bombs and oil don't say what it carries: mines, as it always did.
+ */
 function addNewWeapons(data: unknown): unknown {
   if (!isObj(data) || !Array.isArray(data.players)) return data;
   return {
@@ -172,7 +178,7 @@ function addNewWeapons(data: unknown): unknown {
       if (!isObj(player) || !isObj(player.weapons)) return player;
       const weapons = { ...player.weapons };
       for (const id of WEAPON_ORDER) if (weapons[id] === undefined) weapons[id] = 0;
-      return { ...player, weapons };
+      return { ...player, weapons, mine: player.mine ?? 'mine' };
     }),
   };
 }

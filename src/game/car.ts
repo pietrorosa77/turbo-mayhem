@@ -101,6 +101,8 @@ export interface CarSetup {
   upgrades: UpgradeLevels;
   front: WeaponId;
   rear: WeaponId;
+  /** What the drop key carries: mines, or bombs or oil slicks. */
+  mine: WeaponId;
   levels: WeaponLevels;
   human: boolean;
   ai: AIProfile;
@@ -139,6 +141,8 @@ export class Car {
 
   front: WeaponId;
   rear: WeaponId;
+  /** The weapon on the drop key (the `mine` slot). */
+  mine: WeaponId;
   levels: WeaponLevels;
   ammo: Record<SlotId, number> = { front: 0, rear: 0, mine: 0 };
   cooldown: Record<SlotId, number> = { front: 0, rear: 0, mine: 0 };
@@ -198,6 +202,7 @@ export class Car {
     this.spec = spec;
     this.front = setup.front;
     this.rear = setup.rear;
+    this.mine = setup.mine;
     this.levels = { ...setup.levels };
     this.hp = spec.maxHp;
     this.refillAmmo();
@@ -208,7 +213,7 @@ export class Car {
   }
 
   weaponId(slot: SlotId): WeaponId {
-    return slot === 'front' ? this.front : slot === 'rear' ? this.rear : 'mine';
+    return this[slot];
   }
 
   stats(slot: SlotId): WeaponStats {
@@ -224,9 +229,10 @@ export class Car {
   }
 
   /** Swaps the weapons in the middle of a race (practice mode) and loads them. */
-  setLoadout(front: WeaponId, rear: WeaponId, levels: WeaponLevels): void {
+  setLoadout(front: WeaponId, rear: WeaponId, mine: WeaponId, levels: WeaponLevels): void {
     this.front = front;
     this.rear = rear;
+    this.mine = mine;
     this.levels = { ...levels };
     this.cooldown.front = 0;
     this.cooldown.rear = 0;

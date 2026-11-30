@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildTrack, createRace } from '../src/game/championship';
-import { KILL_BOUNTY, SIM_DT, type WeaponId } from '../src/game/data';
+import { KILL_BOUNTY, SIM_DT, type SlotId, type WeaponId } from '../src/game/data';
 import type { Projectile, Race, RaceEvent } from '../src/game/race';
 import { TrackPoint } from '../src/game/track';
 import { fireWeapon, updateProjectiles } from '../src/game/weapons';
@@ -143,7 +143,7 @@ describe('weapons', () => {
   });
 });
 
-function arm(race: Race, id: WeaponId, slot: 'front' | 'rear'): void {
+function arm(race: Race, id: WeaponId, slot: SlotId): void {
   const a = race.cars[0]!;
   a[slot] = id;
   a.levels[id] = 1;
@@ -313,5 +313,69 @@ describe('oil slick', () => {
     fireWeapon(race, race.cars[0]!, 'rear');
     advance(race, 20);
     expect(race.projectiles.some((p) => p.kind === 'oil')).toBe(false);
+  });
+});
+
+describe('the drop key', () => {
+  /** How far ahead of the middle of the first car a projectile is: negative behind it. */
+  const ahead = (race: Race, p: Projectile): number => {
+    const a = race.cars[0]!;
+    return (p.x - a.x) * Math.cos(a.angle) + (p.y - a.y) * Math.sin(a.angle);
+  };
+
+  it('carries mines on every car until something else is mounted on it', () => {
+    const race = newRace();
+    for (const car of race.cars) expect([car.mine, car.weaponId('mine')]).toEqual(['mine', 'mine']);
+  });
+
+  it('drops an oil slick behind the car, with ammunition and a reload of its own', () => {
+    const race = newRace();
+    faceOff(race, 400);
+    const [a, b] = [race.cars[0]!, race.cars[1]!];
+    arm(race, 'oil', 'rear');
+    arm(race, 'oil', 'mine');
+    expect(fireWeapon(race, a, 'mine')).toBe(true);
+    const oil = race.projectiles.find((p) => p.kind === 'oil')!;
+    expect(oil.slot).toBe('mine');
+    expect(ahead(race, oil)).toBeLessThan(0);
+    expect(a.ammo.mine).toBe(a.stats('mine').maxAmmo - 1);
+    expect(a.cooldown.mine).toBeGreaterThan(0);
+    expect(fireWeapon(race, a, 'mine')).toBe(false);
+    // The rear slot has its own magazine and is not held up by it.
+    expect(a.ammo.rear).toBe(a.stats('rear').maxAmmo);
+    expect(a.cooldown.rear).toBe(0);
+
+    b.place(oil.x, oil.y, b.angle);
+    advance(race, 0.6);
+    expect(b.spin).toBeGreaterThan(0);
+  });
+
+  it('lobs a bomb out of the back that goes off among the cars there', () => {
+    const race = newRace();
+    faceOff(race, 400);
+    const [a, b] = [race.cars[0]!, race.cars[1]!];
+    arm(race, 'bomb', 'mine');
+    expect(fireWeapon(race, a, 'mine')).toBe(true);
+    const bomb = race.projectiles.find((p) => p.kind === 'bomb')!;
+    expect(bomb.slot).toBe('mine');
+    expect(ahead(race, bomb)).toBeLessThan(0);
+    expect(race.projectiles.some((p) => p.kind === 'mine')).toBe(false);
+    expect(a.ammo.mine).toBe(a.stats('mine').maxAmmo - 1);
+
+    b.place(bomb.x, bomb.y, b.angle);
+    const before = b.hp;
+    advance(race, 2);
+    expect(b.hp).toBeLessThan(before);
+    expect(race.projectiles.some((p) => p.kind === 'bomb')).toBe(false);
+  });
+
+  it('is what the key fires, whatever is mounted on it', () => {
+    const race = newRace();
+    faceOff(race, 400);
+    arm(race, 'bomb', 'mine');
+    race.humans[0]!.keys.mine = true;
+    race.step(SIM_DT);
+    expect(race.projectiles.filter((p) => p.kind === 'bomb')).toHaveLength(1);
+    expect(race.projectiles.some((p) => p.kind === 'mine')).toBe(false);
   });
 });

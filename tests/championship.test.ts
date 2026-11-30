@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isChampionship, loadChampionship } from '../src/core/storage';
+import type { Car } from '../src/game/car';
 import {
   buildTrack,
   buyOrUpgradeWeapon,
@@ -31,6 +32,7 @@ import {
   WEAPONS,
   pointsFor,
   prizeFor,
+  weaponStats,
 } from '../src/game/data';
 import type { RaceResultEntry } from '../src/game/race';
 import { LOOKS, season } from './helpers/champ';
@@ -232,6 +234,45 @@ describe('garage economy', () => {
     expect(equipWeapon(player, 'mine', 'gun')).toBe(false);
     expect(player.front).toBe('missile');
     expect(player.rear).toBe('bomb');
+  });
+
+  it('lets the drop key carry mines, or bombs and oil once they are owned', () => {
+    const player = fresh().players[0]!;
+    player.money = 1e6;
+    expect(player.mine).toBe('mine');
+    expect(equipWeapon(player, 'mine', 'bomb')).toBe(false);
+    buyOrUpgradeWeapon(player, 'bomb');
+    buyOrUpgradeWeapon(player, 'oil');
+    buyOrUpgradeWeapon(player, 'laser');
+    expect(equipWeapon(player, 'mine', 'bomb')).toBe(true);
+    expect(player.mine).toBe('bomb');
+    // Bombs may be on the rear as well, and the oil slick goes wherever the bombs went.
+    expect(equipWeapon(player, 'rear', 'bomb')).toBe(true);
+    expect(equipWeapon(player, 'mine', 'oil')).toBe(true);
+    expect(player.mine).toBe('oil');
+    // Only what is dropped fits: not a laser (owned) or a gun.
+    expect(equipWeapon(player, 'mine', 'laser')).toBe(false);
+    expect(equipWeapon(player, 'mine', 'gun')).toBe(false);
+    expect(player.mine).toBe('oil');
+    expect(equipWeapon(player, 'mine', 'mine')).toBe(true);
+    expect(player.mine).toBe('mine');
+    expect(equipWeapon(player, 'front', 'mine')).toBe(false);
+    expect(equipWeapon(player, 'rear', 'mine')).toBe(false);
+  });
+
+  it('puts what is on the drop key into the race car, with that weapon\'s ammunition', () => {
+    const champ = season({ players: 2 });
+    const [a, b] = champ.players as [(typeof champ.players)[number], (typeof champ.players)[number]];
+    a.money = 1e6;
+    buyOrUpgradeWeapon(a, 'bomb');
+    equipWeapon(a, 'mine', 'bomb');
+    const race = createRace(champ, buildTrack(champ));
+    const [carA, carB] = race.humans.map((h) => h.car) as [Car, Car];
+    expect(carA.mine).toBe('bomb');
+    expect(carA.ammo.mine).toBe(weaponStats('bomb', 1).maxAmmo);
+    expect(carB.mine).toBe(b.mine);
+    expect(carB.mine).toBe('mine');
+    expect(race.cars.filter((c) => !c.human).every((c) => c.mine === 'mine')).toBe(true);
   });
 
   it("keeps one player's shopping out of the others' garages", () => {
@@ -442,5 +483,25 @@ describe('saved championships', () => {
     old.players[0].weapons.gun = 99;
     store(old);
     expect(loadChampionship()).toBeNull();
+  });
+
+  it('from before the drop key could carry bombs and oil load with mines on it, and keep what was mounted since', () => {
+    const champ = season({ players: 2, seed: 35 });
+    const old = JSON.parse(JSON.stringify(champ));
+    for (const player of old.players) delete player.mine;
+    store(old);
+    const loaded = loadChampionship();
+    expect(loaded).not.toBeNull();
+    expect(loaded!.players.map((p) => p.mine)).toEqual(['mine', 'mine']);
+
+    old.players[0].mine = 'bomb';
+    store(old);
+    expect(loadChampionship()!.players[0]!.mine).toBe('bomb');
+    // Whatever it carries has to be something that can be dropped.
+    for (const wrong of ['gun', 'missile', 'nothing']) {
+      old.players[0].mine = wrong;
+      store(old);
+      expect(loadChampionship(), wrong).toBeNull();
+    }
   });
 });

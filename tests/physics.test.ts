@@ -9,7 +9,7 @@ function makeCar(modelId: CarModelId): Car {
   const car = new Car(
     {
       index: 0, name: 'probe', color: '#fff', number: 1, modelId,
-      upgrades: { engine: 0, tires: 0, armor: 0 }, front: 'gun', rear: 'gun',
+      upgrades: { engine: 0, tires: 0, armor: 0 }, front: 'gun', rear: 'gun', mine: 'mine',
       levels: { gun: 1, laser: 1, missile: 1, bomb: 1, mine: 1, flame: 1, oil: 1, plasma: 1 }, human: false,
       ai: { skill: 1, aggression: 0, laneBias: 0, speedMul: 1 },
     },

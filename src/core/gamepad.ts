@@ -3,7 +3,7 @@ import type { Action } from './input';
 /**
  * Game pads, read from the browser's Gamepad API. Only pads with the standard layout (every Xbox, PlayStation and
  * Switch pad the browsers know) are used: the triggers are the pedals, the left stick or the d-pad steers, X and Y
- * fire the weapons, B drops a mine, BACK puts the car back on the road and START pauses.
+ * fire the weapons, B drops a mine (or a bomb or oil), BACK puts the car back on the road and START pauses.
  */
 
 /** The parts of a browser Gamepad this needs, so that tests can make one up. */

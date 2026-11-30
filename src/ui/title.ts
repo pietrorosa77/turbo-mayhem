@@ -91,7 +91,7 @@ export function createHelpScreen(app: AppApi): Screen {
           row(keysOf('steerR'), 'Steer right'),
           row(keysOf('front'), 'Fire FRONT weapon (guns, laser, flames, missiles, plasma)'),
           row(keysOf('rear'), 'Fire REAR weapon (guns, laser, flames, bombs, oil, plasma)'),
-          row(keysOf('mine'), 'Drop a MINE behind you'),
+          row(keysOf('mine'), 'DROP mines behind you (or the bombs or oil slick you mounted on this key in the garage)'),
           row(keysOf('reset'), 'Put your car back on the road'),
           row([...keysOf('pause'), key('ESC')], 'Pause'),
           row(keysOf('mute'), 'Sound on / off'),

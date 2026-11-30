@@ -524,7 +524,7 @@ export class App implements AppApi {
     if (view && champ) {
       view.race.humans.forEach((human, i) => {
         const player = champ.players[i];
-        if (player) human.car.setLoadout(player.front, player.rear, playerSetup(champ, i).levels);
+        if (player) human.car.setLoadout(player.front, player.rear, player.mine, playerSetup(champ, i).levels);
       });
     }
     this.resume();

@@ -14,6 +14,8 @@ import {
   CAR_MODELS,
   MAX_UPGRADE_LEVEL,
   MAX_WEAPON_LEVEL,
+  SLOT_NAMES,
+  SLOT_ORDER,
   THEMES,
   UPGRADES,
   UPGRADE_EFFECTS,
@@ -81,8 +83,10 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
   const refreshers: (() => void)[] = [];
   const refreshAll = (): void => refreshers.forEach((fn) => fn());
   const weaponRows = new Map<number, WeaponId>();
-  /** What this player's front, rear and mine controls are called. */
-  const keyOf = (action: 'front' | 'rear' | 'mine'): string => app.controlLabels(index)[action];
+  /** What this player's front, rear and drop controls are called. */
+  const keyOf = (action: SlotId): string => app.controlLabels(index)[action];
+  /** A slot as the player sees it: its name and the key that fires it. */
+  const slotText = (slot: SlotId): string => `${SLOT_NAMES[slot]} (${keyOf(slot)})`;
 
   const toastEl = h('div', { class: 'toast' });
   let toastTimer = 0;
@@ -127,7 +131,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     clear(loadoutEl);
     const chip = (key: string, label: string, id: WeaponId): HTMLElement =>
       h('div', { class: 'chip' }, h('kbd', null, key), h('span', null, label), h('img', { src: weaponIconUrl(id, 40), alt: '' }), h('b', null, `${WEAPONS[id].name} L${player.weapons[id]}`));
-    loadoutEl.append(chip(keyOf('front'), 'FRONT', player.front), chip(keyOf('rear'), 'REAR', player.rear), chip(keyOf('mine'), 'MINES', 'mine'));
+    loadoutEl.append(...SLOT_ORDER.map((slot) => chip(keyOf(slot), SLOT_NAMES[slot], player[slot])));
     moneyEl.textContent = money(player.money);
   });
 
@@ -217,28 +221,25 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     const levelEl = h('div', { class: 'row-level' });
     const priceEl = h('div', { class: 'price' });
     const badges = h('div', { class: 'badges' });
-    const badgeFor = (slot: SlotId, key: string, label: string): HTMLElement =>
-      h(
-        'button',
-        {
-          class: 'badge',
-          type: 'button',
-          tabindex: -1,
-          onclick: (e: Event) => {
-            e.stopPropagation();
-            mount(slot, id);
-            (e.currentTarget as HTMLElement).blur();
-          },
-        },
-        `${key} ${label}`,
-      );
-    const frontBadge = def.mounts.includes('front') ? badgeFor('front', keyOf('front'), 'FRONT') : null;
-    const rearBadge = def.mounts.includes('rear') ? badgeFor('rear', keyOf('rear'), 'REAR') : null;
-    const mineBadge = def.mounts.includes('mine') ? h('span', { class: 'badge on static' }, `${keyOf('mine')} MINES`) : null;
-    if (frontBadge) badges.append(frontBadge);
-    if (rearBadge) badges.append(rearBadge);
-    if (mineBadge) badges.append(mineBadge);
-
+    const badgeFor = (slot: SlotId): HTMLElement | null =>
+      !def.mounts.includes(slot)
+        ? null
+        : h(
+            'button',
+            {
+              class: 'badge',
+              type: 'button',
+              tabindex: -1,
+              onclick: (e: Event) => {
+                e.stopPropagation();
+                mount(slot, id);
+                (e.currentTarget as HTMLElement).blur();
+              },
+            },
+            `${keyOf(slot)} ${SLOT_NAMES[slot]}`,
+          );
+    const slotBadges = SLOT_ORDER.map((slot) => ({ slot, badge: badgeFor(slot) }));
+    for (const { badge } of slotBadges) if (badge) badges.append(badge);
     const el = h(
       'div',
       { class: 'shop-row weapon' },
@@ -273,10 +274,10 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
         if (!wasOwned) {
           if (canMount(player, 'front', id) && player.front === 'gun') {
             equipWeapon(player, 'front', id);
-            message += ` and mounted on FRONT (${keyOf('front')})`;
+            message += ` and mounted on ${slotText('front')}`;
           } else if (canMount(player, 'rear', id) && player.rear === 'gun') {
             equipWeapon(player, 'rear', id);
-            message += ` and mounted on REAR (${keyOf('rear')})`;
+            message += ` and mounted on ${slotText('rear')}`;
           }
         }
         app.save();
@@ -293,7 +294,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
       const offer = weaponOffer(player, id);
       priceEl.textContent = offer.kind === 'max' ? 'MAX' : `${offer.kind === 'buy' ? 'BUY' : 'UPGRADE'} ${money(offer.cost)}`;
       priceEl.className = offer.kind === 'max' ? 'price max' : player.money < offer.cost ? 'price cant' : 'price';
-      for (const [badge, slot] of [[frontBadge, 'front'], [rearBadge, 'rear']] as const) {
+      for (const { slot, badge } of slotBadges) {
         if (!badge) continue;
         badge.classList.toggle('on', player[slot] === id);
         badge.classList.toggle('off', lvl === 0);
@@ -315,7 +316,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     if (equipWeapon(player, slot, id)) {
       app.sfx('select');
       app.save();
-      toast(`${WEAPONS[id].name} mounted on ${slot === 'front' ? `FRONT (${keyOf('front')})` : `REAR (${keyOf('rear')})`}`);
+      toast(`${WEAPONS[id].name} mounted on ${slotText(slot)}`);
       refreshAll();
     } else {
       app.sfx('error');
@@ -323,16 +324,11 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     }
   }
 
-  /** Practice has no shop, so ENTER on a weapon mounts it: front first, then rear if it was already in front. */
+  /** Practice has no shop, so ENTER on a weapon mounts it: on the first place it fits and is not on yet (front, rear, then the drop key). */
   function autoMount(id: WeaponId): void {
-    const slots = (['front', 'rear'] as const).filter((slot) => canMount(player, slot, id));
+    const slots = SLOT_ORDER.filter((slot) => canMount(player, slot, id));
     const slot = slots.find((s) => player[s] !== id) ?? slots[0];
-    if (!slot) {
-      app.sfx('error');
-      toast(`${WEAPONS[id].name} is always on the ${keyOf('mine')} key`);
-      return;
-    }
-    mount(slot, id);
+    if (slot) mount(slot, id);
   }
 
   refreshAll();
@@ -365,7 +361,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
         'div',
         { class: 'footer' },
         toastEl,
-        h('p', { class: 'hint' }, `↑ ↓ select  ·  ENTER ${loadout ? 'mount' : 'buy / upgrade'}  ·  ${keyOf('front')} mount front  ·  ${keyOf('rear')} mount rear`),
+        h('p', { class: 'hint' }, `↑ ↓ select  ·  ENTER ${loadout ? 'mount' : 'buy / upgrade'}  ·  ${keyOf('front')} mount front  ·  ${keyOf('rear')} mount rear  ·  ${keyOf('mine')} mount drop`),
       ),
     ),
   );
@@ -373,7 +369,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
   return {
     el,
     onAction: (action: Action) => {
-      if (action === 'front' || action === 'rear') {
+      if (action === 'front' || action === 'rear' || action === 'mine') {
         const id = weaponRows.get(menu.index);
         if (id) mount(action, id);
         else {

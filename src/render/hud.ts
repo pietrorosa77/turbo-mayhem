@@ -1,7 +1,7 @@
 import { clamp } from '../core/math';
 import type { ControlLabels } from '../core/controls';
 import type { Car } from '../game/car';
-import { ALL_TERRAIN_TIME, FIELD_SIZE, WEAPONS } from '../game/data';
+import { ALL_TERRAIN_TIME, FIELD_SIZE, SLOT_NAMES, SLOT_ORDER, WEAPONS } from '../game/data';
 import type { Race } from '../game/race';
 import { drawWeaponIcon } from './sprites';
 import type { TrackView } from './trackView';
@@ -133,7 +133,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
   drawWeapons(ctx, W, H, k, focus, s.time, s.keys);
   if (!race.practice) drawCash(ctx, W, k, focus, race);
   drawFeed(ctx, W, k, s.feed);
-  if (s.showHints) drawHints(ctx, W, H, k, s.keys, race.practice !== null);
+  if (s.showHints) drawHints(ctx, W, H, k, s.keys, race.practice !== null, focus);
   if (s.skipHint) outlined(ctx, 'PRESS  ENTER  FOR  RESULTS', W / 2, H - 170 * k, 20 * k, '#ffe08a');
   else if (s.waiting) outlined(ctx, 'FINISHED  -  WAITING  FOR  THE  OTHERS', W / 2, H - 170 * k, 17 * k, '#ffe08a');
   if (s.banner) drawBanner(ctx, W, H, k, s.banner);
@@ -400,11 +400,7 @@ function drawWeapons(ctx: CanvasRenderingContext2D, W: number, H: number, k: num
   const bw = 118 * k;
   const bh = 88 * k;
   const gap = 8 * k;
-  const slots = [
-    { slot: 'front' as const, key: keys.front, label: 'FRONT' },
-    { slot: 'rear' as const, key: keys.rear, label: 'REAR' },
-    { slot: 'mine' as const, key: keys.mine, label: 'MINES' },
-  ];
+  const slots = SLOT_ORDER.map((slot) => ({ slot, key: keys[slot], label: SLOT_NAMES[slot] }));
   const total = slots.length * bw + (slots.length - 1) * gap;
   let x = W - total - 16 * k;
   const y = H - bh - 16 * k;
@@ -476,14 +472,14 @@ function drawFeed(ctx: CanvasRenderingContext2D, W: number, k: number, feed: Fee
   ctx.globalAlpha = 1;
 }
 
-function drawHints(ctx: CanvasRenderingContext2D, W: number, H: number, k: number, keys: HudKeys, practice: boolean): void {
+function drawHints(ctx: CanvasRenderingContext2D, W: number, H: number, k: number, keys: HudKeys, practice: boolean, car: Car): void {
   const items = [
     `${keys.accel} GAS`,
     `${keys.brake} BRAKE / REVERSE`,
     `${keys.steer} STEER`,
     `${keys.front} FRONT GUN`,
     `${keys.rear} REAR GUN`,
-    `${keys.mine} DROP MINE`,
+    `${keys.mine} DROP ${WEAPONS[car.mine].name.toUpperCase()}`,
     ...(practice ? ['ENTER CHANGE WEAPONS'] : []),
   ];
   ctx.font = `700 ${13 * k}px ${FONT}`;

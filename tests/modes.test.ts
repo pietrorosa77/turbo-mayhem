@@ -183,10 +183,13 @@ describe('practice', () => {
     const { race } = practice();
     const car = race.humans[0]!.car;
     car.cooldown.front = 3;
-    car.setLoadout('plasma', 'oil', { ...car.levels, plasma: 2 });
-    expect([car.front, car.rear, car.levels.plasma]).toEqual(['plasma', 'oil', 2]);
+    car.cooldown.mine = 3;
+    car.setLoadout('plasma', 'oil', 'bomb', { ...car.levels, plasma: 2 });
+    expect([car.front, car.rear, car.mine, car.levels.plasma]).toEqual(['plasma', 'oil', 'bomb', 2]);
     expect(car.ammo.front).toBe(car.stats('front').maxAmmo);
+    expect(car.ammo.mine).toBe(car.stats('mine').maxAmmo);
     expect(car.cooldown.front).toBe(0);
+    expect(car.cooldown.mine).toBe(0);
   });
 });
 

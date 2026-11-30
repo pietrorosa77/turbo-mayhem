@@ -58,7 +58,7 @@ export const BIND_LABELS: Readonly<Record<DriveAction | SystemAction, string>> =
   steerR: 'STEER RIGHT',
   front: 'FRONT WEAPON',
   rear: 'REAR WEAPON',
-  mine: 'DROP MINE',
+  mine: 'DROP WEAPON',
   reset: 'RESET CAR',
   pause: 'PAUSE',
   mute: 'SOUND ON / OFF',

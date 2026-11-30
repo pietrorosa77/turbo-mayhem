@@ -46,6 +46,8 @@ export interface PlayerProfile {
   weapons: WeaponLevels;
   front: WeaponId;
   rear: WeaponId;
+  /** What the drop key carries: mines, or bombs or oil slicks instead. */
+  mine: WeaponId;
 }
 
 export interface DriverProfile {
@@ -160,6 +162,7 @@ export function createChampionship(opts: NewChampionshipOptions): Championship {
     weapons: mapWeaponLevels((id) => (id === 'gun' || id === 'mine' ? 1 : 0)),
     front: 'gun',
     rear: 'gun',
+    mine: 'mine',
   }));
   for (const player of players) applyCheat(player, true);
 
@@ -229,6 +232,7 @@ export function playerSetup(champ: Championship, index = 0): CarSetup {
     upgrades: { ...p.upgrades },
     front: p.front,
     rear: p.rear,
+    mine: p.mine,
     levels: mapWeaponLevels((id) => Math.max(1, p.weapons[id])),
     human: true,
     ai: PLAYER_AUTOPILOT,
@@ -270,6 +274,7 @@ export function opponentSetup(champ: Championship, driver: DriverProfile, round:
     upgrades: { engine: level, tires: level * 0.9, armor: level * 0.8 },
     front,
     rear,
+    mine: 'mine',
     levels,
     human: false,
     ai: {
@@ -355,7 +360,7 @@ export function canMount(player: PlayerProfile, slot: SlotId, id: WeaponId): boo
 }
 
 export function equipWeapon(player: PlayerProfile, slot: SlotId, id: WeaponId): boolean {
-  if (slot === 'mine' || !canMount(player, slot, id)) return false;
+  if (!canMount(player, slot, id)) return false;
   player[slot] = id;
   return true;
 }
