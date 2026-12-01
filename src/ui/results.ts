@@ -1,4 +1,5 @@
 import type { Action } from '../core/input';
+import type { Trophy } from '../game/career';
 import { championshipOver, driverInfo, standings, type RaceOutcome } from '../game/championship';
 import { CAR_MODELS, pointsFor } from '../game/data';
 import { isDeathRace } from '../game/modes';
@@ -20,12 +21,18 @@ export interface ResultsData {
   results: RaceResultEntry[];
   /** What each human earned, in player order. */
   outcomes: RaceOutcome[];
+  /** The trophies the race earned player 1, if any. */
+  trophies?: Trophy[];
   trackName: string;
   laps: number;
 }
 
 const line = (label: string, value: number, cls = ''): HTMLElement =>
   h('div', { class: `pay-line ${cls}` }, h('span', null, label), h('b', null, money(value)));
+
+/** The trophies a race earned, a line each: they are player 1's, which a screen shared by several people says. */
+const trophyNotes = (trophies: Trophy[] | undefined, many: boolean): HTMLElement[] =>
+  (trophies ?? []).map((t) => h('p', { class: 'note earned' }, `★ TROPHY${many ? ' (P1)' : ''}: ${t.name}`, h('small', null, t.text)));
 
 /** A star after the position says the car did not reach the flag. */
 const placeText = (outcome: RaceOutcome): string => (outcome.finished ? ordinal(outcome.position) : `${ordinal(outcome.position)}*`);
@@ -128,6 +135,7 @@ export function createResultsScreen(app: AppApi, data: ResultsData): Screen {
         h('div', { class: 'big-pos' }, placeText(outcomes[0]!)),
         h('div', { class: 'big-label' }, 'YOUR RESULT'),
         ...earnings(outcomes[0]!, champ.players[0]!.money),
+        ...trophyNotes(data.trophies, false),
         h('div', { class: 'actions' }, next),
       );
 
@@ -156,6 +164,7 @@ export function createResultsScreen(app: AppApi, data: ResultsData): Screen {
         payout,
       ),
       // With several players the cards fill the third column, so the button waits below where it can always be seen.
+      many && data.trophies?.length ? h('div', { class: 'trophy-row' }, ...trophyNotes(data.trophies, true)) : null,
       many ? h('div', { class: 'actions footer-actions' }, next) : null,
     ),
   );
@@ -171,6 +180,8 @@ export function createResultsScreen(app: AppApi, data: ResultsData): Screen {
 
 export interface RaceResultsData {
   results: RaceResultEntry[];
+  /** The trophies the race earned player 1, if any. */
+  trophies?: Trophy[];
   trackName: string;
   laps: number;
 }
@@ -296,6 +307,7 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
         stat('Best lap', formatTime(entryOf(0).bestLap)),
         stat('Cars wrecked', String(entryOf(0).kills)),
         entryOf(0).fastestLap ? h('p', { class: 'note' }, 'Fastest lap of the race!') : null,
+        ...trophyNotes(data.trophies, false),
         h('div', { class: 'actions' }, again, same, toMenu),
       );
 
@@ -326,6 +338,7 @@ export function createRaceResultsScreen(app: AppApi, data: RaceResultsData): Scr
         ),
         summary,
       ),
+      many && data.trophies?.length ? h('div', { class: 'trophy-row' }, ...trophyNotes(data.trophies, true)) : null,
       many ? h('div', { class: 'actions footer-actions' }, again, same, toMenu) : null,
     ),
     toast,

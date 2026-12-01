@@ -2,14 +2,15 @@ import type { Action } from '../core/input';
 import { BUILD } from '../core/build';
 import { describeOff } from '../core/features';
 import { keyLabel, type BindAction } from '../core/keymap';
-import { h, money } from './dom';
+import { clear, h, money } from './dom';
 import { Menu } from './menu';
 import type { AppApi, Screen } from './types';
 
 export function createTitleScreen(app: AppApi): Screen {
   const menu = new Menu((k) => app.sfx(k));
   const list = h('div', { class: 'menu' });
-  const saved = app.savedGame();
+  /** Which button of the last row (CAREER or CREDITS) is meant, kept when the menu is drawn again. */
+  let lastRowChoice = 0;
 
   const addButton = (label: string, sub: string | null, onActivate: () => void): void => {
     const el = h('button', { class: 'btn big', type: 'button' }, h('span', { class: 'btn-label' }, label), sub ? h('span', { class: 'btn-sub' }, sub) : null);
@@ -23,29 +24,83 @@ export function createTitleScreen(app: AppApi): Screen {
     });
   };
 
-  if (saved) {
-    const done = saved.round >= saved.totalRaces;
-    const who = saved.players.length > 1 ? `${saved.players.length} players` : money(saved.players[0]!.money);
-    const where = done ? 'Season complete' : `Race ${saved.round + 1} of ${saved.totalRaces}  ·  ${who}`;
-    addButton('CONTINUE', saved.hardcore ? `${where}  ·  HARDCORE` : where, () => app.continueGame());
-  }
-  addButton('NEW CHAMPIONSHIP', null, () => app.openSetup('championship'));
-  addButton('SINGLE RACE', 'one race on a track you pick', () => app.openSetup('race'));
-  addButton('PRACTICE', 'try every weapon', () => app.openSetup('practice'));
-  addButton('MULTIPLAYER', '2 to 4 players  ·  split screen', () => app.openSetup('championship', 2));
-  addButton('DEATH RACE', '2 to 4 players  ·  no computer cars', () => app.openSetup('race', 2, 2));
-  addButton('HOW TO PLAY', null, () => app.openHelp());
-  addButton('SETTINGS', 'sound  ·  music  ·  controls', () => app.openSettings());
+  /** CREDITS, and CAREER beside it when that is on: one row of the menu either way, so the menu is no taller. */
+  const addLastRow = (): void => {
+    const credits = h('button', { class: 'btn big', type: 'button' }, h('span', { class: 'btn-label' }, 'CREDITS'));
+    if (!app.features().career) {
+      list.append(credits);
+      menu.add({
+        el: credits,
+        onActivate: () => {
+          app.sfx('select');
+          app.openCredits();
+        },
+      });
+      return;
+    }
+    const career = h('button', { class: 'btn big', type: 'button' }, h('span', { class: 'btn-label' }, 'CAREER'));
+    const row = h('div', { class: 'menu-row' }, career, credits);
+    list.append(row);
+    // The row is one item of the menu; which of its two buttons is meant is a thing of its own (left and right, or the mouse).
+    const choose = (to: number): void => {
+      lastRowChoice = to;
+      career.classList.toggle('on', to === 0);
+      credits.classList.toggle('on', to === 1);
+    };
+    choose(lastRowChoice);
+    career.addEventListener('mouseenter', () => choose(0));
+    credits.addEventListener('mouseenter', () => choose(1));
+    career.addEventListener('click', () => choose(0));
+    credits.addEventListener('click', () => choose(1));
+    menu.add({
+      el: row,
+      onLeft: () => {
+        choose(0);
+        app.sfx('move');
+      },
+      onRight: () => {
+        choose(1);
+        app.sfx('move');
+      },
+      onActivate: () => {
+        app.sfx('select');
+        if (lastRowChoice === 0) app.openCareer();
+        else app.openCredits();
+      },
+    });
+  };
 
-  const creditsEl = h('button', { class: 'btn big', type: 'button' }, h('span', { class: 'btn-label' }, 'CREDITS'));
-  list.append(creditsEl);
-  menu.add({
-    el: creditsEl,
-    onActivate: () => {
-      app.sfx('select');
-      app.openCredits();
-    },
-  });
+  /** Draws the list of buttons. It is drawn again when an overlay closes, because what the saves hold may have changed under it. */
+  const build = (): void => {
+    clear(list);
+    menu.clear();
+    const saved = app.savedGames().flatMap((champ, i) => (champ ? [{ champ, slot: i + 1 }] : []));
+    if (saved.length === 1) {
+      const { champ, slot } = saved[0]!;
+      const done = champ.round >= champ.totalRaces;
+      const who = champ.players.length > 1 ? `${champ.players.length} players` : money(champ.players[0]!.money);
+      const where = done ? 'Season complete' : `Race ${champ.round + 1} of ${champ.totalRaces}  ·  ${who}`;
+      addButton('CONTINUE', champ.hardcore ? `${where}  ·  HARDCORE` : where, () => app.continueGame(slot));
+    } else if (saved.length > 1) {
+      addButton('CONTINUE', `${saved.length} saved seasons  ·  pick one`, () => app.openSlots());
+    }
+    addButton('NEW CHAMPIONSHIP', null, () => app.openSetup('championship'));
+    addButton('SINGLE RACE', 'one race on a track you pick', () => app.openSetup('race'));
+    addButton('PRACTICE', 'try every weapon', () => app.openSetup('practice'));
+    addButton('MULTIPLAYER', '2 to 4 players  ·  split screen', () => app.openSetup('championship', 2));
+    addButton('DEATH RACE', '2 to 4 players  ·  no computer cars', () => app.openSetup('race', 2, 2));
+    addButton('HOW TO PLAY', null, () => app.openHelp());
+    addButton('SETTINGS', 'sound  ·  music  ·  controls', () => app.openSettings());
+    addLastRow();
+  };
+  build();
+
+  /** An overlay was closed: draw the buttons again (the saves may have changed) and keep the same one selected. */
+  const rebuild = (): void => {
+    const keep = menu.index;
+    build();
+    menu.select(Math.min(keep, menu.items.length - 1), false, true);
+  };
 
   const off = describeOff(app.features());
   const el = h(
@@ -58,7 +113,7 @@ export function createTitleScreen(app: AppApi): Screen {
     h('p', { class: 'hint' }, '↑ ↓ select   ·   ENTER confirm', h('span', { class: 'build' }, `build ${BUILD}`), off ? h('span', { class: 'build off' }, off) : null),
   );
 
-  return { el, onAction: (action: Action) => menu.handle(action) };
+  return { el, onAction: (action: Action) => menu.handle(action), onResume: rebuild };
 }
 
 export function createHelpScreen(app: AppApi): Screen {
@@ -137,6 +192,8 @@ export function createHelpScreen(app: AppApi): Screen {
             h('li', null, 'The garage also sells SPECIAL EQUIPMENT: NITRO canisters (up to 10) and TURBO JUMPS (up to 5) - what you do not use stays for the next race - and, for a fortune, ALL-TERRAIN WHEELS that grip everywhere for good.'),
             h('li', null, 'The DEALERSHIP in the garage swaps your car for any other of the twelve models for a flat $1,500: use the arrows on the CAR row, then ENTER. Your upgrades, weapons and equipment go across to the new car, but nothing is paid back for the old one.'),
             h('li', null, 'Set DAMAGE to HARDCORE when you start a championship and the armor you finish a race with is the armor you start the next one with: the garage WORKSHOP repairs a quarter at a time, for money. The mechanics always leave you at least a quarter of your armor.'),
+            h('li', null, 'Three seasons can be saved at once. A new championship goes in the first empty slot (change it on the SAVE IN row of the setup), and CONTINUE lets you pick when more than one is saved.'),
+            h('li', null, 'CAREER, next to CREDITS on the main menu, keeps the statistics and the TROPHIES of player 1 over every race: wins, podiums, cars wrecked, ramps, mystery crates, prize money...'),
             h('li', null, 'The TURBO JUMP throws your car into the air for about a second. You fly over rivals, walls, mines and oil - and over the bend itself, if you aim well - but you cannot steer or brake up there and weapons can still hit you. Land on the road: the barrier pushes you back if you come down outside it.'),
             h('li', null, 'The MAGNETIC SHIELD fits any weapon slot. Fire it and for 4 to 5 seconds every weapon is stopped - bullets bounce off, even the plasma bolt - but bumping into cars and walls still hurts.'),
             h('li', null, 'The PLASMA CANNON destroys any car in one hit, but it has only a few shots and a long reload. The OIL SLICK spins out whoever drives through it.'),
