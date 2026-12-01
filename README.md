@@ -803,6 +803,18 @@ The live game is whatever is on `main`: every push runs the whole test suite fir
 
 Reverting adds new commits instead of rewriting history, so it is safe to do on `main`, and the Pages workflow publishes the result the same way as any push.
 
+**The releases of the last batch of features**, oldest first. Every one was deployed and checked on the live site before it was tagged. `git tag -n1 -l "stable-*"` always shows the up-to-date list.
+
+| Tag | What it holds | Its merge commit | Switched off with | To take it out |
+| --- | --- | --- | --- | --- |
+| `stable-2026-12-01` | the game before the batch: boost strips and ramps, the dealership, the ON THE TRACK guide | (the point before) | | `git revert --no-commit stable-2026-12-01..HEAD` |
+| `stable-safety-net` | the kill switches, the save backup, the build stamp, this guide | `39ad384` | | (keep it: it is what makes the rest safe) |
+| `stable-hardcore-damage` | the optional hardcore damage | `6780249` | `?off=hardcore` | `git revert -m 1 6780249` |
+| `stable-crates-hazards` | mystery crates, mud and ice | `230f59c` | `?off=mystery`, `?off=hazards` | `git revert -m 1 230f59c` |
+| `stable-slots-career` | the three save slots, the career and the trophies | `136d6af` | `?off=slots`, `?off=career` | `git revert -m 1 136d6af` |
+
+None of the features changes a race that does not use it: with its switch off a race is the same, to the last digit, as it was before the batch. None changes the format of a save either, so taking one out never costs anybody a season, and putting it back finds the saved seasons, slots and career where they were.
+
 **Switching a feature off without a new version.** The newest features have kill switches (`src/core/features.ts`). Add `?off=` and the names, with a comma between them, to the address of the game, or `?safe` to turn all of them off; the title screen then says what is off. A feature that is off leaves the game as it was before the feature existed.
 
 | Name | What it switches off |
