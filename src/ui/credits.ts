@@ -121,7 +121,7 @@ export function createCreditsScreen(app: AppApi): Screen {
       ? h(
           'p',
           { class: 'credits-fine' },
-          'Visits to this page are counted with GoatCounter, which sets no cookies and stores nothing that identifies you. Add ',
+          'Visits to this page, and how many races and championships are played, are counted with GoatCounter, which sets no cookies and stores nothing that identifies you. Add ',
           h('span', { class: 'no-break' }, '?off=analytics'),
           ' to the address to opt out.',
         )

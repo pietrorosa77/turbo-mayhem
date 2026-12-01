@@ -13,7 +13,7 @@ export const FEATURES: readonly { id: FeatureId; summary: string }[] = [
   { id: 'slots', summary: 'three save slots (with it off the game keeps the one save it always had)' },
   { id: 'career', summary: 'career statistics and trophies' },
   { id: 'night', summary: 'night mode: racing in the dark by headlights and street lamps' },
-  { id: 'analytics', summary: 'the anonymous visit counter (with it off, this visit is not counted)' },
+  { id: 'analytics', summary: 'the anonymous counter of visits, races and championships (with it off, nothing of this visit is reported)' },
 ];
 
 export const FEATURE_IDS: readonly FeatureId[] = FEATURES.map((f) => f.id);
