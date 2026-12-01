@@ -12,6 +12,7 @@ import { splitLayout, viewScale, type Rect } from './layout';
 import { drawPad } from './padArt';
 import { drawBombArt, drawMineArt, drawOilArt, drawPickupArt } from './roadArt';
 import { drawCarShadow, drawCarSprite, prepareCarSprites, SPRITE_SCALE, traceCarBody } from './sprites';
+import { NightLayer } from './nightLayer';
 import { drawNitroFlame } from './nitroFlame';
 import { drawShieldBubble } from './shieldBubble';
 import { tilesPerView } from './tileCache';
@@ -79,6 +80,8 @@ export interface RaceViewOptions {
   keys: (player: number) => HudKeys;
   /** Called with a player and the size of a camera shake that player's view just got, to make their game pad rumble. */
   rumble?: (player: number, amount: number) => void;
+  /** Asked for again each frame: whether the race is shown at night (see `nightLayer.ts`). Without it, always by day. */
+  night?: () => boolean;
 }
 
 export class RaceView {
@@ -88,6 +91,11 @@ export class RaceView {
   paused = false;
 
   private readonly audio: AudioEngine | null;
+  private readonly isNight: () => boolean;
+  /** Made the first time a frame is drawn at night, so that a race that never is does not pay for it. */
+  private nightLayer: NightLayer | null = null;
+  /** Seconds left that night mode goes without its coloured glows, because frames have been running late. */
+  private nightLean = 0;
   private readonly rumble: ((player: number, amount: number) => void) | null;
   private readonly showHud: boolean;
   private readonly getKeys: (player: number) => HudKeys;
@@ -118,6 +126,7 @@ export class RaceView {
     this.race = race;
     this.audio = opts.audio;
     this.rumble = opts.rumble ?? null;
+    this.isNight = opts.night ?? (() => false);
     this.showHud = opts.hud;
     this.getKeys = opts.keys;
     const makeView = (car: Car, human: HumanDriver | null): Viewport => ({
@@ -197,6 +206,7 @@ export class RaceView {
     if (this.paused) return;
     const dt = Math.min(frameDt, 0.1);
     this.frameMs = frameDt * 1000;
+    this.nightLean = this.frameMs > SLOW_FRAME_MS ? 2 : Math.max(0, this.nightLean - dt);
     this.time += dt;
     for (const layer of this.hudLayers) layer.tick(dt);
     for (const vp of this.views) vp.resetCooldown = Math.max(0, vp.resetCooldown - dt);
@@ -753,6 +763,11 @@ export class RaceView {
     this.fx.drawParticles(ctx, view);
     this.trackView.drawTop(ctx, view);
     ctx.restore();
+    // At night the dark goes over the whole picture of the world, and under the HUD.
+    if (this.isNight()) {
+      this.nightLayer ??= new NightLayer();
+      this.nightLayer.draw(ctx, { race, fx: this.fx, view, camX: cam.x, camY: cam.y, scale, w, h, shakeX: sx, shakeY: sy, alpha: this.alpha, time: this.time, lean: this.nightLean > 0 });
+    }
   }
 
   private renderHud(ctx: CanvasRenderingContext2D, vp: Viewport, rect: Rect, mode: HudMode, humans: Car[], index: number): void {

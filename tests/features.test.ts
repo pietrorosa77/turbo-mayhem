@@ -14,7 +14,7 @@ describe('the kill switches', () => {
     const features = resolveFeatures('?off=Mystery, hazards&fps');
     expect(features.mystery).toBe(false);
     expect(features.hazards).toBe(false);
-    expect(FEATURE_IDS.filter((id) => features[id]).sort()).toEqual(['career', 'hardcore', 'slots']);
+    expect(FEATURE_IDS.filter((id) => features[id]).sort()).toEqual(['career', 'hardcore', 'night', 'slots']);
     expect(describeOff(features)).toBe('OFF: mystery, hazards');
   });
 

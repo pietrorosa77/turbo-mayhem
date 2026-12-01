@@ -61,6 +61,8 @@ export class App implements AppApi {
   private cfg: Settings = loadSettings();
   /** The newest features that are switched on: all, unless the address says otherwise. */
   private readonly flags: Features = resolveFeatures(window.location.search);
+  /** `?night` in the address puts every race at night, whatever the setting says: a link to try it with, or to show it. */
+  private readonly nightInAddress = new URLSearchParams(window.location.search).has('night');
   private readonly pads = new PadInput({
     pads: () => this.cfg.pads,
     read: () => (typeof navigator.getGamepads === 'function' ? Array.from(navigator.getGamepads()) : []),
@@ -627,6 +629,8 @@ export class App implements AppApi {
       hud: true,
       keys: (player) => this.controlLabels(player),
       rumble: (player, amount) => this.haptics.shake(player, amount),
+      // Night is only how a race looks, so it can be switched in the middle of one; its kill switch beats the setting and the address.
+      night: () => this.flags.night && (this.cfg.night || this.nightInAddress),
     });
     this.mode = 'race';
     this.paused = false;

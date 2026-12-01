@@ -4,12 +4,12 @@ import { clear, h } from './dom';
 import { Menu } from './menu';
 import type { AppApi, Screen } from './types';
 
-/** Sound, music, driving aids, pad rumble, the player's own menu song and the way to the controls. */
+/** Sound, music, driving aids, pad rumble, night mode, the player's own menu song and the way to the controls. */
 export function createSettingsScreen(app: AppApi): Screen {
   const menu = new Menu((k) => app.sfx(k));
   const list = h('div', { class: 'menu' });
 
-  const toggle = (label: string, key: 'sound' | 'music' | 'aids' | 'rumble'): void => {
+  const toggle = (label: string, key: 'sound' | 'music' | 'aids' | 'rumble' | 'night'): void => {
     const el = h('button', { class: 'btn', type: 'button' });
     const refresh = (): void => {
       el.textContent = `${label}: ${app.settings()[key] ? 'ON' : 'OFF'}`;
@@ -27,6 +27,8 @@ export function createSettingsScreen(app: AppApi): Screen {
   toggle('MUSIC', 'music');
   toggle('DRIVING AIDS', 'aids');
   toggle('PAD RUMBLE', 'rumble');
+  // Races in the dark. Not offered when its kill switch is off.
+  if (app.features().night) toggle('NIGHT MODE', 'night');
 
   // The player's own song for the menus: picked from their computer, kept in this browser only.
   const toast = h('div', { class: 'toast' });

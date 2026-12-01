@@ -403,6 +403,24 @@ export class Effects {
 
   /* --------------------------------------------------------------------- draw */
 
+  /**
+   * The bright particles (the flashes of shots, flames and the fire of explosions), for night mode to light the dark with:
+   * for each, where it is, how far it shines, how brightly (0 to 1) and in what colour. Only those near the view.
+   */
+  eachGlow(view: ViewRect, fn: (x: number, y: number, radius: number, brightness: number, color: string) => void): void {
+    const m = 200;
+    for (let i = 0; i < this.count; i++) {
+      const p = this.pool[i]!;
+      if (p.kind !== 'flash' && p.kind !== 'fire') continue;
+      if (p.x < view.x0 - m || p.x > view.x1 + m || p.y < view.y0 - m || p.y > view.y1 + m) continue;
+      const t = 1 - p.life / p.max;
+      const brightness = p.alpha * (1 - t);
+      if (brightness <= 0.02) continue;
+      if (p.kind === 'flash') fn(p.x, p.y, 30 + Math.max(0, p.size) * 2.6, brightness, p.color);
+      else fn(p.x, p.y, 26 + p.size * 2.4, brightness * 0.8, FIRE_STEPS[Math.min(15, Math.floor(t * 16))]!);
+    }
+  }
+
   drawParticles(ctx: CanvasRenderingContext2D, view: ViewRect): void {
     const m = 80;
     const additive = this.additive;

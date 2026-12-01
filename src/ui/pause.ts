@@ -28,7 +28,7 @@ export function createPauseScreen(app: AppApi): Screen {
   add('CONTROLS', () => app.openControls());
   add('TRACK GUIDE', () => app.openGuide());
 
-  const toggle = (label: string, key: 'sound' | 'music' | 'aids'): void => {
+  const toggle = (label: string, key: 'sound' | 'music' | 'aids' | 'night'): void => {
     const btn = h('button', { class: 'btn', type: 'button' });
     const refresh = (): void => {
       btn.textContent = `${label}: ${app.settings()[key] ? 'ON' : 'OFF'}`;
@@ -45,6 +45,8 @@ export function createPauseScreen(app: AppApi): Screen {
   toggle('SOUND', 'sound');
   toggle('MUSIC', 'music');
   toggle('DRIVING AIDS', 'aids');
+  // Night mode only changes how the race looks, so it can be switched here and seen at once.
+  if (app.features().night) toggle('NIGHT MODE', 'night');
 
   add('QUIT TO MENU', () => app.toTitle(), 'back');
 
