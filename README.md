@@ -828,6 +828,7 @@ Reverting adds new commits instead of rewriting history, so it is safe to do on 
 | `stable-slots-career` | the three save slots, the career and the trophies | `136d6af` | `?off=slots`, `?off=career` | `git revert -m 1 136d6af` |
 | `stable-night-mode` | night mode: racing in the dark by headlights and street lamps | `c183e3a` | `?off=night` | `git revert -m 1 c183e3a` |
 | `stable-source-link` | the link to the source code in the credits (a SOURCE CODE button beside BACK) | `d38d713` | | `git revert -m 1 d38d713` |
+| `stable-visit-counter` | the visit counter (GoatCounter), which counts nothing until a site code is set (see Counting the visits) | `9425f2c` | `?off=analytics` | `git revert -m 1 9425f2c` |
 
 None of the features changes a race that does not use it: with its switch off a race is the same, to the last digit, as it was before the batch. None changes the format of a save either, so taking one out never costs anybody a season, and putting it back finds the saved seasons, slots and career where they were.
 
