@@ -536,6 +536,14 @@ export const FASTEST_LAP_BONUS = 300;
 export const START_MONEY = 1500;
 /** The dealer's fee for swapping your car for another model: the same for every car, and the upgrades, weapons and equipment go across to the new one. */
 export const CAR_SWAP_PRICE = 1500;
+/**
+ * Hardcore damage (a championship option): the car's condition (how much of its full armor it has) lasts from race to race and
+ * repairs cost money. A hit point costs this much to put back, a repair puts back this share of the full armor, and whatever
+ * the damage the mechanics get the car going again with at least MIN_CONDITION of it, even when there is no money to pay them.
+ */
+export const REPAIR_PRICE_PER_HP = 6;
+export const REPAIR_STEP = 0.25;
+export const MIN_CONDITION = 0.25;
 /** Seconds the all-terrain tires power-up lasts: for that long the ground slows a car down nowhere. */
 export const ALL_TERRAIN_TIME = 12;
 

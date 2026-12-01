@@ -156,11 +156,16 @@ export interface RaceResultEntry {
   nitroLeft: number;
   /** The same for the turbo jumps. */
   jumpsLeft: number;
+  /** How much of its full armor the car has left, its condition, as it crossed the line (a car that is wrecked counts as put back on the road). */
+  conditionLeft?: number;
 }
 
 export const COUNTDOWN_TIME = 4;
 const FINISH_GRACE = 9;
 const MAX_RACE_TIME = 900;
+/** A wrecked car that is put back on the road has this share of its full armor. */
+export const RESPAWN_CONDITION = 0.65;
+const conditionNow = (car: Car): number => (car.state === 'wrecked' ? RESPAWN_CONDITION : clamp(car.hp / car.spec.maxHp, 0, 1));
 /** Seconds a wrecked car lies burning before it is put back on the road (or, where wrecks stay out, for ever). A plasma hit keeps it out for longer: see below. */
 export const WRECK_TIME = 2.0;
 /** A plasma hit is a clean kill: the victim stays out for longer than after any other kind of wreck. */
@@ -475,6 +480,7 @@ export class Race {
       car.finished = true;
       car.finishTime = this.time;
       car.finishPos = ++this.finishedCount;
+      car.finishCondition = conditionNow(car);
       this.emit({ type: 'finish', car: car.index, position: car.finishPos });
       if (car.human) car.autopilot = true;
     }
@@ -648,7 +654,7 @@ export class Race {
     car.air = 0;
     car.invuln = 2.5;
     car.lastHitBy = -1;
-    if (repair) car.hp = car.spec.maxHp * 0.65;
+    if (repair) car.hp = car.spec.maxHp * RESPAWN_CONDITION;
     track.locate(car.x, car.y, -1, car.loc);
     car.seg = car.loc.seg;
     car.lastS = car.loc.s;
@@ -728,6 +734,7 @@ export class Race {
       lapsDone: Math.max(0, Math.min(this.laps, c.lap)),
       nitroLeft: c.nitro,
       jumpsLeft: c.jumps,
+      conditionLeft: c.finishCondition ?? conditionNow(c),
     }));
   }
 }

@@ -468,7 +468,8 @@ export class App implements AppApi {
   }
 
   startChampionship(opts: NewChampionshipOptions): void {
-    this.champion = createChampionship(opts);
+    // The DAMAGE option is only offered while its kill switch is on; whatever is asked, a switched-off feature stays off.
+    this.champion = createChampionship({ ...opts, hardcore: opts.hardcore === true && this.flags.hardcore });
     this.raceRules = null;
     this.save();
     this.goGarage();
@@ -587,7 +588,7 @@ export class App implements AppApi {
     const track = this.track ?? buildTrack(champ, champ.round, this.raceRules?.theme);
     this.track = track;
     this.disposeView();
-    const race = createRace(champ, track, { assist: this.cfg.aids, rules: this.raceRules });
+    const race = createRace(champ, track, { assist: this.cfg.aids, rules: this.raceRules, damage: this.flags.hardcore });
     this.view = new RaceView(race, {
       audio: this.audio,
       hud: true,
@@ -641,7 +642,7 @@ export class App implements AppApi {
       // A single race has no prize money or points to hand out.
       this.mount(createRaceResultsScreen(this, { results, trackName: track.name, laps: race.laps }));
     } else {
-      const outcomes = recordRace(champ, results, track, race.laps);
+      const outcomes = recordRace(champ, results, track, race.laps, this.flags.hardcore);
       this.save();
       this.mount(createResultsScreen(this, { results, outcomes, trackName: track.name, laps: race.laps }));
     }

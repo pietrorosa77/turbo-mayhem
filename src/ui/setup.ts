@@ -198,6 +198,20 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     seasonSel.refresh();
     app.sfx('move');
   });
+  /** Hardcore: armor stays damaged from race to race and repairs cost money. Not remembered: every season starts the easy way. */
+  let hardcore = false;
+  const damageSel: Selector = selector(
+    'DAMAGE',
+    () =>
+      hardcore
+        ? [h('strong', null, 'HARDCORE'), h('small', null, 'armor stays damaged from race to race: repairs cost money')]
+        : [h('strong', null, 'REPAIRED FREE'), h('small', null, 'your car is as good as new before every race')],
+    () => {
+      hardcore = !hardcore;
+      damageSel.refresh();
+      app.sfx('move');
+    },
+  );
   const modeSel: Selector = selector(
     'MODE',
     () => [h('strong', null, MODES[mode].name.toUpperCase()), h('small', null, MODES[mode].blurb)],
@@ -326,7 +340,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     app.sfx('select');
     const people = picks.slice(0, count).map((p) => ({ name: p.name, modelId: CAR_MODEL_ORDER[p.model]!, color: CAR_COLORS[p.color]! }));
     if (mode === 'championship') {
-      app.startChampionship({ players: people, difficulty: DIFFICULTY_ORDER[diff]!, totalRaces: SEASON_LENGTHS[season]! });
+      app.startChampionship({ players: people, difficulty: DIFFICULTY_ORDER[diff]!, totalRaces: SEASON_LENGTHS[season]!, ...(hardcore ? { hardcore: true } : {}) });
     } else if (mode === 'race') {
       app.startSingleRace({
         players: people,
@@ -400,6 +414,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
   // The computer drivers' strength is moot when there are none.
   addModal(diffSel, ['championship', 'race'], () => mode !== 'race' || cars > count);
   addModal(seasonSel, ['championship']);
+  addModal(damageSel, ['championship'], () => app.features().hardcore);
   addModal(lapsSel, ['race']);
   addModal(carsSel, ['race']);
   addModal(wrecksSel, ['race']);
@@ -484,6 +499,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
           nameRow,
           diffSel.el,
           seasonSel.el,
+          damageSel.el,
           lapsSel.el,
           carsSel.el,
           wrecksSel.el,
