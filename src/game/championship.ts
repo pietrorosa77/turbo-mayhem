@@ -323,6 +323,9 @@ export interface RaceOptions {
   pads?: boolean;
   /** Armor that lasts from race to race in a hardcore championship (on unless this says otherwise: the kill switch of the option). */
   damage?: boolean;
+  /** Mystery crates, and patches of mud and ice, on the road (off unless asked for: the app asks, and `?off=mystery` / `?off=hazards` keep them out). */
+  mystery?: boolean;
+  hazards?: boolean;
 }
 
 export function createRace(champ: Championship, track: Track, opts: RaceOptions = {}): Race {
@@ -351,6 +354,8 @@ export function createRace(champ: Championship, track: Track, opts: RaceOptions 
     practice: practice ? { fightBack: practice.fightBack } : undefined,
     wrecksOut: rules?.mode === 'race' && rules.wrecks === 'out',
     pads: opts.pads ?? true,
+    mystery: (opts.mystery ?? false) && !opts.attract,
+    hazards: (opts.hazards ?? false) && !opts.attract,
   });
 }
 

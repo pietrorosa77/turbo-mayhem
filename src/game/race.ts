@@ -2,16 +2,18 @@ import { clamp, moveToward } from '../core/math';
 import { Rng, hashInts } from '../core/rng';
 import { AIDriver } from './ai';
 import { Car, buildSpec, maxTurnRate, type CarSetup, type Surface } from './car';
-import { ALL_TERRAIN_TIME, DIFFICULTIES, KILL_BOUNTY, MAX_JUMPS, MAX_NITRO, SIM_DT, THEMES, type Difficulty, type SlotId, type WeaponId } from './data';
+import { ALL_TERRAIN_TIME, DIFFICULTIES, KILL_BOUNTY, MAX_JUMPS, MAX_NITRO, SHIELD_TIME, SIM_DT, THEMES, type Difficulty, type SlotId, type WeaponId } from './data';
 import { collideCars, collideWalls, makeContact } from './physics';
-import { BOOST_TIME, PAD_COOLDOWN, onPad, placePads, type Pad } from './pads';
+import { BOOST_TIME, PAD_COOLDOWN, isPatch, onPad, onPatch, placePads, placePatches, type Pad, type Patch, type PatchKind } from './pads';
 import { cornerSpeedLimit } from './planning';
 import { Track, TrackLocation, TrackPoint } from './track';
 import { TUNING } from './tuning';
 import { damageCar, fireWeapon, updateProjectiles } from './weapons';
 
 export type RacePhase = 'countdown' | 'running' | 'over';
-export type PickupKind = 'ammo' | 'cash' | 'repair' | 'tires';
+export type PickupKind = 'ammo' | 'cash' | 'repair' | 'tires' | 'mystery';
+/** What a mystery crate can hold: a magnetic shield, a free turbo, armor, full magazines or cash. */
+export type MysteryPrize = 'shield' | 'turbo' | 'repair' | 'ammo' | 'cash';
 export type HitSource = WeaponId | 'ram' | 'wall';
 
 export interface Projectile {
@@ -64,6 +66,8 @@ export type RaceEvent =
   | { type: 'impact'; x: number; y: number; car: number; strength: number; wall: boolean }
   | { type: 'wreck'; car: number; by: number; x: number; y: number; source?: HitSource }
   | { type: 'pickup'; car: number; kind: PickupKind; x: number; y: number; value: number }
+  /** A car opens a mystery crate: `amount` is the seconds of a shield or a turbo, the share of the armor put back, or the cash (nothing for full magazines). */
+  | { type: 'mystery'; car: number; prize: MysteryPrize; amount: number; x: number; y: number }
   | { type: 'lap'; car: number; lap: number; time: number; best: boolean }
   | { type: 'finish'; car: number; position: number }
   | { type: 'respawn'; car: number; x: number; y: number }
@@ -75,6 +79,8 @@ export type RaceEvent =
   | { type: 'boost'; car: number; x: number; y: number }
   /** A car drives up a ramp and takes off (it lands as after a turbo jump, and `land` says so). */
   | { type: 'ramp'; car: number; x: number; y: number }
+  /** A car drives onto a patch of mud or ice (said once, not again for a moment however often it crosses the edge). */
+  | { type: 'patch'; car: number; kind: PatchKind; x: number; y: number }
   /** A car takes off on a turbo jump, and (a moment later) lands; `speed` is how fast it comes down. */
   | { type: 'jump'; car: number; x: number; y: number }
   | { type: 'land'; car: number; x: number; y: number; speed: number }
@@ -134,6 +140,10 @@ export interface RaceConfig {
   wrecksOut?: boolean;
   /** Boost strips and ramps on the straights of the track (see `pads.ts`). */
   pads?: boolean;
+  /** Mystery crates on the road (see `makeMystery`). Never in practice. */
+  mystery?: boolean;
+  /** Patches of mud and ice on the straights (see `pads.ts`). Never in practice. */
+  hazards?: boolean;
 }
 
 export interface RaceResultEntry {
@@ -181,6 +191,27 @@ export const TIRES_RESPAWN = 24;
 export const CASH_CRATES: readonly number[] = [100, 150, 250];
 export const AMMO_CRATE_SHARE = 0.5;
 export const REPAIR_CRATE_SHARE = 0.35;
+/**
+ * The mystery crates: one lies every few thousand units, off the usual crates and the pads, and comes back after a while. What
+ * is in it is drawn when a car opens it, by these weights (a share of the draws, they need not add up to anything). Every prize
+ * is used on the spot and none touches what a car carries from race to race (nitro, jumps), so a season is not thrown off.
+ */
+export const MYSTERY_RESPAWN = 20;
+export const MYSTERY_PRIZES: readonly { prize: MysteryPrize; weight: number }[] = [
+  { prize: 'turbo', weight: 26 },
+  { prize: 'shield', weight: 22 },
+  { prize: 'repair', weight: 18 },
+  { prize: 'ammo', weight: 18 },
+  { prize: 'cash', weight: 16 },
+];
+/** Seconds of the free turbo (it pushes like a boost strip, only longer), and the share of the armor the repair puts back; a shield lasts as long as the usual one. */
+export const MYSTERY_TURBO_TIME = 3;
+export const MYSTERY_REPAIR_SHARE = 0.6;
+export const MYSTERY_CASH: readonly number[] = [300, 500, 800];
+/** Mystery crates keep this far from the start and from the grid, and from every other crate, pad and patch. */
+const MYSTERY_START_CLEAR = 900;
+const MYSTERY_GRID_CLEAR = 1500;
+const MYSTERY_CROWD = 100;
 
 export class Race {
   readonly track: Track;
@@ -219,6 +250,10 @@ export class Race {
   private drivers: AIDriver[] = [];
   private finishGrace = 0;
   private skipRequested = false;
+  /** The patches of mud and ice among the pads, and when (race time) each car was last told it drove onto one. */
+  private patches: Patch[] = [];
+  private readonly patchSaid: number[] = [];
+  private readonly mysteryRng: Rng;
   private outCount = 0;
   private readonly contact = makeContact();
   private readonly tmpLoc = new TrackLocation();
@@ -234,6 +269,7 @@ export class Race {
     this.aiSpeed = diff.aiSpeed * (this.practice ? PRACTICE_PACE : 1);
     this.catchUp = diff.catchUp;
     this.rng = new Rng(hashInts(cfg.seed, 0xace));
+    this.mysteryRng = new Rng(hashInts(cfg.seed, 0x3f8));
     this.assist = cfg.assist ?? false;
     const theme = THEMES[cfg.track.theme];
     this.surface = { roadGrip: theme.roadGrip, offroadGrip: theme.offroadGrip, offroadDrag: theme.offroadDrag };
@@ -262,6 +298,13 @@ export class Race {
     for (const car of this.cars) this.drivers[car.index] = new AIDriver(car, this);
     this.makePickups(cfg.seed);
     if (cfg.pads) this.pads.push(...placePads(this.track, cfg.seed));
+    // The newest things come last and have dice of their own, so that a race without them is the race it always was.
+    if (cfg.hazards && !this.practice) {
+      this.pads.push(...placePatches(this.track, cfg.seed, this.pads));
+      this.pads.sort((a, b) => a.s - b.s);
+      this.patches = this.pads.filter(isPatch);
+    }
+    if (cfg.mystery && !this.practice) this.makeMystery(cfg.seed);
     this.sortOrder();
   }
 
@@ -318,6 +361,7 @@ export class Race {
       }
     }
     for (const car of this.cars) {
+      if (this.patches.length) this.updatePatch(car);
       car.integrate(dt, this.surface);
       if (car.landed) this.land(car);
     }
@@ -552,6 +596,80 @@ export class Race {
     }
   }
 
+  /**
+   * The mystery crates: a few along the lap, each in a place that is free (a few tries, then the crate is not put at all). Their
+   * dice are their own, so the crates that were always there stay where they were.
+   */
+  private makeMystery(seed: number): void {
+    const track = this.track;
+    const rng = new Rng(hashInts(seed, 0x3f7));
+    const count = clamp(Math.round(track.length / 4200), 2, 4);
+    const from = MYSTERY_START_CLEAR;
+    const gap = (track.length - MYSTERY_GRID_CLEAR - from) / count;
+    for (let i = 0; i < count; i++) {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        track.pointAt(from + gap * (i + rng.range(0.2, 0.8)), this.tmpPt);
+        const lateral = rng.range(-0.55, 0.55) * this.tmpPt.hw;
+        const x = this.tmpPt.x + this.tmpPt.nx * lateral;
+        const y = this.tmpPt.y + this.tmpPt.ny * lateral;
+        if (this.pickups.some((p) => Math.hypot(p.x - x, p.y - y) < MYSTERY_CROWD)) continue;
+        if (this.pads.some((p) => Math.hypot(p.x - x, p.y - y) < p.halfLength + 70)) continue;
+        this.pickups.push({ kind: 'mystery', x, y, active: true, respawn: 0, value: 0 });
+        break;
+      }
+    }
+  }
+
+  /** A car opens a mystery crate: what is in it is drawn now, by the race's own dice, and takes effect on the spot. */
+  private openMystery(car: Car, crate: Pickup): void {
+    let roll = this.mysteryRng.range(0, MYSTERY_PRIZES.reduce((sum, option) => sum + option.weight, 0));
+    let prize = MYSTERY_PRIZES[MYSTERY_PRIZES.length - 1]!.prize;
+    for (const option of MYSTERY_PRIZES) {
+      if (roll < option.weight) {
+        prize = option.prize;
+        break;
+      }
+      roll -= option.weight;
+    }
+    let amount = 0;
+    if (prize === 'shield') {
+      amount = SHIELD_TIME;
+      if (car.shield <= 0) car.shieldHitAgo = 9;
+      car.shield = Math.max(car.shield, amount);
+    } else if (prize === 'turbo') {
+      amount = MYSTERY_TURBO_TIME;
+      car.boost = Math.max(car.boost, amount);
+    } else if (prize === 'repair') {
+      amount = MYSTERY_REPAIR_SHARE;
+      car.hp = Math.min(car.spec.maxHp, car.hp + car.spec.maxHp * amount);
+    } else if (prize === 'ammo') {
+      car.refillAmmo();
+    } else {
+      amount = this.mysteryRng.pick(MYSTERY_CASH);
+      car.cash += amount;
+    }
+    this.emit({ type: 'mystery', car: car.index, prize, amount, x: crate.x, y: crate.y });
+  }
+
+  /** The patch of mud or ice a car is on right now (none for a car in the air or out of the race), and the moment it drives onto one is announced. */
+  private updatePatch(car: Car): void {
+    const was = car.patch;
+    let now: PatchKind | null = null;
+    if (car.state === 'racing' && car.air <= 0) {
+      for (const patch of this.patches) {
+        if (onPatch(patch, car.x, car.y)) {
+          now = patch.kind;
+          break;
+        }
+      }
+    }
+    car.patch = now;
+    if (now && !was && this.time - (this.patchSaid[car.index] ?? -9) > 1.5) {
+      this.patchSaid[car.index] = this.time;
+      this.emit({ type: 'patch', car: car.index, kind: now, x: car.x, y: car.y });
+    }
+  }
+
   private updatePickups(dt: number): void {
     for (const p of this.pickups) {
       if (!p.active) {
@@ -565,7 +683,11 @@ export class Race {
         const dy = car.y - p.y;
         if (dx * dx + dy * dy > 36 * 36) continue;
         p.active = false;
-        p.respawn = p.kind === 'tires' ? TIRES_RESPAWN : PICKUP_RESPAWN;
+        p.respawn = p.kind === 'tires' ? TIRES_RESPAWN : p.kind === 'mystery' ? MYSTERY_RESPAWN : PICKUP_RESPAWN;
+        if (p.kind === 'mystery') {
+          this.openMystery(car, p);
+          break;
+        }
         if (p.kind === 'ammo') car.refillAmmo(AMMO_CRATE_SHARE);
         else if (p.kind === 'repair') car.hp = Math.min(car.spec.maxHp, car.hp + car.spec.maxHp * REPAIR_CRATE_SHARE);
         // A second pair of tires starts the time over; it does not add to what is left.
@@ -588,7 +710,7 @@ export class Race {
       car.padCool = Math.max(0, car.padCool - dt);
       if (car.padCool > 0 || car.state !== 'racing' || car.air > 0 || car.spin > 0 || car.finished) continue;
       for (const pad of this.pads) {
-        if (!onPad(pad, car.x, car.y, car.vx, car.vy)) continue;
+        if (isPatch(pad) || !onPad(pad, car.x, car.y, car.vx, car.vy)) continue;
         car.padCool = PAD_COOLDOWN;
         if (pad.kind === 'boost') {
           car.boost = Math.max(car.boost, BOOST_TIME);

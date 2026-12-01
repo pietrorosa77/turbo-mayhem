@@ -1,5 +1,5 @@
 import type { Action } from '../core/input';
-import { TRACK_GUIDE, type GuideEntry } from '../game/guide';
+import { trackGuide, type GuideEntry } from '../game/guide';
 import { guideIconUrl } from '../render/guideArt';
 import { h } from './dom';
 import { Menu } from './menu';
@@ -30,7 +30,7 @@ export function createGuideScreen(app: AppApi): Screen {
     );
 
   const body = h('div', { class: 'guide-body' });
-  for (const group of TRACK_GUIDE) {
+  for (const group of trackGuide(app.features())) {
     body.append(h('h3', { class: 'section' }, group.title), h('p', { class: 'guide-intro' }, group.intro), h('div', { class: 'guide-grid' }, ...group.entries.map(card)));
   }
 

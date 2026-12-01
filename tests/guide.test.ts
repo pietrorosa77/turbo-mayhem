@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_TERRAIN_TIME, CAR_MODELS, CAR_MODEL_ORDER, JUMP_TIME } from '../src/game/data';
-import { GUIDE_ENTRIES, GUIDE_OF_PAD, GUIDE_OF_PICKUP, TRACK_GUIDE, guideEntry, type GuideId } from '../src/game/guide';
+import { resolveFeatures } from '../src/core/features';
+import { ALL_TERRAIN_TIME, CAR_MODELS, CAR_MODEL_ORDER, ICE_GRIP, JUMP_TIME, SHIELD_TIME } from '../src/game/data';
+import { GUIDE_ENTRIES, GUIDE_FEATURE, GUIDE_OF_PAD, GUIDE_OF_PICKUP, TRACK_GUIDE, guideEntry, trackGuide, type GuideId } from '../src/game/guide';
 import { BOOST_TIME, type Pad } from '../src/game/pads';
-import { CASH_CRATES, PLASMA_WRECK_TIME, TIRES_RESPAWN, WRECK_TIME } from '../src/game/race';
+import { CASH_CRATES, MYSTERY_CASH, MYSTERY_REPAIR_SHARE, MYSTERY_RESPAWN, MYSTERY_TURBO_TIME, PLASMA_WRECK_TIME, TIRES_RESPAWN, WRECK_TIME } from '../src/game/race';
 import { BOMB_FUSE, MINE_ARM, MINE_LIFE, MINE_OWNER_SAFE, OIL_IMMUNITY, OIL_LIFE } from '../src/game/weapons';
 import { drawPad } from '../src/render/padArt';
 import { drawBombArt, drawMineArt, drawOilArt, drawPickupArt } from '../src/render/roadArt';
@@ -42,6 +43,30 @@ describe('the track guide', () => {
     expect(text('bomb')).toContain(`${BOMB_FUSE} seconds`);
     expect(text('wreck')).toContain(`${WRECK_TIME} seconds`);
     expect(text('wreck')).toContain(`${PLASMA_WRECK_TIME} after a plasma hit`);
+    expect(text('mystery')).toContain(`${MYSTERY_TURBO_TIME} seconds`);
+    expect(text('mystery')).toContain(`${SHIELD_TIME} seconds`);
+    expect(text('mystery')).toContain(`${MYSTERY_RESPAWN} seconds`);
+    expect(text('mystery')).toContain(`${Math.round(MYSTERY_REPAIR_SHARE * 100)}%`);
+    for (const amount of MYSTERY_CASH) expect(text('mystery')).toContain(`$${amount}`);
+    expect(text('ice')).toContain(`${Math.round(ICE_GRIP * 100)}%`);
+  });
+
+  it('names the cars that hardly mind mud, the same as for rough ground', () => {
+    for (const id of CAR_MODEL_ORDER) {
+      expect(text('mud').includes(CAR_MODELS[id].name), id).toBe(CAR_MODELS[id].offroad <= 0.6);
+    }
+  });
+
+  it('leaves out what a switched-off feature takes off the road, and a group that is left empty', () => {
+    const ids = (search: string): GuideId[] => trackGuide(resolveFeatures(search)).flatMap((g) => g.entries.map((e) => e.id));
+    expect(trackGuide(resolveFeatures(''))).toEqual(TRACK_GUIDE);
+    expect(ids('?off=mystery')).not.toContain('mystery');
+    expect(ids('?off=mystery')).toContain('mud');
+    expect(ids('?off=hazards')).not.toContain('mud');
+    expect(ids('?off=hazards')).not.toContain('ice');
+    expect(ids('?off=hazards')).toContain('mystery');
+    expect(trackGuide(resolveFeatures('?off=hazards')).map((g) => g.title)).not.toContain('PATCHES ON THE ROAD');
+    expect(ids('?safe')).toEqual(GUIDE_ENTRIES.map((e) => e.id).filter((id) => !(id in GUIDE_FEATURE)));
   });
 
   it('names the cars that cope with rough ground, and only them', () => {
@@ -84,12 +109,15 @@ describe('the painters of what lies on the road', () => {
     'ammo crate': (ctx) => drawPickupArt(ctx, 'ammo', 1.2, -1),
     repair: (ctx) => drawPickupArt(ctx, 'repair', 1.2, 0),
     tires: (ctx) => drawPickupArt(ctx, 'tires', 1.2, 2),
+    'mystery crate': (ctx) => drawPickupArt(ctx, 'mystery', 1.2, 1),
     'a mine that is arming': (ctx) => drawMineArt(ctx, { x: 5, y: 6, age: MINE_ARM / 2 }, 3),
     'a mine that is armed': (ctx) => drawMineArt(ctx, { x: 5, y: 6, age: MINE_ARM * 3 }, 3),
     bomb: (ctx) => drawBombArt(ctx, { x: -3, y: 9, age: 0.8 }),
     oil: (ctx) => drawOilArt(ctx, { x: 10, y: 10, age: 0.1, life: 2, radius: 58, id: 4 }),
     'boost strip': (ctx) => drawPad(ctx, pad('boost'), 2),
     ramp: (ctx) => drawPad(ctx, pad('ramp'), 2),
+    'a patch of mud': (ctx) => drawPad(ctx, pad('mud'), 2),
+    'a patch of ice': (ctx) => drawPad(ctx, pad('ice'), 2),
   };
 
   for (const [name, paint] of Object.entries(painters)) {

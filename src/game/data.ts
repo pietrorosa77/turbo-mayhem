@@ -546,6 +546,8 @@ export const REPAIR_STEP = 0.25;
 export const MIN_CONDITION = 0.25;
 /** Seconds the all-terrain tires power-up lasts: for that long the ground slows a car down nowhere. */
 export const ALL_TERRAIN_TIME = 12;
+/** A car on a patch of ice keeps this share of the grip of the road, whatever tires it has: steering and braking hardly bite. (Mud needs no number: it works as rough ground does.) */
+export const ICE_GRIP = 0.38;
 
 /* ---------------------------------------------------------------- equipment */
 
