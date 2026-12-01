@@ -2,17 +2,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveFeatures } from '../src/core/features';
 import { DEFAULT_SETTINGS, loadSettings } from '../src/core/storage';
 import {
+  DEFAULT_STEER_LEVEL,
   HOLD_BUTTONS,
-  STEER_FULL,
+  STEER_LEVELS,
   TouchInput,
   controlAt,
+  steerLevel,
   steerValue,
+  stepSteerLevel,
   touchHudScale,
   touchLayout,
   touchWanted,
   touchZoom,
   type HoldButton,
   type Rect,
+  type SteerLevel,
   type TapButton,
   type TouchLayout,
   type TouchWants,
@@ -181,28 +185,94 @@ describe('which control a finger is on', () => {
 describe('how far a thumb has turned the wheels', () => {
   const strip: Rect = { x: 14, y: 280, w: 294, h: 90 };
   const mid = strip.x + strip.w / 2;
+  const half = strip.w / 2;
 
-  it('is nothing in the middle, and as much as there is at the ends', () => {
-    expect(steerValue(strip, mid)).toBe(0);
-    expect(steerValue(strip, mid + 2)).toBe(0);
-    const full = (strip.w / 2) * STEER_FULL;
-    expect(steerValue(strip, mid + full)).toBeCloseTo(1, 5);
-    expect(steerValue(strip, mid - full)).toBeCloseTo(-1, 5);
+  /** The bar as it was before it had levels, in proportion to the thumb: full lock at 72% of the way to the end, a small dead middle. */
+  const asItFirstWas = (x: number): number => {
+    const v = (x - mid) / (half * 0.72);
+    const a = Math.abs(v);
+    return a < 0.06 ? 0 : Math.sign(v) * Math.min(1, (a - 0.06) / (1 - 0.06));
+  };
+
+  it('is nothing in the middle, and as much as there is at the ends of the strip, at every level', () => {
+    for (const level of STEER_LEVELS) {
+      expect(steerValue(strip, mid, level), `${level}`).toBe(0);
+      expect(steerValue(strip, mid + 2, level), `${level}`).toBe(0);
+      // Full lock is within the strip itself: a thumb that goes to the end of it has everything the wheels can turn.
+      expect(steerValue(strip, strip.x + strip.w, level), `${level}`).toBeCloseTo(1, 5);
+      expect(steerValue(strip, strip.x, level), `${level}`).toBeCloseTo(-1, 5);
+    }
   });
 
   it('never goes past the ends, off the strip either way', () => {
-    expect(steerValue(strip, 0)).toBe(-1);
-    expect(steerValue(strip, 2000)).toBe(1);
+    for (const level of STEER_LEVELS) {
+      expect(steerValue(strip, 0, level)).toBe(-1);
+      expect(steerValue(strip, 2000, level)).toBe(1);
+    }
   });
 
   it('is the same to the left as to the right, and grows with the thumb', () => {
-    let last = 0;
-    for (let d = 0; d <= 100; d += 5) {
-      const right = steerValue(strip, mid + d);
-      expect(steerValue(strip, mid - d)).toBeCloseTo(-right, 10);
-      expect(right).toBeGreaterThanOrEqual(last);
-      last = right;
+    for (const level of STEER_LEVELS) {
+      let last = 0;
+      for (let d = 0; d <= 160; d += 5) {
+        const right = steerValue(strip, mid + d, level);
+        expect(steerValue(strip, mid - d, level)).toBeCloseTo(-right, 10);
+        expect(right, `level ${level} at ${d}`).toBeGreaterThanOrEqual(last);
+        last = right;
+      }
     }
+  });
+
+  it('has five levels, and each steers less than the one above it for the same place of the thumb', () => {
+    expect(STEER_LEVELS).toEqual([1, 2, 3, 4, 5]);
+    for (let d = 5; d <= half; d += 5) {
+      for (const level of [1, 2, 3, 4] as const) {
+        const above = (level + 1) as SteerLevel;
+        expect(steerValue(strip, mid + d, level), `level ${level} against ${above} at ${d}`).toBeLessThanOrEqual(steerValue(strip, mid + d, above));
+      }
+    }
+  });
+
+  it('keeps the quickest level exactly as the bar first was, which is the way back for anybody who liked it', () => {
+    for (let x = strip.x - 20; x <= strip.x + strip.w + 20; x += 1) expect(steerValue(strip, x, 5), `${x}`).toBeCloseTo(asItFirstWas(x), 12);
+  });
+
+  it('starts at the middle level, a bit gentler than the bar first was where a thumb mostly is, and not so much as to be dull', () => {
+    expect(DEFAULT_STEER_LEVEL).toBe(3);
+    expect(steerValue(strip, mid + 60)).toBe(steerValue(strip, mid + 60, 3));
+    for (let d = 40; d <= 85; d += 5) {
+      const share = steerValue(strip, mid + d, 3) / steerValue(strip, mid + d, 5);
+      expect(share, `${d}`).toBeGreaterThan(0.65);
+      expect(share, `${d}`).toBeLessThan(0.85);
+    }
+  });
+
+  it('has a gentlest level that takes a long slide of the thumb for a little steering, and still reaches all of it', () => {
+    // A thumb a third of the way to the end of the strip: the gentlest level turns the wheels about half as much as the quickest.
+    const third = mid + half / 3;
+    expect(steerValue(strip, third, 5)).toBeGreaterThan(0.3);
+    expect(steerValue(strip, third, 1)).toBeLessThan(steerValue(strip, third, 5) * 0.6);
+    expect(steerValue(strip, strip.x + strip.w - 1, 1)).toBeGreaterThan(0.95);
+  });
+
+  it('reads a level from what was saved: a whole number from 1 to 5, and the middle level for anything else', () => {
+    for (const level of STEER_LEVELS) expect(steerLevel(level)).toBe(level);
+    for (const junk of [0, 6, -1, 2.5, NaN, Infinity, '3', null, undefined, true, {}, []]) expect(steerLevel(junk), String(junk)).toBe(3);
+    // A level that is not one does not break the bar either.
+    expect(steerValue(strip, mid + 60, 9 as SteerLevel)).toBe(steerValue(strip, mid + 60, 3));
+  });
+
+  it('steps by a tap round the circle, and by the arrows to the ends and no further', () => {
+    expect(stepSteerLevel(3, 1, true)).toBe(4);
+    expect(stepSteerLevel(5, 1, true)).toBe(1);
+    expect(stepSteerLevel(1, -1, true)).toBe(5);
+    expect(stepSteerLevel(2, -1, false)).toBe(1);
+    expect(stepSteerLevel(1, -1, false)).toBe(1);
+    expect(stepSteerLevel(5, 1, false)).toBe(5);
+    // A step is one step, whatever the number that asks for it, and no step is none.
+    expect(stepSteerLevel(3, 7, false)).toBe(4);
+    expect(stepSteerLevel(3, -7, true)).toBe(2);
+    expect(stepSteerLevel(3, 0, true)).toBe(3);
   });
 });
 
@@ -259,6 +329,22 @@ describe('the fingers on the screen', () => {
     expect(t.input.steer()).toBeNull();
     expect(t.input.fingerX()).toBeNull();
     expect(t.input.pressed('steer')).toBe(false);
+  });
+
+  it('reads the strip as gently as it is told to, and as the middle level when it is not told', () => {
+    const t = setup();
+    const s = t.layout.steer;
+    t.input.down(1, s.x + s.w / 2 + 60, s.y + s.h / 2);
+    expect(t.input.steer()).toBe(t.input.steer(3));
+    expect(t.input.steer(1)!).toBeLessThan(t.input.steer(2)!);
+    expect(t.input.steer(2)!).toBeLessThan(t.input.steer(3)!);
+    expect(t.input.steer(3)!).toBeLessThan(t.input.steer(4)!);
+    expect(t.input.steer(4)!).toBeLessThan(t.input.steer(5)!);
+    // The same finger on the same place, whatever the level, is still nothing in the middle and nothing when it is lifted.
+    t.input.move(1, s.x + s.w / 2, s.y + s.h / 2);
+    for (const level of STEER_LEVELS) expect(t.input.steer(level)).toBe(0);
+    t.input.up(1);
+    for (const level of STEER_LEVELS) expect(t.input.steer(level)).toBeNull();
   });
 
   it('keeps steering with the first finger when a second comes down on the strip, and does not let the second take over', () => {
@@ -377,6 +463,17 @@ describe('the touch setting and its kill switch', () => {
     // Settings saved before there was touch have none to read, and are as they were.
     data.set('turbo-mayhem-settings', JSON.stringify({ sound: false }));
     expect(loadSettings()).toEqual({ ...DEFAULT_SETTINGS, sound: false });
+  });
+
+  it('keeps the steering level: the middle one to begin with, a whole number from 1 to 5 as it was saved, and the middle one again for anything else', () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) });
+    expect(DEFAULT_SETTINGS.touchSteer).toBe(3);
+    expect(loadSettings().touchSteer).toBe(3);
+    for (const [stored, expected] of [[1, 1], [2, 2], [4, 4], [5, 5], [0, 3], [6, 3], [2.5, 3], ['4', 3], [null, 3], [true, 3]] as const) {
+      data.set('turbo-mayhem-settings', JSON.stringify({ touchSteer: stored }));
+      expect(loadSettings().touchSteer, String(stored)).toBe(expected);
+    }
   });
 
   it('has a kill switch, which ?safe throws as well', () => {

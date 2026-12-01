@@ -22,7 +22,7 @@ import {
 } from '../game/data';
 import { BUDGET_CHOICES, LAP_CHOICES, MIN_CARS, TARGET_CHOICES, THEME_CHOICES, WRECK_RULES, type ThemeChoice, type WreckRule } from '../game/modes';
 import { defaultBindings, sanitizeBindings, type KeyBindings } from './keymap';
-import type { TouchSetting } from './touch';
+import { DEFAULT_STEER_LEVEL, steerLevel, type SteerLevel, type TouchSetting } from './touch';
 
 const SAVE_KEY = 'turbo-mayhem-save';
 /**
@@ -66,6 +66,8 @@ export interface Settings {
   night: boolean;
   /** Touch controls: on a screen whose main pointer is a finger (`auto`), always, or never. */
   touch: TouchSetting;
+  /** How far the car turns for a slide of the thumb on the steering bar, from 1 (gentle) to 5 (quick); only touch controls use it. */
+  touchSteer: SteerLevel;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -79,6 +81,7 @@ export const DEFAULT_SETTINGS: Settings = {
   rumble: true,
   night: false,
   touch: 'auto',
+  touchSteer: DEFAULT_STEER_LEVEL,
 };
 
 function read<T>(key: string): T | null {
@@ -326,6 +329,7 @@ export function loadSettings(): Settings {
   if (typeof settings.rumble !== 'boolean') settings.rumble = true;
   if (typeof settings.night !== 'boolean') settings.night = false;
   if (settings.touch !== 'auto' && settings.touch !== 'on' && settings.touch !== 'off') settings.touch = 'auto';
+  settings.touchSteer = steerLevel(settings.touchSteer);
   return settings;
 }
 

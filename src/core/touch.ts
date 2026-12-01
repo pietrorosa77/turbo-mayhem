@@ -147,18 +147,54 @@ export function controlAt(layout: TouchLayout, x: number, y: number): TouchId | 
   return null;
 }
 
-/** How far a thumb on the strip must go, as a share of half of it, to turn the wheels as far as they go. */
-export const STEER_FULL = 0.72;
-/** The middle of the strip that does not steer. */
+/**
+ * How far the car turns for a slide of the thumb, from 1 (gentle: it takes a long slide) to 5 (quick). The game bends what the bar
+ * gives it once more (`TUNING.steerExpo`), so a level is a way of reading the bar before that.
+ */
+export type SteerLevel = 1 | 2 | 3 | 4 | 5;
+export const STEER_LEVELS: readonly SteerLevel[] = [1, 2, 3, 4, 5];
+/** 5 is the bar as it first was, which was found too quick on a phone; the middle one is where it starts. */
+export const DEFAULT_STEER_LEVEL: SteerLevel = 3;
+
+interface SteerFeel {
+  /** How far the thumb goes for full lock, as a share of half the bar: 1 is the end of the bar. */
+  reach: number;
+  /** How much gentler the middle is than the ends: 1 answers in proportion to the thumb. */
+  curve: number;
+}
+
+/** Each level steers less than the one above it for the same place of the thumb: about 14% less a step, 28% less at the middle one, and half as much at the first. */
+const STEER_FEEL: Readonly<Record<SteerLevel, SteerFeel>> = {
+  1: { reach: 1, curve: 1.2 },
+  2: { reach: 1, curve: 1 },
+  3: { reach: 0.9, curve: 1 },
+  4: { reach: 0.8, curve: 1 },
+  5: { reach: 0.72, curve: 1 },
+};
+
+/** A level read from what was saved: a whole number from 1 to 5, and the usual one for anything else. */
+export function steerLevel(value: unknown): SteerLevel {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5 ? (value as SteerLevel) : DEFAULT_STEER_LEVEL;
+}
+
+/** The level a step away: the arrows stop at the ends, and a tap goes round (`wrap`). */
+export function stepSteerLevel(level: SteerLevel, dir: number, wrap: boolean): SteerLevel {
+  const n = STEER_LEVELS.length;
+  const to = level + Math.sign(dir);
+  return steerLevel(wrap ? ((to - 1 + n) % n) + 1 : Math.min(n, Math.max(1, to)));
+}
+
+/** The middle of the strip that does not steer, as a share of how far the thumb goes for full lock. */
 const STEER_DEAD = 0.06;
 
-/** From -1 (full left) to 1 (full right): where a finger is along the strip. */
-export function steerValue(strip: Rect, x: number): number {
+/** From -1 (full left) to 1 (full right): where a finger is along the strip, as the level says it is read. */
+export function steerValue(strip: Rect, x: number, level: SteerLevel = DEFAULT_STEER_LEVEL): number {
+  const feel = STEER_FEEL[steerLevel(level)];
   const half = strip.w / 2;
-  const v = (x - (strip.x + half)) / (half * STEER_FULL);
+  const v = (x - (strip.x + half)) / (half * feel.reach);
   const a = Math.abs(v);
   if (a < STEER_DEAD) return 0;
-  return Math.sign(v) * Math.min(1, (a - STEER_DEAD) / (1 - STEER_DEAD));
+  return Math.sign(v) * Math.pow(Math.min(1, (a - STEER_DEAD) / (1 - STEER_DEAD)), feel.curve);
 }
 
 /** Whether this screen is played by touch: not at all with the kill switch, always with `?touch`, and otherwise as the setting says (`auto` is a screen whose main pointer is a finger). */
@@ -249,11 +285,11 @@ export class TouchInput {
     return false;
   }
 
-  /** From -1 to 1 while a finger is on the strip, and null while none is. */
-  steer(): number | null {
+  /** From -1 to 1 while a finger is on the strip, and null while none is; `level` is how gently it is read (see `SteerLevel`). */
+  steer(level: SteerLevel = DEFAULT_STEER_LEVEL): number | null {
     const x = this.fingerX();
     const layout = this.host.layout();
-    return x === null || !layout ? null : steerValue(layout.steer, x);
+    return x === null || !layout ? null : steerValue(layout.steer, x, level);
   }
 
   /** Where the finger on the strip is, along the screen. */

@@ -2,6 +2,7 @@ import type { Action } from '../core/input';
 import { h } from './dom';
 import { fullscreenAvailable, inFullscreen, setFullscreen } from './fullscreen';
 import { Menu } from './menu';
+import { addSteeringRow } from './steeringRow';
 import type { AppApi, Screen } from './types';
 
 export function createPauseScreen(app: AppApi): Screen {
@@ -26,8 +27,9 @@ export function createPauseScreen(app: AppApi): Screen {
   // In practice the players can swap their weapons at any time.
   if (rules?.practice) add('CHANGE WEAPONS', () => app.openLoadout());
   add(rules?.practice ? 'RESTART PRACTICE' : 'RESTART RACE', () => app.restartRace());
-  // The keys and game pads are no business of a game played with fingers.
-  if (!app.touchOn()) add('CONTROLS', () => app.openControls());
+  // The keys and game pads are no business of a game played with fingers; what a thumb has to say is how gently the steering bar is read.
+  if (app.touchOn()) addSteeringRow(app, list, menu, { label: 'SENSITIVITY' });
+  else add('CONTROLS', () => app.openControls());
   add('TRACK GUIDE', () => app.openGuide());
 
   const toggle = (label: string, key: 'sound' | 'music' | 'aids' | 'night'): void => {
