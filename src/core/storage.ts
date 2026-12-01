@@ -61,6 +61,8 @@ export interface Settings {
   pads: (number | null)[];
   /** Whether game pads vibrate when the car is hit, wrecked or lights the nitro. */
   rumble: boolean;
+  /** Night mode: races are run in the dark, by headlights and street lamps. Only how a race looks: nothing in it changes. */
+  night: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -72,6 +74,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keys: defaultBindings(),
   pads: Array.from({ length: MAX_PLAYERS }, () => null),
   rumble: true,
+  night: false,
 };
 
 function read<T>(key: string): T | null {
@@ -317,6 +320,7 @@ export function loadSettings(): Settings {
   settings.keys = sanitizeBindings(saved.keys);
   settings.pads = sanitizePads(saved.pads);
   if (typeof settings.rumble !== 'boolean') settings.rumble = true;
+  if (typeof settings.night !== 'boolean') settings.night = false;
   return settings;
 }
 
