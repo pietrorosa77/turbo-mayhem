@@ -18,6 +18,9 @@ const INSPIRATIONS = [
   { name: 'ALL TERRAIN RACING', note: 'Racing on whatever the road throws at you' },
 ];
 
+/** Where the code lives: the roll shows it, and the SOURCE CODE button opens it. */
+const SOURCE_URL = 'https://github.com/pietrorosa77/turbo-mayhem';
+
 /** How far an arrow key moves the roll. */
 const NUDGE = 150;
 
@@ -32,7 +35,45 @@ export function createCreditsScreen(app: AppApi): Screen {
     app.closeOverlay();
   };
   const back = h('button', { class: 'btn', type: 'button' }, 'BACK');
-  menu.add({ el: back, onActivate: close });
+  const source = h('a', { class: 'btn', href: SOURCE_URL, target: '_blank', rel: 'noopener noreferrer' }, 'SOURCE CODE ↗');
+  // BACK and SOURCE CODE are one item of the menu, as CAREER and CREDITS are on the title screen (the arrows move the roll here, so
+  // up and down cannot pick between two items): left and right, or the mouse, say which of the two buttons is meant.
+  let choice = 0;
+  const choose = (to: number): void => {
+    choice = to;
+    back.classList.toggle('on', to === 0);
+    source.classList.toggle('on', to === 1);
+  };
+  choose(0);
+  back.addEventListener('mouseenter', () => choose(0));
+  source.addEventListener('mouseenter', () => choose(1));
+  back.addEventListener('click', () => choose(0));
+  // The row opens the page, the same for a key, a click and a pad; the link's own jump on top of that would open it twice. A middle
+  // click is not a click, so it keeps the browser's own way with a link.
+  source.addEventListener('click', (e) => {
+    e.preventDefault();
+    choose(1);
+  });
+  const row = h('div', { class: 'menu-row' }, back, source);
+  menu.add({
+    el: row,
+    onLeft: () => {
+      choose(0);
+      app.sfx('move');
+    },
+    onRight: () => {
+      choose(1);
+      app.sfx('move');
+    },
+    onActivate: () => {
+      if (choice === 0) {
+        close();
+        return;
+      }
+      app.sfx('select');
+      window.open(SOURCE_URL, '_blank', 'noopener,noreferrer');
+    },
+  });
 
   const section = (kicker: string, ...children: (HTMLElement | null)[]): HTMLElement =>
     h('section', { class: 'credits-block' }, h('div', { class: 'credits-kicker' }, kicker), ...children);
@@ -62,6 +103,11 @@ export function createCreditsScreen(app: AppApi): Screen {
       'BUILT WITH',
       h('div', { class: 'credits-tech' }, 'TypeScript  ·  Vite  ·  HTML5 Canvas  ·  Web Audio'),
       h('p', { class: 'credits-lead' }, 'No game engine, no sprite sheets, no sound files.'),
+    ),
+    section(
+      'SOURCE CODE',
+      h('p', { class: 'credits-lead' }, 'read it, learn from it, fork it and make your own game'),
+      h('div', { class: 'credits-tech' }, SOURCE_URL.replace(/^https:\/\//, '')),
     ),
     section('THANK YOU FOR PLAYING', h('div', { class: 'credits-flag' }, '🏁')),
     h(
@@ -143,7 +189,12 @@ export function createCreditsScreen(app: AppApi): Screen {
     'div',
     { class: 'screen credits' },
     view,
-    h('div', { class: 'credits-foot' }, back, h('p', { class: 'hint' }, calm ? 'ESC to go back' : 'ESC to go back  ·  ↑ ↓, the wheel or a drag to move')),
+    h(
+      'div',
+      { class: 'credits-foot' },
+      row,
+      h('p', { class: 'hint' }, calm ? 'ESC to go back  ·  ← → pick a button' : 'ESC to go back  ·  ← → pick a button  ·  ↑ ↓, the wheel or a drag to move'),
+    ),
   );
 
   return {
