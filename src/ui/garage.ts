@@ -6,14 +6,17 @@ import {
   buyJump,
   buyNitro,
   buyOrUpgradeWeapon,
+  buyRepair,
   buyUpgrade,
   buyWheels,
   canMount,
   carOffer,
+  conditionOf,
   equipWeapon,
   jumpOffer,
   nitroOffer,
   raceLaps,
+  repairOffer,
   upgradeCost,
   weaponOffer,
   wheelsOffer,
@@ -99,6 +102,8 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
   const loadout = opts.loadout ?? false;
   const inRace = opts.inRace ?? false;
   const player = champ.players[index]!;
+  /** A hardcore season (and its kill switch is on): damage stays with the car, and repairs are sold here. */
+  const hardcore = champ.hardcore === true && app.features().hardcore && !rules;
   const many = champ.players.length > 1;
   const last = index >= (opts.lastPlayer ?? champ.players.length - 1);
   const menu = new Menu((k) => app.sfx(k));
@@ -155,7 +160,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
       statRow('ACCELERATION', `${Math.round(spec.accel)}`, spec.accel / 900),
       statRow('GRIP', `${Math.round(spec.grip)}`, spec.grip / 1700),
       statRow('CONTROL', control.toFixed(1), control / 10),
-      statRow('ARMOR', `${Math.round(spec.maxHp)} HP`, spec.maxHp / 400),
+      statRow('ARMOR', hardcore ? `${Math.round(spec.maxHp * conditionOf(player))} / ${Math.round(spec.maxHp)} HP` : `${Math.round(spec.maxHp)} HP`, (hardcore ? spec.maxHp * conditionOf(player) : spec.maxHp) / 400),
     );
     tipEl.textContent = control < 5.5 ? 'Fast but hard to keep on the road. Tires add grip, which is what keeps a quick car under control.' : '';
     tipEl.style.display = control < 5.5 ? '' : 'none';
@@ -194,6 +199,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     `${(track.length * 0.09 / 1000).toFixed(1)} km`,
     ...(rules?.mode === 'race' ? [`${rules.cars} cars`] : []),
     ...(rules?.mode === 'race' && rules.wrecks === 'out' ? ['wrecks are OUT'] : []),
+    ...(hardcore ? ['HARDCORE'] : []),
   ];
   const code = app.trackCode();
   const raceCard = h(
@@ -243,6 +249,50 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
       app.openControls(index);
     },
   });
+
+  if (!loadout && hardcore) {
+    list.append(h('h3', { class: 'section' }, 'WORKSHOP'));
+    const repairEffect = h('div', { class: 'row-effect' });
+    const repairLevel = h('div', { class: 'row-level' });
+    const repairPrice = h('div', { class: 'price' });
+    const repairRow = h(
+      'div',
+      { class: 'shop-row upgrade' },
+      h('img', { class: 'row-icon', src: upgradeIconUrl('armor', 56), alt: '' }),
+      h('div', { class: 'row-title' }, 'REPAIR', repairLevel),
+      repairEffect,
+      repairPrice,
+    );
+    list.append(repairRow);
+    menu.add({
+      el: repairRow,
+      onActivate: () => {
+        const offer = repairOffer(player);
+        if (offer.kind === 'sound') {
+          app.sfx('error');
+          toast('The car is as good as new');
+        } else if (buyRepair(player)) {
+          app.sfx('buy');
+          app.save();
+          toast(`Repaired: armor ${Math.round(conditionOf(player) * 100)}%`);
+          refreshAll();
+        } else {
+          app.sfx('error');
+          toast(`You need ${money(offer.cost - player.money)} more`);
+        }
+      },
+    });
+    refreshers.push(() => {
+      const have = conditionOf(player);
+      const full = Math.round(buildSpec(player.modelId, player.upgrades).maxHp);
+      clear(repairLevel);
+      repairLevel.append(pips(Math.round(have * 4), 4));
+      repairEffect.textContent = `Hardcore: damage stays with the car until it is repaired.  Armor ${Math.round(have * 100)}%  (${Math.round(full * have)} of ${full} HP)`;
+      const offer = repairOffer(player);
+      repairPrice.textContent = offer.kind === 'sound' ? 'AS NEW' : `+${Math.round((offer.to - have) * 100)}% · ${money(offer.cost)}`;
+      repairPrice.className = offer.kind === 'sound' ? 'price max' : player.money < offer.cost ? 'price cant' : 'price';
+    });
+  }
 
   if (!loadout) {
     list.append(h('h3', { class: 'section' }, 'CAR UPGRADES'));

@@ -125,6 +125,8 @@ export interface CarSetup {
   nitro?: number;
   /** Turbo jumps on board (at most MAX_JUMPS). */
   jumps?: number;
+  /** How much of its full armor the car starts with (1 for all of it): its condition. Only a hardcore championship starts a car damaged. */
+  condition?: number;
 }
 
 /**
@@ -236,6 +238,8 @@ export class Car {
   bestLap = Infinity;
   finished = false;
   finishTime = 0;
+  /** Armor share (0-1) at the moment the car crossed the line: what hits it on autopilot afterwards is not billed to the player. */
+  finishCondition?: number;
   finishPos = 0;
   position = 0;
   /** Set once the human's car crosses the line so the computer takes over. */
@@ -276,7 +280,7 @@ export class Car {
     this.nitroStart = this.nitro;
     this.jumps = clamp(Math.floor(setup.jumps ?? 0), 0, MAX_JUMPS);
     this.jumpsStart = this.jumps;
-    this.hp = spec.maxHp;
+    this.hp = spec.maxHp * clamp(setup.condition ?? 1, 0.05, 1);
     this.refillAmmo();
   }
 

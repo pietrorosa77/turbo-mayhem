@@ -26,7 +26,8 @@ export function createTitleScreen(app: AppApi): Screen {
   if (saved) {
     const done = saved.round >= saved.totalRaces;
     const who = saved.players.length > 1 ? `${saved.players.length} players` : money(saved.players[0]!.money);
-    addButton('CONTINUE', done ? 'Season complete' : `Race ${saved.round + 1} of ${saved.totalRaces}  ·  ${who}`, () => app.continueGame());
+    const where = done ? 'Season complete' : `Race ${saved.round + 1} of ${saved.totalRaces}  ·  ${who}`;
+    addButton('CONTINUE', saved.hardcore ? `${where}  ·  HARDCORE` : where, () => app.continueGame());
   }
   addButton('NEW CHAMPIONSHIP', null, () => app.openSetup('championship'));
   addButton('SINGLE RACE', 'one race on a track you pick', () => app.openSetup('race'));
@@ -134,6 +135,7 @@ export function createHelpScreen(app: AppApi): Screen {
             h('li', null, 'Spend your money in the garage on engine, tires, armor and better weapons. Your rivals earn prize money from every race too, and shop for the same things: the ones who finish well soon turn up with nitro, shields and turbo jumps.'),
             h('li', null, 'The garage also sells SPECIAL EQUIPMENT: NITRO canisters (up to 10) and TURBO JUMPS (up to 5) - what you do not use stays for the next race - and, for a fortune, ALL-TERRAIN WHEELS that grip everywhere for good.'),
             h('li', null, 'The DEALERSHIP in the garage swaps your car for any other of the twelve models for a flat $1,500: use the arrows on the CAR row, then ENTER. Your upgrades, weapons and equipment go across to the new car, but nothing is paid back for the old one.'),
+            h('li', null, 'Set DAMAGE to HARDCORE when you start a championship and the armor you finish a race with is the armor you start the next one with: the garage WORKSHOP repairs a quarter at a time, for money. The mechanics always leave you at least a quarter of your armor.'),
             h('li', null, 'The TURBO JUMP throws your car into the air for about a second. You fly over rivals, walls, mines and oil - and over the bend itself, if you aim well - but you cannot steer or brake up there and weapons can still hit you. Land on the road: the barrier pushes you back if you come down outside it.'),
             h('li', null, 'The MAGNETIC SHIELD fits any weapon slot. Fire it and for 4 to 5 seconds every weapon is stopped - bullets bounce off, even the plasma bolt - but bumping into cars and walls still hurts.'),
             h('li', null, 'The PLASMA CANNON destroys any car in one hit, but it has only a few shots and a long reload. The OIL SLICK spins out whoever drives through it.'),

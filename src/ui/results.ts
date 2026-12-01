@@ -93,6 +93,7 @@ export function createResultsScreen(app: AppApi, data: ResultsData): Screen {
     line('TOTAL EARNED', outcome.total, 'total'),
     line('Your cash', cash, 'balance'),
     h('p', { class: 'note' }, `+${outcome.points} championship points`),
+    ...(outcome.condition !== undefined ? [h('p', { class: 'note' }, `Hardcore: armor left ${Math.round(outcome.condition * 100)}%. Repairs are in the garage.`)] : []),
   ];
 
   /** The same, squeezed onto a small card so that four of them fit on one screen. */
@@ -111,7 +112,13 @@ export function createResultsScreen(app: AppApi, data: ResultsData): Screen {
             owner(i, player.name, player.color, placeText(outcome)),
             h('div', { class: 'pay-detail' }, summary(outcome)),
             line('TOTAL EARNED', outcome.total, 'total'),
-            h('div', { class: 'pay-foot' }, h('span', null, `Cash ${money(player.money)}`), h('span', null, `+${outcome.points} points`)),
+            h(
+              'div',
+              { class: 'pay-foot' },
+              h('span', null, `Cash ${money(player.money)}`),
+              outcome.condition !== undefined ? h('span', null, `Armor ${Math.round(outcome.condition * 100)}%`) : null,
+              h('span', null, `+${outcome.points} points`),
+            ),
           );
         }),
       )

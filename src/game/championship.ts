@@ -13,6 +13,7 @@ import {
   MAX_JUMPS,
   MAX_PLAYERS,
   MAX_NITRO,
+  MIN_CONDITION,
   START_MONEY,
   THEME_ORDER,
   pointsFor,
@@ -26,6 +27,7 @@ import {
 import { Race, type RaceResultEntry } from './race';
 import type { RaceRules } from './modes';
 import { rivalGarage } from './rivals';
+import { conditionOf } from './shop';
 import type { Track } from './track';
 import { TRACK_SCALE, generateTrack } from './trackgen';
 
@@ -51,6 +53,12 @@ export interface PlayerProfile {
   nitro: number;
   /** Turbo jumps in the boot, 0 to MAX_JUMPS. */
   jumps: number;
+  /**
+   * How much of its full armor the car has between races, from 0 to 1: its condition. Only a hardcore championship
+   * (`Championship.hardcore`) keeps damage from one race to the next; everywhere else this is missing and the car is as good
+   * as new every time.
+   */
+  condition?: number;
 }
 
 export interface DriverProfile {
@@ -73,6 +81,8 @@ export interface RaceOutcome {
   total: number;
   kills: number;
   finished: boolean;
+  /** The car's condition at the end of the race, as a share of its full armor (hardcore championships only). */
+  condition?: number;
 }
 
 /** What the race recorded of one car, for the standings and for the computer drivers' wallets (see `rivals.ts`). */
@@ -112,6 +122,8 @@ export interface Championship {
   drivers: DriverProfile[];
   points: number[];
   history: RaceSummary[];
+  /** The car's condition lasts from race to race and repairs cost money (see `PlayerProfile.condition`). Missing in every other kind of season. */
+  hardcore?: boolean;
 }
 
 export interface PlayerOptions {
@@ -126,6 +138,8 @@ export interface NewChampionshipOptions {
   difficulty: Difficulty;
   totalRaces: number;
   seed?: number;
+  /** A hardcore season: armor lasts from race to race and repairs cost money. */
+  hardcore?: boolean;
 }
 
 /** Names that two players picked alike get a number, so the results always say who is who. */
@@ -194,6 +208,7 @@ export function createChampionship(opts: NewChampionshipOptions): Championship {
     drivers,
     points: new Array<number>(FIELD_SIZE).fill(0),
     history: [],
+    ...(opts.hardcore ? { hardcore: true } : {}),
   };
 }
 
@@ -238,8 +253,8 @@ export function raceLaps(track: Track, rules: RaceRules | null = null): number {
 
 const PLAYER_AUTOPILOT: AIProfile = { skill: 0.9, aggression: 0.5, laneBias: 0, speedMul: 0.99 };
 
-/** The car of the player at `index` (0 is the first player). */
-export function playerSetup(champ: Championship, index = 0): CarSetup {
+/** The car of the player at `index` (0 is the first player). `damaged` starts it with the armor it has left from the last race. */
+export function playerSetup(champ: Championship, index = 0, damaged = false): CarSetup {
   const p = champ.players[index]!;
   return {
     index,
@@ -255,6 +270,7 @@ export function playerSetup(champ: Championship, index = 0): CarSetup {
     wheels: p.wheels,
     nitro: p.nitro,
     jumps: p.jumps,
+    ...(damaged ? { condition: conditionOf(p) } : {}),
     human: true,
     ai: PLAYER_AUTOPILOT,
   };
@@ -305,12 +321,16 @@ export interface RaceOptions {
   rules?: RaceRules | null;
   /** Boost strips and ramps on the straights (on unless this says otherwise). */
   pads?: boolean;
+  /** Armor that lasts from race to race in a hardcore championship (on unless this says otherwise: the kill switch of the option). */
+  damage?: boolean;
 }
 
 export function createRace(champ: Championship, track: Track, opts: RaceOptions = {}): Race {
   const rules = opts.rules ?? null;
   const practice = rules?.practice ?? null;
-  const players = champ.players.map((_, i) => playerSetup(champ, i));
+  // Only a race of a hardcore championship starts the cars as the last race left them.
+  const damaged = champ.hardcore === true && !rules && !opts.attract && (opts.damage ?? true);
+  const players = champ.players.map((_, i) => playerSetup(champ, i, damaged));
   if (opts.attract) for (const p of players) p.human = false;
   // A single race or a practice session may have fewer cars than the grid has places: the people come first, then as many
   // computer drivers as it takes (none at all in a race between people only).
@@ -342,28 +362,36 @@ export {
   buyJump,
   buyNitro,
   buyOrUpgradeWeapon,
+  buyRepair,
   buyUpgrade,
   buyWheels,
   canMount,
   carOffer,
+  conditionOf,
   equipWeapon,
   jumpOffer,
   nitroOffer,
+  repairOffer,
   upgradeCost,
   weaponOffer,
   wheelsOffer,
   type CarOffer,
   type JumpOffer,
   type NitroOffer,
+  type RepairOffer,
   type WeaponOffer,
   type WheelsOffer,
 } from './shop';
 
 /* ------------------------------------------------------------------ results */
 
-/** Scores a finished race: points for everybody, prize money for each human. Returns what each human earned. */
-export function recordRace(champ: Championship, results: RaceResultEntry[], track: Track, laps: number): RaceOutcome[] {
+/**
+ * Scores a finished race: points for everybody, prize money for each human. Returns what each human earned. In a hardcore
+ * championship the armor the cars have left is kept for the next race (`keepDamage` is the kill switch of that option).
+ */
+export function recordRace(champ: Championship, results: RaceResultEntry[], track: Track, laps: number, keepDamage = true): RaceOutcome[] {
   const round = champ.round;
+  const hardcore = champ.hardcore === true && keepDamage;
   for (const r of results) champ.points[r.car] = (champ.points[r.car] ?? 0) + pointsFor(r.position);
 
   const outcomes = champ.players.map((player, index) => {
@@ -385,6 +413,11 @@ export function recordRace(champ: Championship, results: RaceResultEntry[], trac
     // What is left in the boot carries over to the next race.
     player.nitro = clamp(Math.floor(mine.nitroLeft), 0, MAX_NITRO);
     player.jumps = clamp(Math.floor(mine.jumpsLeft), 0, MAX_JUMPS);
+    // In a hardcore season so does the damage, down to what the mechanics can always get going again.
+    if (hardcore) {
+      player.condition = clamp(mine.conditionLeft ?? 1, MIN_CONDITION, 1);
+      outcome.condition = player.condition;
+    }
     // The secret names keep the boot full as well.
     applyCheat(player, false);
     return outcome;

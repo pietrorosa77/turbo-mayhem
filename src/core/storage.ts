@@ -105,7 +105,9 @@ function isPlayer(p: unknown): boolean {
     WEAPONS[p.mine as WeaponId].mounts.includes('mine') &&
     typeof p.wheels === 'boolean' &&
     isLevel(p.nitro, MAX_NITRO) &&
-    isLevel(p.jumps, MAX_JUMPS)
+    isLevel(p.jumps, MAX_JUMPS) &&
+    // Only a hardcore season has any: how much of its armor the car has, between none and all of it.
+    (p.condition === undefined || (isNum(p.condition) && p.condition >= 0 && p.condition <= 1))
   );
 }
 
@@ -122,7 +124,7 @@ function isDriver(d: unknown): boolean {
 const OUTCOME_FIELDS = ['position', 'points', 'prize', 'cash', 'fastestBonus', 'total', 'kills'];
 
 function isOutcome(o: unknown): boolean {
-  return isObj(o) && OUTCOME_FIELDS.every((k) => isNum(o[k]));
+  return isObj(o) && OUTCOME_FIELDS.every((k) => isNum(o[k])) && isOptionalNum(o.condition);
 }
 
 /**
@@ -161,6 +163,7 @@ export function isChampionship(value: unknown): value is Championship {
     Number.isInteger(c.round) &&
     c.round >= 0 &&
     c.round <= c.totalRaces &&
+    (c.hardcore === undefined || typeof c.hardcore === 'boolean') &&
     c.players.every(isPlayer) &&
     Array.isArray(c.drivers) &&
     c.drivers.length === FIELD_SIZE - humans &&
