@@ -22,7 +22,7 @@ export interface OilThing extends GroundThing {
 
 /** The colour a pickup glows with, and a crate is painted in. */
 export function pickupColor(kind: PickupKind): string {
-  return kind === 'cash' ? '#ffd23f' : kind === 'ammo' ? '#4cc3ff' : kind === 'tires' ? SPECIAL_RIM_COLOR : '#4cff8a';
+  return kind === 'cash' ? '#ffd23f' : kind === 'ammo' ? '#4cc3ff' : kind === 'tires' ? SPECIAL_RIM_COLOR : kind === 'mystery' ? '#ff6bdc' : '#4cff8a';
 }
 
 /**
@@ -56,6 +56,8 @@ export function drawPickupArt(ctx: CanvasRenderingContext2D, kind: PickupKind, t
     for (const x of [-6, 0, 6]) ctx.fillRect(x - 1.6, -7, 3.2, 14);
   } else if (kind === 'tires') {
     drawTireArt(ctx, time);
+  } else if (kind === 'mystery') {
+    drawMysteryArt(ctx, time);
   } else {
     ctx.beginPath();
     ctx.arc(0, 0, 13, 0, Math.PI * 2);
@@ -68,6 +70,39 @@ export function drawPickupArt(ctx: CanvasRenderingContext2D, kind: PickupKind, t
     ctx.fillText(kind === 'cash' ? '$' : '+', 0, 1);
   }
   ctx.restore();
+}
+
+/** A pink diamond with a question mark on it, and a few sparkles that circle it. */
+function drawMysteryArt(ctx: CanvasRenderingContext2D, time: number): void {
+  const TAU = Math.PI * 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -17);
+  ctx.lineTo(15, 0);
+  ctx.lineTo(0, 17);
+  ctx.lineTo(-15, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // The lit side of the crate.
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+  ctx.beginPath();
+  ctx.moveTo(0, -17);
+  ctx.lineTo(15, 0);
+  ctx.lineTo(0, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#4a0f3d';
+  ctx.font = `900 20px "Segoe UI", Arial, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('?', 0, 1);
+  ctx.fillStyle = '#ffe6f8';
+  for (let i = 0; i < 3; i++) {
+    const a = time * 2.2 + (i / 3) * TAU;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * 22, Math.sin(a) * 22, 1.8, 0, TAU);
+    ctx.fill();
+  }
 }
 
 /** The tire power-up, seen from above and turning slowly: black rubber with a tread, a steel rim and four bolts. */

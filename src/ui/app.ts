@@ -588,7 +588,7 @@ export class App implements AppApi {
     const track = this.track ?? buildTrack(champ, champ.round, this.raceRules?.theme);
     this.track = track;
     this.disposeView();
-    const race = createRace(champ, track, { assist: this.cfg.aids, rules: this.raceRules, damage: this.flags.hardcore });
+    const race = createRace(champ, track, { assist: this.cfg.aids, rules: this.raceRules, damage: this.flags.hardcore, mystery: this.flags.mystery, hazards: this.flags.hazards });
     this.view = new RaceView(race, {
       audio: this.audio,
       hud: true,

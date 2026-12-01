@@ -163,6 +163,26 @@ export class Effects {
         }
         break;
       }
+      case 'mystery': {
+        // A flash where the crate was, a pink ring and a fountain of sparks.
+        this.spawn('flash', e.x, e.y, 0, 0, 0.18, 24, -100, '#ffd9f4', 0.9);
+        this.spawn('ring', e.x, e.y, 0, 0, 0.5, 8, 110, '#ff6bdc', 0.9);
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * TAU;
+          this.spawn('spark', e.x, e.y, Math.cos(a) * 170, Math.sin(a) * 170, 0.4, 2, 0, i % 2 ? '#ff6bdc' : '#ffe6f8', 1, 3);
+        }
+        break;
+      }
+      case 'patch':
+        if (e.kind === 'ice') {
+          // A glitter of frost where the tires touch the ice.
+          this.spawn('ring', e.x, e.y, 0, 0, 0.35, 6, 70, '#d8f3ff', 0.7);
+          for (let i = 0; i < 7; i++) this.spawn('spark', e.x, e.y, rnd(-130, 130), rnd(-130, 130), rnd(0.2, 0.45), 2, 0, i % 2 ? '#e6fbff' : '#9fdcff', 1, 2);
+        } else {
+          // A splash of mud thrown up.
+          for (let i = 0; i < 9; i++) this.spawn('dust', e.x, e.y, rnd(-110, 110), rnd(-110, 110), rnd(0.4, 0.8), 5, 14, '#6b4a2b', 0.75);
+        }
+        break;
       case 'respawn':
         this.spawn('ring', e.x, e.y, 0, 0, 0.6, 14, 120, '#ffffff', 0.8);
         break;

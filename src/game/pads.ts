@@ -1,12 +1,17 @@
+import { clamp } from '../core/math';
 import { Rng, hashInts } from '../core/rng';
 import { JUMP_BOOST, JUMP_TIME } from './data';
 import { TrackPoint, type Track } from './track';
 
 /**
  * Things painted on the road that a car drives over: a BOOST strip gives a short burst of speed (a burning canister of
- * nitro that costs nothing) and a RAMP throws the car into a jump (a turbo jump that costs nothing).
+ * nitro that costs nothing) and a RAMP throws the car into a jump (a turbo jump that costs nothing). A race with hazards
+ * also has patches of MUD and ICE: they go off at nothing, they work on a car for as long as it is on them.
  */
-export type PadKind = 'boost' | 'ramp';
+export type PadKind = 'boost' | 'ramp' | 'mud' | 'ice';
+
+/** The patches: mud drags a car down as rough ground does, ice takes its grip away. */
+export type PatchKind = 'mud' | 'ice';
 
 export interface Pad {
   kind: PadKind;
@@ -21,6 +26,12 @@ export interface Pad {
   halfLength: number;
   halfWidth: number;
 }
+
+/** A pad that is a patch of mud or ice. */
+export type Patch = Pad & { kind: PatchKind };
+
+/** Whether a pad is a patch of mud or ice, which works on whoever is on it, and not a pad that goes off. */
+export const isPatch = (pad: Pad): pad is Patch => pad.kind === 'mud' || pad.kind === 'ice';
 
 /** Seconds a boost strip lights the nitro for (the last of it fades, like a canister's). */
 export const BOOST_TIME = 1.5;
@@ -43,6 +54,12 @@ const SPACING = 900;
 const MAX_BOOSTS = 3;
 const MAX_RAMPS = 1;
 const SCAN_STEP = 20;
+/** A patch has this much straight road after its middle (a car that slid needs room to straighten out) and this much before it. */
+const PATCH_RUNWAY = 620;
+const PATCH_LEAD = 170;
+/** Clear road between a patch and the pad or patch next to it. */
+const PATCH_GAP = 250;
+const MAX_PATCHES = 2;
 
 /** The farthest a jump at `speed` takes a car along the road. */
 export const jumpReach = (speed: number): number => speed * JUMP_BOOST * JUMP_TIME;
@@ -108,12 +125,59 @@ export function placePads(track: Track, seed: number): Pad[] {
   return pads.sort((a, b) => a.s - b.s);
 }
 
-/** Whether a car at (x, y) going (vx, vy) is on the pad and driving along it, fast enough to set it off. */
-export function onPad(pad: Pad, x: number, y: number, vx: number, vy: number): boolean {
+/**
+ * Where the patches of mud and ice go: one or two on the straights of a track, on one half of the road so that there is always
+ * a clean way past, with straight road after them to get the car back in hand and clear of the pads. Ice is the thing of an
+ * arctic track and mud of the others (each turns up on the other's now and then). Its own draws leave the pads where they are,
+ * and the same track and seed always give the same patches.
+ */
+export function placePatches(track: Track, seed: number, pads: readonly Pad[]): Pad[] {
+  const rng = new Rng(hashInts(seed, 0x7a7c));
+  const wanted = clamp(Math.round(track.length / 5500), 1, MAX_PATCHES);
+  const iceShare = track.theme === 'arctic' ? 0.75 : 0.2;
+  const point = new TrackPoint();
+  const patches: Pad[] = [];
+  for (const run of rng.shuffle(straights(track))) {
+    if (patches.length >= wanted) break;
+    const from = run.start + PATCH_LEAD;
+    const to = run.end - PATCH_RUNWAY;
+    if (to < from) continue;
+    const ice = rng.chance(iceShare);
+    const halfLength = ice ? rng.range(110, 150) : rng.range(80, 105);
+    const s = rng.range(from, to);
+    if ([...pads, ...patches].some((p) => track.arcDistance(p.s, s) < p.halfLength + halfLength + PATCH_GAP)) continue;
+    track.pointAt(s, point);
+    const halfWidth = point.hw * rng.range(0.4, 0.5);
+    const lateral = rng.sign() * point.hw * rng.range(0.42, 0.55);
+    patches.push({
+      kind: ice ? 'ice' : 'mud',
+      x: point.x + point.nx * lateral,
+      y: point.y + point.ny * lateral,
+      angle: point.angle,
+      s,
+      halfLength,
+      halfWidth,
+    });
+  }
+  return patches.sort((a, b) => a.s - b.s);
+}
+
+/** Whether (x, y) lies on the pad. */
+function lies(pad: Pad, x: number, y: number): boolean {
   const c = Math.cos(pad.angle);
   const s = Math.sin(pad.angle);
   const dx = x - pad.x;
   const dy = y - pad.y;
-  if (Math.abs(dx * c + dy * s) > pad.halfLength || Math.abs(-dx * s + dy * c) > pad.halfWidth) return false;
-  return vx * c + vy * s >= MIN_PAD_SPEED;
+  return Math.abs(dx * c + dy * s) <= pad.halfLength && Math.abs(-dx * s + dy * c) <= pad.halfWidth;
+}
+
+/** Whether a car at (x, y) going (vx, vy) is on the pad and driving along it, fast enough to set it off. */
+export function onPad(pad: Pad, x: number, y: number, vx: number, vy: number): boolean {
+  if (!lies(pad, x, y)) return false;
+  return vx * Math.cos(pad.angle) + vy * Math.sin(pad.angle) >= MIN_PAD_SPEED;
+}
+
+/** Whether a car at (x, y) is on a patch: from any direction at any speed. */
+export function onPatch(pad: Pad, x: number, y: number): boolean {
+  return lies(pad, x, y);
 }

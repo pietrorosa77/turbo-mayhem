@@ -6,7 +6,7 @@ import type { HumanDriver, Pickup, Projectile, Race, RaceEvent } from '../game/r
 import { TrackPoint } from '../game/track';
 import { drawMounts, type Mounts } from './carMounts';
 import { Effects } from './effects';
-import { TIRE_COLOR, drawHud, drawHudBanner, drawSpare, formatTime, type Banner, type FeedItem, type HudKeys, type HudMode, type HudState } from './hud';
+import { SHIELD_COLOR, TIRE_COLOR, drawHud, drawHudBanner, drawSpare, formatTime, type Banner, type FeedItem, type HudKeys, type HudMode, type HudState } from './hud';
 import { HudLayer } from './hudLayer';
 import { splitLayout, viewScale, type Rect } from './layout';
 import { drawPad } from './padArt';
@@ -533,6 +533,45 @@ export class RaceView {
         }
         break;
       }
+      case 'mystery': {
+        const vp = this.viewFor(e.car);
+        if (!vp) break;
+        switch (e.prize) {
+          case 'shield':
+            a?.play('shield');
+            this.say(vp, `MYSTERY: MAGNETIC SHIELD  ${e.amount}s`, SHIELD_COLOR, 2.8);
+            break;
+          case 'turbo':
+            a?.play('nitro', { volume: 0.8 });
+            this.say(vp, `MYSTERY: FREE TURBO  ${e.amount}s`, '#ffb347', 2.8);
+            break;
+          case 'repair':
+            a?.play('repair');
+            this.say(vp, `MYSTERY: ARMOR +${Math.round(e.amount * 100)}%`, '#7dff9a', 2.8);
+            break;
+          case 'ammo':
+            a?.play('ammo');
+            this.say(vp, 'MYSTERY: FULL MAGAZINES', '#7ad7ff', 2.8);
+            break;
+          default:
+            a?.play('cash');
+            this.say(vp, `MYSTERY: +$${e.amount}`, '#ffd23f', 2.8);
+        }
+        break;
+      }
+      case 'patch': {
+        const vp = this.viewFor(e.car);
+        if (!vp) break;
+        const car = cars[e.car]!;
+        if (e.kind === 'ice') {
+          a?.play('spin', { volume: 0.7 });
+          this.say(vp, 'ICE!  NO GRIP', '#bfeaff', 1.8);
+        } else {
+          a?.play('land', { volume: 0.5 });
+          this.say(vp, car.wheels || car.terrain > 0 ? 'MUD  YOUR TIRES COPE' : 'MUD!  SLOWED DOWN', '#d9a86c', 1.8);
+        }
+        break;
+      }
       case 'lap': {
         const vp = this.viewFor(e.car);
         if (!vp) break;
@@ -759,10 +798,10 @@ export class RaceView {
     return x > view.x0 - m && x < view.x1 + m && y > view.y0 - m && y < view.y1 + m;
   }
 
-  /** The boost strips and ramps on the road, under everything else that is painted there. */
+  /** The pads and patches on the road, under everything else that is painted there. */
   private drawPads(ctx: CanvasRenderingContext2D, view: ViewRect): void {
     for (const pad of this.race.pads) {
-      if (this.visible(view, pad.x, pad.y, 90)) drawPad(ctx, pad, this.time);
+      if (this.visible(view, pad.x, pad.y, pad.halfLength + 40)) drawPad(ctx, pad, this.time);
     }
   }
 

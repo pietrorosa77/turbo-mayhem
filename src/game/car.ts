@@ -1,6 +1,7 @@
 import { clamp } from '../core/math';
 import {
   CAR_MODELS,
+  ICE_GRIP,
   JUMP_BOOST,
   JUMP_MIN_SPEED,
   JUMP_TIME,
@@ -19,6 +20,7 @@ import {
   type WeaponId,
   type WeaponStats,
 } from './data';
+import type { PatchKind } from './pads';
 import { TrackLocation } from './track';
 import { TUNING } from './tuning';
 
@@ -225,6 +227,8 @@ export class Car {
   jumpKey = false;
   /** Seconds before the car can set off another pad: crossing one counts once. */
   padCool = 0;
+  /** The patch of mud or ice the car is on, which the race sets at every step (null on clean road). */
+  patch: PatchKind | null = null;
   lastHitBy = -1;
 
   loc = new TrackLocation();
@@ -393,10 +397,13 @@ export class Car {
 
     const spec = this.spec;
     const onRoad = this.loc.dist <= this.loc.hw + 3;
-    this.offroad = !onRoad && this.air <= 0;
+    // Mud is rough ground laid on the road, so it counts as off-road for the dust and the HUD, and the tires that cope with the grass cope with it.
+    const mud = this.patch === 'mud';
+    this.offroad = (!onRoad || mud) && this.air <= 0;
     // All-terrain tires and special wheels make every surface behave like the road. `offroad` stays true to the map, for the effects.
-    const firm = onRoad || this.terrain > 0 || this.wheels;
-    const surfGrip = firm ? surf.roadGrip : surf.offroadGrip;
+    const firm = (onRoad && !mud) || this.terrain > 0 || this.wheels;
+    // Ice takes the grip away from everybody, whatever they drive on.
+    const surfGrip = (firm ? surf.roadGrip : surf.offroadGrip) * (this.patch === 'ice' ? ICE_GRIP : 1);
     const extraDrag = firm ? 0 : surf.offroadDrag * spec.offroadFactor;
 
     this.cooldown.front = Math.max(0, this.cooldown.front - dt);
