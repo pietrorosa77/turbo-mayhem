@@ -860,16 +860,16 @@ The live game counts how many people come, with [GoatCounter](https://www.goatco
 - anything, until a site code is set: the repository ships with `COUNTER_CODE` empty;
 - a page that is not on one of the `COUNTED_HOSTS` (`pietrorosa77.github.io`): a fork, a copy of the game somewhere else, `npm run dev` and a page opened from a file never report to this site;
 - a visit with `?off=analytics` (or `?safe`) in the address: the kill switch, and so the way for anybody to opt out (the credits say so, where visits are counted);
-- a browser that a program drives (a test, a crawler);
+- a browser that says a program is driving it (`navigator.webdriver`, which Selenium, Playwright, Puppeteer and the like set); other robots can still be counted when GoatCounter does not recognise them on its side;
 - a page that is opened in a tab in the background, until the tab is shown.
 
 **Turning it on** (once, about a minute)
 
 1. Sign up at https://www.goatcounter.com/signup and choose a site code, for example `turbomayhem`. The dashboard is then at `https://turbomayhem.goatcounter.com`.
-2. Put the code in `COUNTER_CODE` in `src/core/analytics.ts` and push to `main`: the Pages workflow runs the tests and publishes it. Whoever forks the game and wants a counter of their own sets their own code and `COUNTED_HOSTS`.
-3. Open the game: the dashboard shows the visit within seconds. To keep your own visits out of the numbers use `?off=analytics`, or add your address to *Settings, Tracking, Ignore IPs* in the dashboard (see [the options](https://www.goatcounter.com/help/skip-dev); the `#toggle-goatcounter` trick belongs to GoatCounter's script, which the game does not load).
+2. Put the code in `COUNTER_CODE` in `src/core/analytics.ts` and push to `main`: the Pages workflow runs the tests and the build (which type-checks the code too) and publishes it. Whoever forks the game and wants a counter of their own sets their own code and `COUNTED_HOSTS`.
+3. Open the game **in a window with no ad blocker** (see below): the dashboard shows the visit within seconds. To keep your own visits out of the numbers use `?off=analytics`, or add your address to *Settings, Tracking, Ignore IPs* in the dashboard (see [the options](https://www.goatcounter.com/help/skip-dev); the `#toggle-goatcounter` trick belongs to GoatCounter's script, which the game does not load).
 
-**Reading it.** The dashboard shows the visits and the pageviews by day, where visitors came from, and their countries, browsers, systems and screen sizes. A visitor whose browser or ad blocker refuses the image is not counted, so the real numbers are a little higher.
+**Reading it.** The dashboard shows the visits and the pageviews by day, where visitors came from, and their countries, browsers, systems and screen sizes. **Ad blockers hide visitors:** uBlock Origin, AdGuard, Brave and others block `goatcounter.com` by default (it is on the EasyPrivacy list), and a visitor whose browser refuses the image is not counted at all. For an audience of gamers and programmers that can be a large share, so read the numbers as a floor, and try your own visit in a private window with the extensions off.
 
 **Taking it out.** Set `COUNTER_CODE` back to `''` and push, or revert the merge (see the releases above). `?off=analytics` takes it out of a single visit.
 

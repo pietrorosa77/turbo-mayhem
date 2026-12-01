@@ -118,7 +118,13 @@ export function createCreditsScreen(app: AppApi): Screen {
     ),
     // Said only where visits are counted: a fork, a local copy or a page with the switch off counts nothing.
     counted({ hostname: location.hostname }, gameCounter(app.features().analytics))
-      ? h('p', { class: 'credits-fine' }, 'Visits to this page are counted anonymously with GoatCounter: no cookies, no personal data. Add ?off=analytics to the address to opt out.')
+      ? h(
+          'p',
+          { class: 'credits-fine' },
+          'Visits to this page are counted with GoatCounter, which sets no cookies and stores nothing that identifies you. Add ',
+          h('span', { class: 'no-break' }, '?off=analytics'),
+          ' to the address to opt out.',
+        )
       : null,
     h('p', { class: 'credits-fine' }, '© 2026 Pietro Rosa'),
   );

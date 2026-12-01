@@ -66,6 +66,10 @@ describe('the address that reports a visit', () => {
     expect(referrer('https://www.google.com/search?q=turbo+mayhem&token=1#top')).toBe('https://www.google.com/search');
     expect(referrer('https://www.reddit.com/')).toBe('https://www.reddit.com/');
     expect(referrer('android-app://com.google.android.gm/')).toBe('android-app://com.google.android.gm/');
+    // A fragment on its own, a name and password, and a port: only the last of them is kept.
+    expect(referrer('https://example.com/a#secret')).toBe('https://example.com/a');
+    expect(referrer('https://user:pass@example.com/path?x=1')).toBe('https://example.com/path');
+    expect(referrer('http://localhost:8080/x?y=1#z')).toBe('http://localhost:8080/x');
     // Nothing is sent for nothing, or for what is not an address.
     expect(referrer('')).toBeNull();
     expect(referrer('not an address')).toBeNull();
@@ -99,10 +103,16 @@ describe('the address that reports a visit', () => {
     expect(counted({ hostname: HOST }, makeCounter())).toBe(true);
   });
 
-  it('is set up in the repository with a code that can be one or with none, and with hosts that are plain host names', () => {
+  it('is set up in the repository with a code that can be one or with none, and with hosts that are real sites, not this machine or an address', () => {
     expect(COUNTER_CODE === '' || isSiteCode(COUNTER_CODE), 'COUNTER_CODE').toBe(true);
     expect(COUNTED_HOSTS.length).toBeGreaterThan(0);
-    for (const host of COUNTED_HOSTS) expect(host).toMatch(/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/);
+    for (const host of COUNTED_HOSTS) {
+      expect(host).toMatch(/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/);
+      // Counting from a developer's machine, or from a fork run on a network, would put their visits in this site.
+      expect(host, host).toContain('.');
+      expect(host, host).not.toMatch(/^(?:localhost|\d+\.\d+\.\d+\.\d+)$/);
+      expect(host, host).not.toMatch(/\.localhost$/);
+    }
     expect(gameCounter(false).enabled).toBe(false);
     expect(gameCounter(true)).toEqual({ code: COUNTER_CODE, hosts: COUNTED_HOSTS, enabled: true });
   });
@@ -166,7 +176,8 @@ describe('the page of the browser', () => {
 
   it('is reported with its path and nothing of the query of the address, which holds the switches of the game', () => {
     const { images } = stubBrowser();
-    countVisit(browserPage(), makeCounter());
+    // A fixed random number: the address is then the same every time, and cannot happen to spell one of the words looked for below.
+    countVisit(browserPage(), makeCounter(), () => 0.5);
     expect(images).toHaveLength(1);
     const url = new URL(images[0]!.src);
     expect(url.searchParams.get('p')).toBe('/turbo-mayhem/');

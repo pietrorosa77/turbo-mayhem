@@ -8,11 +8,14 @@
  *
  * Nothing is counted until `COUNTER_CODE` is set, and then only on a page served from `COUNTED_HOSTS`, so a fork of the game, or a
  * copy of it somewhere else, never reports to this site. `?off=analytics` (or `?safe`) counts nothing either, and neither does a
- * browser that is driven by a program (a test, a crawler).
+ * browser that says a program is driving it (`navigator.webdriver`, which test tools set).
  */
 
-/** The GoatCounter site that counts the visits (`https://<code>.goatcounter.com`). Empty: nothing is counted. */
-export const COUNTER_CODE = '';
+/**
+ * The GoatCounter site that counts the visits (`https://<code>.goatcounter.com`). Empty: nothing is counted. It is typed as a string
+ * so that filling it in does not turn it into a literal type, which the tests would then refuse to compare with `''`.
+ */
+export const COUNTER_CODE: string = '';
 
 /** The only hosts whose pages are counted. */
 export const COUNTED_HOSTS: readonly string[] = ['pietrorosa77.github.io'];
