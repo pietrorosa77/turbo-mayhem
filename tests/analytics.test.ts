@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { COUNTED_HOSTS, COUNTER_CODE, browserPage, counted, countVisit, gameCounter, isSiteCode, visitUrl, type Counter, type Page } from '../src/core/analytics';
+import { COUNTED_HOSTS, COUNTER_CODE, GAME_EVENTS, browserPage, counted, countEvent, countVisit, eventUrl, eventsOnRaceEnd, eventsOnRaceStart, gameCounter, isSiteCode, visitUrl, type Counter, type GameEvent, type Page } from '../src/core/analytics';
 
 const HOST = 'pietrorosa77.github.io';
 
@@ -143,6 +143,102 @@ describe('reporting a visit', () => {
   });
 });
 
+describe('the address that reports what is played', () => {
+  const happened = (name: GameEvent, over: Partial<Page> = {}, counter: Counter = makeCounter(), random: () => number = () => 0.5): URL => {
+    const url = eventUrl(makePage(over), counter, name, random);
+    expect(url, name).not.toBeNull();
+    return new URL(url!);
+  };
+
+  it('is the image of the counter once more, as an event with a name, and with nothing of the page, the visitor or the game', () => {
+    const url = happened('race-started');
+    expect(url.origin).toBe('https://turbomayhem.goatcounter.com');
+    expect(url.pathname).toBe('/count');
+    expect(keys(url)).toEqual(['e', 'ns', 'p', 'rnd', 't']);
+    expect(url.searchParams.get('p')).toBe('race-started');
+    expect(url.searchParams.get('t')).toBe('Race started');
+    expect(url.searchParams.get('e')).toBe('true');
+  });
+
+  it('counts every time it happens, which a visit does not ask for: what is wanted is how many races there were, not how many people raced', () => {
+    expect(happened('race-finished').searchParams.get('ns')).toBe('true');
+    expect(counts().searchParams.has('ns')).toBe(false);
+    expect(counts().searchParams.has('e')).toBe(false);
+  });
+
+  it('has a name and a title for each thing the game reports, in plain words that do not start with a slash', () => {
+    const names = Object.keys(GAME_EVENTS) as GameEvent[];
+    // These names are what the dashboard shows and what the README tells to look for: a new name would split the numbers in two.
+    expect([...names].sort()).toEqual(['championship-finished', 'championship-started', 'practice-started', 'race-finished', 'race-started']);
+    for (const name of names) {
+      expect(name, name).toMatch(/^[a-z]+(?:-[a-z]+)*$/);
+      // Every one of them, not just one: each is an event (e), counted every time (ns), and carries nothing but its name and title.
+      const url = happened(name);
+      expect(keys(url), name).toEqual(['e', 'ns', 'p', 'rnd', 't']);
+      expect(url.searchParams.get('p'), name).toBe(name);
+      expect(url.searchParams.get('t'), name).toBe(GAME_EVENTS[name]);
+      expect(url.searchParams.get('e'), name).toBe('true');
+      expect(url.searchParams.get('ns'), name).toBe('true');
+    }
+    expect(new Set(names.map((name) => GAME_EVENTS[name])).size).toBe(names.length);
+  });
+
+  it('is made only where a visit is: with a site, on a counted host, with the switch on, and not for a program', () => {
+    for (const [why, over, counter] of [
+      ['no site', {}, makeCounter({ code: '' })],
+      ['a code that could not be one', {}, makeCounter({ code: 'a.b' })],
+      ['localhost', { hostname: 'localhost' }, makeCounter()],
+      ['a fork', { hostname: 'someone-else.github.io' }, makeCounter()],
+      ['the switch off', {}, makeCounter({ enabled: false })],
+      ['a program', { automated: true }, makeCounter()],
+    ] as const) {
+      expect(eventUrl(makePage(over), counter, 'race-started'), why).toBeNull();
+    }
+  });
+});
+
+describe('what the start and the end of a race report', () => {
+  it('reports the race that starts, and not its restart from the pause menu, which is the same race again, nor practice, which is not a race', () => {
+    expect(eventsOnRaceStart({ restart: false, practice: false })).toEqual(['race-started']);
+    expect(eventsOnRaceStart({ restart: true, practice: false })).toEqual([]);
+    expect(eventsOnRaceStart({ restart: false, practice: true })).toEqual([]);
+    expect(eventsOnRaceStart({ restart: true, practice: true })).toEqual([]);
+  });
+
+  it('reports the race that ends, and the championship with it only when that was the last race of the season; practice reports nothing', () => {
+    expect(eventsOnRaceEnd({ practice: false, seasonOver: false })).toEqual(['race-finished']);
+    expect(eventsOnRaceEnd({ practice: false, seasonOver: true })).toEqual(['race-finished', 'championship-finished']);
+    expect(eventsOnRaceEnd({ practice: true, seasonOver: false })).toEqual([]);
+    // A practice session has no season to end.
+    expect(eventsOnRaceEnd({ practice: true, seasonOver: true })).toEqual([]);
+  });
+
+  it('only ever names events that exist', () => {
+    const known = Object.keys(GAME_EVENTS);
+    for (const restart of [true, false]) for (const practice of [true, false]) for (const event of eventsOnRaceStart({ restart, practice })) expect(known).toContain(event);
+    for (const practice of [true, false]) for (const seasonOver of [true, false]) for (const event of eventsOnRaceEnd({ practice, seasonOver })) expect(known).toContain(event);
+  });
+});
+
+describe('reporting what is played', () => {
+  it('sends the address at once, as many times as it happens, and nothing when it is not to be counted', () => {
+    const sent: string[] = [];
+    const page = makePage({ send: (url) => sent.push(url) });
+    let n = 0;
+    const random = (): number => ++n / 10;
+    countEvent(page, makeCounter(), 'race-started', random);
+    countEvent(page, makeCounter(), 'race-started', random);
+    countEvent(page, makeCounter(), 'race-finished', random);
+    expect(sent).toHaveLength(3);
+    expect(new Set(sent).size).toBe(3);
+
+    sent.length = 0;
+    for (const counter of [makeCounter({ code: '' }), makeCounter({ enabled: false }), makeCounter({ hosts: [] })]) countEvent(page, counter, 'race-started');
+    countEvent({ ...page, automated: true }, makeCounter(), 'race-started');
+    expect(sent).toHaveLength(0);
+  });
+});
+
 describe('the page of the browser', () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -195,6 +291,23 @@ describe('the page of the browser', () => {
     const { images } = stubBrowser({ webdriver: true });
     countVisit(browserPage(), makeCounter());
     expect(images).toHaveLength(0);
+  });
+
+  it('reports what is played from the page, as an image, and tells nothing of the address or of where the visitor came from', () => {
+    const { images } = stubBrowser();
+    countEvent(browserPage(), makeCounter(), 'championship-started', () => 0.5);
+    expect(images).toHaveLength(1);
+    const url = new URL(images[0]!.src);
+    expect(url.searchParams.get('p')).toBe('championship-started');
+    expect(url.searchParams.get('e')).toBe('true');
+    for (const text of ['night', 'hazards', 'reddit', '1366']) expect(images[0]!.src, text).not.toContain(text);
+
+    const driven = stubBrowser({ webdriver: true });
+    countEvent(browserPage(), makeCounter(), 'race-started');
+    expect(driven.images).toHaveLength(0);
+    const elsewhere = stubBrowser({ hostname: 'localhost' });
+    countEvent(browserPage(), makeCounter(), 'race-started');
+    expect(elsewhere.images).toHaveLength(0);
   });
 
   it('sends nothing from a page on a host that is not counted', () => {

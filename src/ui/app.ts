@@ -1,3 +1,4 @@
+import { browserPage, countEvent, eventsOnRaceEnd, eventsOnRaceStart, gameCounter, type GameEvent } from '../core/analytics';
 import { AudioEngine, type MusicKind, type MusicOptions } from '../core/audio';
 import { controlLabels, type ControlLabels } from '../core/controls';
 import { checkSongFile, clearMenuSong, loadMenuSong, saveMenuSong, songLabel } from '../core/customSong';
@@ -375,6 +376,18 @@ export class App implements AppApi {
     return this.flags;
   }
 
+  /**
+   * Tells the counter that this was played; whether it is counted at all (the switch, the host, the site) is for the counter to decide.
+   * It is a courtesy to the owner of the game, so whatever goes wrong in it is let go: a race starts whether it is counted or not.
+   */
+  private count(event: GameEvent): void {
+    try {
+      countEvent(browserPage(), gameCounter(this.flags.analytics), event);
+    } catch {
+      // Nothing to do about it.
+    }
+  }
+
   champ(): Championship {
     if (!this.champion) throw new Error('No championship in progress');
     return this.champion;
@@ -507,6 +520,7 @@ export class App implements AppApi {
     this.champion = createChampionship({ ...opts, hardcore: opts.hardcore === true && this.flags.hardcore });
     this.raceRules = null;
     this.save();
+    this.count('championship-started');
     this.goGarage();
   }
 
@@ -536,6 +550,7 @@ export class App implements AppApi {
     this.repeat = () => this.startPractice(opts);
     this.repeatTrack = null;
     this.track = null;
+    this.count('practice-started');
     this.goGarage();
   }
 
@@ -618,7 +633,8 @@ export class App implements AppApi {
     this.mount(createFinaleScreen(this));
   }
 
-  private startRace(): void {
+  /** `restart` is the pause menu's RESTART: the same race over again, which is not another race to count. */
+  private startRace(restart = false): void {
     const champ = this.champ();
     const track = this.track ?? buildTrack(champ, champ.round, this.raceRules?.theme);
     this.track = track;
@@ -638,6 +654,7 @@ export class App implements AppApi {
     this.raceEnded = false;
     this.input.releaseAll();
     this.hideUi();
+    for (const event of eventsOnRaceStart({ restart, practice: this.raceRules?.practice != null })) this.count(event);
     // Each kind of track has its own song; its intro is timed to end as the lights go out.
     const songId = THEME_SONG[track.theme];
     const intro = loadSong(songId).introSeconds;
@@ -645,7 +662,7 @@ export class App implements AppApi {
   }
 
   restartRace(): void {
-    this.startRace();
+    this.startRace(true);
   }
 
   /* ----------------------------------------------------------- race ending */
@@ -675,6 +692,7 @@ export class App implements AppApi {
     view.paused = true;
     this.raceEnded = false;
     this.backdrop(true);
+    let seasonOver = false;
     if (this.raceRules) {
       // A single race has no prize money or points to hand out.
       const trophies = this.recordCareer(results, 0);
@@ -683,9 +701,12 @@ export class App implements AppApi {
       const outcomes = recordRace(champ, results, track, race.laps, this.flags.hardcore);
       this.save();
       const season = championshipOver(champ) ? { won: standings(champ)[0]?.car === 0, hardcore: champ.hardcore === true && this.flags.hardcore } : undefined;
+      // The race that ends the season, once: the finale shown again by CONTINUE is not another championship.
+      seasonOver = season !== undefined;
       const trophies = this.recordCareer(results, outcomes[0]?.total ?? 0, season);
       this.mount(createResultsScreen(this, { results, outcomes, trophies, trackName: track.name, laps: race.laps }));
     }
+    for (const event of eventsOnRaceEnd({ practice: this.raceRules?.practice != null, seasonOver })) this.count(event);
     this.music('menu');
   }
 
