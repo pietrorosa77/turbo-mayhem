@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { COUNTED_HOSTS, COUNTER_CODE, GAME_EVENTS, browserPage, counted, countEvent, countVisit, eventUrl, gameCounter, isSiteCode, visitUrl, type Counter, type GameEvent, type Page } from '../src/core/analytics';
+import { COUNTED_HOSTS, COUNTER_CODE, GAME_EVENTS, browserPage, counted, countEvent, countVisit, eventUrl, eventsOnRaceEnd, eventsOnRaceStart, gameCounter, isSiteCode, visitUrl, type Counter, type GameEvent, type Page } from '../src/core/analytics';
 
 const HOST = 'pietrorosa77.github.io';
 
@@ -172,7 +172,13 @@ describe('the address that reports what is played', () => {
     expect([...names].sort()).toEqual(['championship-finished', 'championship-started', 'practice-started', 'race-finished', 'race-started']);
     for (const name of names) {
       expect(name, name).toMatch(/^[a-z]+(?:-[a-z]+)*$/);
-      expect(happened(name).searchParams.get('t'), name).toBe(GAME_EVENTS[name]);
+      // Every one of them, not just one: each is an event (e), counted every time (ns), and carries nothing but its name and title.
+      const url = happened(name);
+      expect(keys(url), name).toEqual(['e', 'ns', 'p', 'rnd', 't']);
+      expect(url.searchParams.get('p'), name).toBe(name);
+      expect(url.searchParams.get('t'), name).toBe(GAME_EVENTS[name]);
+      expect(url.searchParams.get('e'), name).toBe('true');
+      expect(url.searchParams.get('ns'), name).toBe('true');
     }
     expect(new Set(names.map((name) => GAME_EVENTS[name])).size).toBe(names.length);
   });
@@ -188,6 +194,29 @@ describe('the address that reports what is played', () => {
     ] as const) {
       expect(eventUrl(makePage(over), counter, 'race-started'), why).toBeNull();
     }
+  });
+});
+
+describe('what the start and the end of a race report', () => {
+  it('reports the race that starts, and not its restart from the pause menu, which is the same race again, nor practice, which is not a race', () => {
+    expect(eventsOnRaceStart({ restart: false, practice: false })).toEqual(['race-started']);
+    expect(eventsOnRaceStart({ restart: true, practice: false })).toEqual([]);
+    expect(eventsOnRaceStart({ restart: false, practice: true })).toEqual([]);
+    expect(eventsOnRaceStart({ restart: true, practice: true })).toEqual([]);
+  });
+
+  it('reports the race that ends, and the championship with it only when that was the last race of the season; practice reports nothing', () => {
+    expect(eventsOnRaceEnd({ practice: false, seasonOver: false })).toEqual(['race-finished']);
+    expect(eventsOnRaceEnd({ practice: false, seasonOver: true })).toEqual(['race-finished', 'championship-finished']);
+    expect(eventsOnRaceEnd({ practice: true, seasonOver: false })).toEqual([]);
+    // A practice session has no season to end.
+    expect(eventsOnRaceEnd({ practice: true, seasonOver: true })).toEqual([]);
+  });
+
+  it('only ever names events that exist', () => {
+    const known = Object.keys(GAME_EVENTS);
+    for (const restart of [true, false]) for (const practice of [true, false]) for (const event of eventsOnRaceStart({ restart, practice })) expect(known).toContain(event);
+    for (const practice of [true, false]) for (const seasonOver of [true, false]) for (const event of eventsOnRaceEnd({ practice, seasonOver })) expect(known).toContain(event);
   });
 });
 

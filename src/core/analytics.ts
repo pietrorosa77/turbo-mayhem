@@ -140,6 +140,17 @@ export function countEvent(page: Pick<Page, 'hostname' | 'automated' | 'send'>, 
   if (url) page.send(url);
 }
 
+/** What the start of a race reports: the race, unless it is a restart from the pause menu (the same race again) or practice (which is not a race). */
+export function eventsOnRaceStart(race: { restart: boolean; practice: boolean }): GameEvent[] {
+  return race.restart || race.practice ? [] : ['race-started'];
+}
+
+/** What the end of a race reports: the race, and the championship too when it was the last race of the season; nothing for practice. */
+export function eventsOnRaceEnd(race: { practice: boolean; seasonOver: boolean }): GameEvent[] {
+  if (race.practice) return [];
+  return race.seasonOver ? ['race-finished', 'championship-finished'] : ['race-finished'];
+}
+
 /** The page the browser shows now. */
 export function browserPage(): Page {
   return {

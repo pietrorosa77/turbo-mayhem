@@ -1,4 +1,4 @@
-import { browserPage, countEvent, gameCounter, type GameEvent } from '../core/analytics';
+import { browserPage, countEvent, eventsOnRaceEnd, eventsOnRaceStart, gameCounter, type GameEvent } from '../core/analytics';
 import { AudioEngine, type MusicKind, type MusicOptions } from '../core/audio';
 import { controlLabels, type ControlLabels } from '../core/controls';
 import { checkSongFile, clearMenuSong, loadMenuSong, saveMenuSong, songLabel } from '../core/customSong';
@@ -654,8 +654,7 @@ export class App implements AppApi {
     this.raceEnded = false;
     this.input.releaseAll();
     this.hideUi();
-    // Practice is not a race, and a restart is the race again.
-    if (!restart && !this.raceRules?.practice) this.count('race-started');
+    for (const event of eventsOnRaceStart({ restart, practice: this.raceRules?.practice != null })) this.count(event);
     // Each kind of track has its own song; its intro is timed to end as the lights go out.
     const songId = THEME_SONG[track.theme];
     const intro = loadSong(songId).introSeconds;
@@ -693,7 +692,7 @@ export class App implements AppApi {
     view.paused = true;
     this.raceEnded = false;
     this.backdrop(true);
-    if (!this.raceRules?.practice) this.count('race-finished');
+    let seasonOver = false;
     if (this.raceRules) {
       // A single race has no prize money or points to hand out.
       const trophies = this.recordCareer(results, 0);
@@ -703,10 +702,11 @@ export class App implements AppApi {
       this.save();
       const season = championshipOver(champ) ? { won: standings(champ)[0]?.car === 0, hardcore: champ.hardcore === true && this.flags.hardcore } : undefined;
       // The race that ends the season, once: the finale shown again by CONTINUE is not another championship.
-      if (season) this.count('championship-finished');
+      seasonOver = season !== undefined;
       const trophies = this.recordCareer(results, outcomes[0]?.total ?? 0, season);
       this.mount(createResultsScreen(this, { results, outcomes, trophies, trackName: track.name, laps: race.laps }));
     }
+    for (const event of eventsOnRaceEnd({ practice: this.raceRules?.practice != null, seasonOver })) this.count(event);
     this.music('menu');
   }
 
