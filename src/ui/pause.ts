@@ -1,5 +1,6 @@
 import type { Action } from '../core/input';
 import { h } from './dom';
+import { fullscreenAvailable, inFullscreen, setFullscreen } from './fullscreen';
 import { Menu } from './menu';
 import type { AppApi, Screen } from './types';
 
@@ -25,7 +26,8 @@ export function createPauseScreen(app: AppApi): Screen {
   // In practice the players can swap their weapons at any time.
   if (rules?.practice) add('CHANGE WEAPONS', () => app.openLoadout());
   add(rules?.practice ? 'RESTART PRACTICE' : 'RESTART RACE', () => app.restartRace());
-  add('CONTROLS', () => app.openControls());
+  // The keys and game pads are no business of a game played with fingers.
+  if (!app.touchOn()) add('CONTROLS', () => app.openControls());
   add('TRACK GUIDE', () => app.openGuide());
 
   const toggle = (label: string, key: 'sound' | 'music' | 'aids' | 'night'): void => {
@@ -48,9 +50,31 @@ export function createPauseScreen(app: AppApi): Screen {
   // Night mode only changes how the race looks, so it can be switched here and seen at once.
   if (app.features().night) toggle('NIGHT MODE', 'night');
 
+  // With fingers on the screen the address bar is room the road could have: the game can take the whole screen, and turn it on its side.
+  const screenChanged = (): void => fullscreenButton?.refresh();
+  const fullscreenButton = app.touchOn() && fullscreenAvailable() ? addFullscreen() : null;
+  if (fullscreenButton) document.addEventListener('fullscreenchange', screenChanged);
+
+  function addFullscreen(): { refresh: () => void } {
+    const btn = h('button', { class: 'btn', type: 'button' });
+    const refresh = (): void => {
+      btn.textContent = `FULLSCREEN: ${inFullscreen() ? 'ON' : 'OFF'}`;
+    };
+    refresh();
+    list.append(btn);
+    menu.add({
+      el: btn,
+      onActivate: () => {
+        app.sfx('select');
+        void setFullscreen(!inFullscreen()).then(refresh);
+      },
+    });
+    return { refresh };
+  }
+
   add('QUIT TO MENU', () => app.toTitle(), 'back');
 
-  const el = h('div', { class: 'screen pause' }, h('div', { class: 'panel' }, h('h2', null, 'PAUSED'), list, h('p', { class: 'hint' }, 'ESC to resume')));
+  const el = h('div', { class: 'screen pause' }, h('div', { class: 'panel' }, h('h2', null, 'PAUSED'), list, h('p', { class: 'hint kbd' }, 'ESC to resume')));
 
   return {
     el,
@@ -61,5 +85,6 @@ export function createPauseScreen(app: AppApi): Screen {
       }
       return menu.handle(action);
     },
+    dispose: () => document.removeEventListener('fullscreenchange', screenChanged),
   };
 }

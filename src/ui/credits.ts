@@ -204,7 +204,7 @@ export function createCreditsScreen(app: AppApi): Screen {
       'div',
       { class: 'credits-foot' },
       row,
-      h('p', { class: 'hint' }, calm ? 'ESC to go back  ·  ← → pick a button' : 'ESC to go back  ·  ← → pick a button  ·  ↑ ↓, the wheel or a drag to move'),
+      h('p', { class: 'hint kbd' }, calm ? 'ESC to go back  ·  ← → pick a button' : 'ESC to go back  ·  ← → pick a button  ·  ↑ ↓, the wheel or a drag to move'),
     ),
   );
 

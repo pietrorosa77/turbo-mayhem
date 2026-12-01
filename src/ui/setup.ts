@@ -55,7 +55,9 @@ const TITLE: Record<GameMode, string> = { championship: 'NEW CHAMPIONSHIP', race
 export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', players = 1, carsAtStart?: number): Screen {
   // The title screen decides the mode and the people; everything else starts as the last game left it.
   const memory = loadSetup();
-  let count = Math.min(MAX_PLAYERS, Math.max(1, Math.round(players)));
+  /** Played with fingers: there is one person, because sharing the screen takes a keyboard or a game pad for each. */
+  const touch = app.touchOn();
+  let count = touch ? 1 : Math.min(MAX_PLAYERS, Math.max(1, Math.round(players)));
   /** How many cars a single race has, the players included. */
   let cars = clampCars(carsAtStart ?? memory.cars ?? FIELD_SIZE, count);
   /** The player whose car, color and name are on screen. */
@@ -407,16 +409,19 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
   // The keys can be changed from here, without going back to the main menu. The button is drawn in the corner of the heading,
   // so it comes first in the menu order: up from the first row (and down from BACK) lands on it.
   const controlsBtn = h('button', { class: 'btn pill', type: 'button' }, 'CONTROLS');
-  menu.add({
+  const controlsItem = menu.add({
     el: controlsBtn,
     onActivate: () => {
       app.sfx('select');
       app.openControls(who);
     },
   });
+  // The keys are no business of a game played with fingers.
+  controlsItem.disabled = touch;
+  if (touch) controlsBtn.style.display = 'none';
   menu.add({ el: modeSel.el, ...arrows(modeSel) });
   menu.select(1, false);
-  menu.add({ el: countSel.el, ...arrows(countSel) });
+  const countItem = menu.add({ el: countSel.el, ...arrows(countSel) });
   // The player row only makes sense when there is more than one person to choose for.
   const playerItem = menu.add({ el: playerSel.el, ...arrows(playerSel) });
   menu.add({ el: carSel.el, ...arrows(carSel) });
@@ -477,6 +482,8 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     }
     playerItem.disabled = count === 1;
     playerSel.el.style.display = count === 1 ? 'none' : '';
+    countItem.disabled = touch;
+    countSel.el.style.display = touch ? 'none' : '';
     countSel.refresh();
     playerSel.refresh();
     carSel.refresh();
@@ -535,7 +542,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
           h('div', { class: 'actions' }, startBtn, backBtn),
         ),
       ),
-      h('p', { class: 'hint' }, '↑ ↓ select   ·   ← → change   ·   ENTER confirm'),
+      h('p', { class: 'hint kbd' }, '↑ ↓ select   ·   ← → change   ·   ENTER confirm'),
     ),
   );
 

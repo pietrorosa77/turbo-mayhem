@@ -43,14 +43,22 @@ body {
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
+  /* On a phone: no pull-to-refresh or rubber band, no grey flash on a tap, no menu on a long press, no zoom on a double tap. */
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 }
 
 #game {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
+  /* The size of the visible screen, which on a phone is not 100vh while the address bar is showing. */
+  width: 100%;
+  height: 100%;
   display: block;
+  /* The fingers on the race are the controls: the browser must not scroll or zoom with them. */
+  touch-action: none;
 }
 
 #ui {
@@ -88,6 +96,7 @@ body {
   align-items: center;
   padding: 24px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 /* Spacers centre the content when there is room and let it scroll from the top when there is not. */
@@ -2009,11 +2018,11 @@ kbd {
 }
 
 .credits-roll .logo-top {
-  font-size: clamp(48px, 9vh, 96px);
+  font-size: clamp(48px, min(9vh, 15vw), 96px);
 }
 
 .credits-roll .logo-bottom {
-  font-size: clamp(54px, 10.5vh, 112px);
+  font-size: clamp(54px, min(10.5vh, 17vw), 112px);
 }
 
 .credits-cars {
@@ -2217,5 +2226,525 @@ a.btn {
 
   .panel.full {
     overflow: auto;
+  }
+}
+
+/* ------------------------------------------------------------------ phone */
+
+/* Played with fingers (the page has the class `touch`): what only makes sense with a keyboard is out of the way. */
+html.touch .kbd,
+html.touch .chip kbd {
+  display: none;
+}
+
+html.touch .hint .kbd + .build {
+  margin-left: 0;
+}
+
+/* A finger is bigger than a pointer. */
+html.touch .arrow,
+html.touch .shop-row .row-title .arrow {
+  width: 46px;
+  height: 46px;
+}
+
+html.touch .btn {
+  min-height: 44px;
+}
+
+html.touch .btn.pill {
+  min-height: 40px;
+}
+
+/* Without keys the badges are the way to mount a weapon, so they stay, under the description of the weapon. */
+html.touch .shop-row .badges {
+  display: flex;
+}
+
+html.touch .badge {
+  padding: 9px 12px;
+  font-size: 12px;
+}
+
+@media (max-width: 1000px) {
+  html.touch .shop-row.weapon {
+    grid-template-areas:
+      'icon title price'
+      'icon effect price'
+      'icon badges price';
+  }
+
+  html.touch .shop-row .badges {
+    justify-self: start;
+    margin-top: 6px;
+  }
+}
+
+/* A phone held upright. */
+@media (max-width: 600px) {
+  .screen {
+    padding: 10px;
+  }
+
+  .panel {
+    padding: 16px 14px;
+    border-radius: 14px;
+  }
+
+  h2 {
+    margin-bottom: 12px;
+    font-size: 24px;
+  }
+
+  .panel-head {
+    margin-bottom: 12px;
+  }
+
+  /* The rows of the setup were wider than the screen: the label takes less, and the value is let to wrap. */
+  .row {
+    gap: 8px;
+    padding: 6px 10px;
+  }
+
+  .row-label {
+    width: 84px;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+  }
+
+  .selector .sel-value {
+    min-width: 0;
+    font-size: 16px;
+  }
+
+  .selector small {
+    overflow-wrap: anywhere;
+  }
+
+  /* A text box that asks for twenty characters of room would make the rows wider than the screen. */
+  .name-input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .setup-grid {
+    gap: 14px;
+  }
+
+  /* START and BACK one above the other: side by side the long names of the starts do not fit. */
+  .setup .actions {
+    flex-wrap: wrap;
+  }
+
+  .setup .actions .btn.primary,
+  .setup .actions .btn:not(.primary) {
+    flex: 1 1 100%;
+  }
+
+  .car-card {
+    padding: 12px;
+  }
+
+  .car-preview {
+    max-width: 220px;
+  }
+
+  .blurb {
+    min-height: 0;
+  }
+
+  /* The garage is one long page: the car, and then the shop under it. */
+  .screen.garage .panel.full {
+    max-height: none;
+  }
+
+  .garage-body {
+    flex: none;
+    gap: 12px;
+  }
+
+  .car-panel,
+  .shop {
+    overflow: visible;
+    padding-right: 0;
+  }
+
+  /* The car is a short strip on top of the page: the picture and its name beside the numbers, then the weapons side by side. */
+  .car-panel {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    grid-template-areas:
+      'preview stats'
+      'name stats'
+      'tip tip'
+      'loadout loadout'
+      'race race';
+    column-gap: 12px;
+    align-items: center;
+  }
+
+  .car-panel .car-preview {
+    grid-area: preview;
+    max-width: 112px;
+    margin: 0;
+  }
+
+  .car-panel .car-name {
+    grid-area: name;
+    margin: 0;
+    font-size: 14px;
+  }
+
+  .car-panel .stats {
+    grid-area: stats;
+  }
+
+  .car-panel .setup-tip {
+    grid-area: tip;
+  }
+
+  .car-panel .loadout {
+    grid-area: loadout;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .car-panel .chip {
+    flex: 1 1 calc(50% - 4px);
+  }
+
+  .car-panel .race-card {
+    grid-area: race;
+  }
+
+  .car-panel .track-preview {
+    display: none;
+  }
+
+  .car-panel .stat {
+    grid-template-columns: 86px 1fr auto;
+    gap: 6px;
+    margin: 5px 0;
+    font-size: 10px;
+  }
+
+  .car-panel .stat b {
+    min-width: 50px;
+    font-size: 11px;
+  }
+
+  /* The result and the way on come first on the results; the tables are under them. */
+  .results-body > .payout,
+  .results-body > .payouts {
+    order: -1;
+  }
+
+  .garage-head {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+
+  .money {
+    font-size: 26px;
+  }
+
+  .shop-row {
+    gap: 10px;
+    padding: 8px 10px;
+  }
+
+  .shop-row.upgrade,
+  .shop-row.weapon {
+    grid-template-columns: 40px minmax(0, 1fr) 104px;
+  }
+
+  /* The title of the dealership row (the arrows and the name of the car) has the width of the price too, for the arrows to stay arrows. */
+  .shop-row.dealer {
+    grid-template-columns: 64px minmax(0, 1fr) 104px;
+    grid-template-areas:
+      'icon title title'
+      'icon effect price';
+  }
+
+  .shop-row .row-title {
+    gap: 8px;
+    font-size: 15px;
+    white-space: normal;
+  }
+
+  .dealer-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+  }
+
+  .shop-row .row-title .arrow {
+    flex: none;
+  }
+
+  .shop-row .price {
+    font-size: 12px;
+  }
+
+  .screen.garage .footer .toast {
+    position: fixed;
+    bottom: 12px;
+    z-index: 5;
+  }
+
+  .help-keys {
+    width: 96px;
+  }
+
+  .help-text {
+    font-size: 14px;
+  }
+}
+
+/* A phone on its side: the screen is wide and short, so things go side by side. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .screen {
+    padding: 8px 14px;
+  }
+
+  .panel {
+    padding: 12px 16px;
+    border-radius: 14px;
+  }
+
+  h2 {
+    margin-bottom: 8px;
+    font-size: 22px;
+  }
+
+  .panel-head {
+    margin-bottom: 8px;
+  }
+
+  /* The title: the logo on one side and the menu on the other, so that the whole menu shows. */
+  .screen.title {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    grid-template-rows: auto auto 1fr;
+    align-content: center;
+    column-gap: 28px;
+    padding: 8px 28px;
+  }
+
+  .screen.title::before,
+  .screen.title::after {
+    display: none;
+  }
+
+  .screen.title .logo {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: end;
+    margin: 0;
+  }
+
+  .screen.title .logo-top {
+    font-size: clamp(40px, min(9vw, 16vh), 80px);
+  }
+
+  .screen.title .logo-bottom {
+    font-size: clamp(46px, min(10vw, 18vh), 92px);
+  }
+
+  .screen.title .tagline {
+    grid-column: 1;
+    grid-row: 2;
+    margin: 10px 0 0;
+    font-size: 13px;
+    text-align: center;
+  }
+
+  .screen.title .menu {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: center;
+    width: 100%;
+  }
+
+  .screen.title .hint {
+    grid-column: 1;
+    grid-row: 3;
+    align-self: start;
+    margin-top: 8px;
+    display: block;
+  }
+
+  .screen.title .btn {
+    margin: 3px 0;
+    padding: 6px 18px;
+    font-size: 15px;
+  }
+
+  .screen.title .btn.big {
+    padding: 7px 18px;
+    font-size: 16px;
+  }
+
+  .screen.title .btn-sub {
+    display: none;
+  }
+
+  /* The pause menu in two columns. */
+  .pause .panel {
+    max-width: 560px;
+  }
+
+  .pause .menu {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 10px;
+  }
+
+  .pause .menu .btn {
+    margin: 0;
+    padding: 8px 14px;
+    font-size: 14px;
+  }
+
+  .pause .menu .btn:first-child {
+    grid-column: 1 / -1;
+  }
+
+  /* The setup and the garage: the car on the left, which is as small as it can be, and the rows beside it. */
+  .setup-grid,
+  .garage-body {
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .car-card {
+    padding: 10px;
+  }
+
+  .car-preview {
+    max-width: 150px;
+  }
+
+  .car-preview.small {
+    max-width: 120px;
+  }
+
+  .car-name {
+    margin: 2px 0 4px;
+    font-size: 16px;
+  }
+
+  .blurb,
+  .track-preview {
+    display: none;
+  }
+
+  .stat {
+    grid-template-columns: 82px 1fr auto;
+    gap: 6px;
+    margin: 3px 0;
+    font-size: 10px;
+  }
+
+  .stat b {
+    min-width: 56px;
+    font-size: 10px;
+  }
+
+  .screen.garage .panel.full {
+    max-height: calc(100vh - 16px);
+  }
+
+  .loadout {
+    gap: 3px;
+    margin: 6px 0;
+  }
+
+  .chip {
+    padding: 3px 6px;
+    font-size: 10px;
+  }
+
+  .chip span {
+    width: 40px;
+  }
+
+  .garage-head {
+    margin-bottom: 4px;
+  }
+
+  .money {
+    font-size: 24px;
+  }
+
+  .shop-row {
+    gap: 10px;
+    margin: 3px 0;
+    padding: 6px 10px;
+  }
+
+  .shop-row.upgrade,
+  .shop-row.weapon {
+    grid-template-columns: 40px minmax(0, 1fr) 112px;
+  }
+
+  .row-title {
+    font-size: 15px;
+  }
+
+  .row-effect {
+    font-size: 11.5px;
+  }
+
+  /* The results: the tables on the left, and the card with the result and the way on beside them, made small enough to be seen whole. */
+  .results-body,
+  .results-body.single {
+    grid-template-columns: minmax(0, 1fr) 250px;
+    gap: 12px;
+  }
+
+  .results-body > .table-wrap {
+    grid-column: 1;
+  }
+
+  .results-body > .payout,
+  .results-body > .payouts {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .payout {
+    padding: 10px 14px;
+  }
+
+  .big-pos {
+    font-size: 44px;
+  }
+
+  .big-label {
+    margin-bottom: 4px;
+  }
+
+  .pay-line {
+    padding: 3px 0;
+    font-size: 13px;
+  }
+
+  .pay-line.total {
+    font-size: 15px;
+  }
+
+  .note {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+
+  .payout .actions {
+    margin-top: 8px;
+  }
+
+  .payout .actions .btn.big {
+    padding: 9px 14px;
+    font-size: 15px;
   }
 }

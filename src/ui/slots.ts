@@ -18,6 +18,14 @@ export function describeSave(champ: Championship): { who: string; where: string 
   return { who: champ.players.map((p) => p.name).join(', '), where: where.filter(Boolean).join('  ·  ') };
 }
 
+/** A season of several people shares one screen, which fingers cannot play: while the game is played by touch it waits for keys or pads. */
+export function needsKeys(app: AppApi, champ: Championship): boolean {
+  return app.touchOn() && champ.players.length > 1;
+}
+
+/** What a season that has to wait says instead of where it has got to. */
+export const NEEDS_KEYS = 'needs keys or pads: TOUCH CONTROLS OFF in SETTINGS';
+
 /**
  * The saved seasons, one to a slot: go on with one, or delete it (which asks twice). It opens from CONTINUE when more than
  * one season is saved.
@@ -46,14 +54,19 @@ export function createSlotsScreen(app: AppApi): Screen {
         return;
       }
       const info = describeSave(champ);
+      const waits = needsKeys(app, champ);
       const play = h('button', { class: 'btn', type: 'button' }, 'PLAY');
       const del = h('button', { class: `btn${armed === slot ? ' danger' : ''}`, type: 'button' }, armed === slot ? 'SURE? DELETE' : 'DELETE');
-      row.append(h('div', { class: 'slot-info' }, h('strong', null, info.who), h('small', null, info.where)), h('div', { class: 'slot-actions' }, play, del));
+      row.append(h('div', { class: 'slot-info' }, h('strong', null, info.who), h('small', null, waits ? NEEDS_KEYS : info.where)), h('div', { class: 'slot-actions' }, play, del));
       const at = menu.items.length;
       menu.add({
         el: play,
         onRight: () => menu.select(at + 1),
         onActivate: () => {
+          if (waits) {
+            app.sfx('error');
+            return;
+          }
           app.sfx('select');
           // The list goes first, so that the game that opens does not sit on top of it.
           app.closeOverlay();
@@ -94,7 +107,7 @@ export function createSlotsScreen(app: AppApi): Screen {
       h('h2', null, 'SAVED SEASONS'),
       h('p', { class: 'lead' }, 'Go on with one of your seasons. A new championship goes in the first empty slot, or in the one you pick on the setup screen.'),
       list,
-      h('p', { class: 'hint' }, '↑ ↓ select   ·   ← → PLAY or DELETE   ·   ENTER confirm'),
+      h('p', { class: 'hint kbd' }, '↑ ↓ select   ·   ← → PLAY or DELETE   ·   ENTER confirm'),
     ),
   );
 

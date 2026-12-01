@@ -4,6 +4,7 @@ import { describeOff } from '../core/features';
 import { keyLabel, type BindAction } from '../core/keymap';
 import { clear, h, money } from './dom';
 import { Menu } from './menu';
+import { NEEDS_KEYS, needsKeys } from './slots';
 import type { AppApi, Screen } from './types';
 
 export function createTitleScreen(app: AppApi): Screen {
@@ -80,17 +81,21 @@ export function createTitleScreen(app: AppApi): Screen {
       const done = champ.round >= champ.totalRaces;
       const who = champ.players.length > 1 ? `${champ.players.length} players` : money(champ.players[0]!.money);
       const where = done ? 'Season complete' : `Race ${champ.round + 1} of ${champ.totalRaces}  ·  ${who}`;
-      addButton('CONTINUE', champ.hardcore ? `${where}  ·  HARDCORE` : where, () => app.continueGame(slot));
+      if (needsKeys(app, champ)) addButton('CONTINUE', NEEDS_KEYS, () => app.sfx('error'));
+      else addButton('CONTINUE', champ.hardcore ? `${where}  ·  HARDCORE` : where, () => app.continueGame(slot));
     } else if (saved.length > 1) {
       addButton('CONTINUE', `${saved.length} saved seasons  ·  pick one`, () => app.openSlots());
     }
     addButton('NEW CHAMPIONSHIP', null, () => app.openSetup('championship'));
     addButton('SINGLE RACE', 'one race on a track you pick', () => app.openSetup('race'));
     addButton('PRACTICE', 'try every weapon', () => app.openSetup('practice'));
-    addButton('MULTIPLAYER', '2 to 4 players  ·  split screen', () => app.openSetup('championship', 2));
-    addButton('DEATH RACE', '2 to 4 players  ·  no computer cars', () => app.openSetup('race', 2, 2));
+    // Sharing a screen takes a keyboard or a game pad each: with fingers there is one person.
+    if (!app.touchOn()) {
+      addButton('MULTIPLAYER', '2 to 4 players  ·  split screen', () => app.openSetup('championship', 2));
+      addButton('DEATH RACE', '2 to 4 players  ·  no computer cars', () => app.openSetup('race', 2, 2));
+    }
     addButton('HOW TO PLAY', null, () => app.openHelp());
-    addButton('SETTINGS', 'sound  ·  music  ·  controls', () => app.openSettings());
+    addButton('SETTINGS', app.touchOn() ? 'sound  ·  music  ·  touch' : 'sound  ·  music  ·  controls', () => app.openSettings());
     addLastRow();
   };
   build();
@@ -110,13 +115,15 @@ export function createTitleScreen(app: AppApi): Screen {
     h('p', { class: 'tagline' }, 'Race. Shoot. Upgrade. Win the championship.'),
     list,
     // Which version this is (to tell a deploy from the one before it) and, when something is switched off in the address, what.
-    h('p', { class: 'hint' }, '↑ ↓ select   ·   ENTER confirm', h('span', { class: 'build' }, `build ${BUILD}`), off ? h('span', { class: 'build off' }, off) : null),
+    h('p', { class: 'hint' }, h('span', { class: 'kbd' }, '↑ ↓ select   ·   ENTER confirm'), h('span', { class: 'build' }, `build ${BUILD}`), off ? h('span', { class: 'build off' }, off) : null),
   );
 
   return { el, onAction: (action: Action) => menu.handle(action), onResume: rebuild };
 }
 
 export function createHelpScreen(app: AppApi): Screen {
+  /** Played with fingers: the controls on this page are the buttons on the screen, not keys. */
+  const touch = app.touchOn();
   const key = (k: string): HTMLElement => h('kbd', null, k);
   const row = (keys: HTMLElement[], text: string): HTMLElement =>
     h('div', { class: 'help-row' }, h('div', { class: 'help-keys' }, ...keys), h('div', { class: 'help-text' }, text));
@@ -155,20 +162,36 @@ export function createHelpScreen(app: AppApi): Screen {
           'div',
           null,
           h('h3', null, 'CONTROLS'),
-          row(keysOf('accel'), 'Accelerate'),
-          row(keysOf('brake'), 'Brake, then reverse'),
-          row(keysOf('steerL'), 'Steer left'),
-          row(keysOf('steerR'), 'Steer right'),
-          row(keysOf('front'), 'Fire FRONT weapon (guns, laser, flames, missiles, plasma, or the magnetic shield)'),
-          row(keysOf('rear'), 'Fire REAR weapon (guns, laser, flames, bombs, oil, plasma, or the magnetic shield)'),
-          row(keysOf('mine'), 'DROP mines behind you (or the bombs, oil slick or magnetic shield you mounted on this key in the garage)'),
-          row(keysOf('nitro'), 'NITRO: a massive burst of speed for a few seconds. One canister per press, bought in the garage'),
-          row(keysOf('jump'), 'TURBO JUMP: leap over cars, mines and the bends of the track. One per press, bought in the garage'),
-          row(keysOf('reset'), 'Put your car back on the road'),
-          row([...keysOf('pause'), key('ESC')], 'Pause'),
-          row(keysOf('mute'), 'Sound on / off'),
-          row(keysOf('fps'), 'Show the frame rate'),
-          h('p', { class: 'help-note' }, 'These are the keys of player 1, as you have chosen them. Players 2 to 4 and game pads: see CONTROLS in SETTINGS. You can also change your keys from the garage and the setup, before a race. A game pad rumbles when your car is hit (PAD RUMBLE in SETTINGS).'),
+          ...(touch
+            ? [
+                row([key('AUTO')], 'The car accelerates by itself'),
+                row([key('SLIDE')], 'Slide your left thumb along the bar to steer: the further from the middle, the harder the wheels turn'),
+                row([key('BRAKE')], 'Hold it to slow down, then reverse'),
+                row([key('FRONT')], 'Fire the FRONT weapon (guns, laser, flames, missiles, plasma, or the magnetic shield)'),
+                row([key('REAR')], 'Fire the REAR weapon (guns, laser, flames, bombs, oil, plasma, or the magnetic shield)'),
+                row([key('DROP')], 'DROP mines behind you (or the bombs, oil slick or magnetic shield you mounted there in the garage)'),
+                row([key('NITRO')], 'A massive burst of speed for a few seconds. One canister per tap, bought in the garage'),
+                row([key('JUMP')], 'TURBO JUMP: leap over cars, mines and the bends of the track. One per tap, bought in the garage'),
+                row([key('RESET')], 'Put your car back on the road'),
+                row([key('❚❚')], 'Pause'),
+                h('p', { class: 'help-note' }, 'Right thumb on the buttons, left thumb on the bar: you can fire, brake and steer at once. The game is best with the phone on its side. TOUCH CONTROLS in SETTINGS turns all this off, for a keyboard or a game pad.'),
+              ]
+            : [
+                row(keysOf('accel'), 'Accelerate'),
+                row(keysOf('brake'), 'Brake, then reverse'),
+                row(keysOf('steerL'), 'Steer left'),
+                row(keysOf('steerR'), 'Steer right'),
+                row(keysOf('front'), 'Fire FRONT weapon (guns, laser, flames, missiles, plasma, or the magnetic shield)'),
+                row(keysOf('rear'), 'Fire REAR weapon (guns, laser, flames, bombs, oil, plasma, or the magnetic shield)'),
+                row(keysOf('mine'), 'DROP mines behind you (or the bombs, oil slick or magnetic shield you mounted on this key in the garage)'),
+                row(keysOf('nitro'), 'NITRO: a massive burst of speed for a few seconds. One canister per press, bought in the garage'),
+                row(keysOf('jump'), 'TURBO JUMP: leap over cars, mines and the bends of the track. One per press, bought in the garage'),
+                row(keysOf('reset'), 'Put your car back on the road'),
+                row([...keysOf('pause'), key('ESC')], 'Pause'),
+                row(keysOf('mute'), 'Sound on / off'),
+                row(keysOf('fps'), 'Show the frame rate'),
+                h('p', { class: 'help-note' }, 'These are the keys of player 1, as you have chosen them. Players 2 to 4 and game pads: see CONTROLS in SETTINGS. You can also change your keys from the garage and the setup, before a race. A game pad rumbles when your car is hit (PAD RUMBLE in SETTINGS).'),
+              ]),
         ),
         h(
           'div',
@@ -178,8 +201,10 @@ export function createHelpScreen(app: AppApi): Screen {
             h('li', null, 'CHAMPIONSHIP: a season of races against computer drivers - 14 of them on your own. Each race has a brand new track.'),
             h('li', null, 'SINGLE RACE: one race. Pick the track, the laps, how many cars race (2 to 15), whether wrecks come back or stay OUT, how tough the computer is and how much cash you have for the garage. Nothing is saved. Every track has a TRACK CODE (in the garage and on the results): type it in the setup, or play SAME TRACK on the results, to race that track again.'),
             h('li', null, 'DEATH RACE: a single race with only the players in it, 2 to 4 of them on the same screen. Every car is a person: no computer cars, no one to hide behind. It is a single race with CARS set to the number of players - choose it in the setup. Set WRECKS to OUT and a wrecked car is out for good: the last car on the road wins.'),
-            h('li', null, 'PRACTICE: an endless drive with every weapon, unlimited nitro and turbo jumps and a fully upgraded car, and computer cars to try them on. Press ENTER to change your weapons.'),
-            h('li', null, 'Up to 4 players can share the screen: choose MULTIPLAYER, or set the players in any of the setups. Players 2 to 4 have their own keys (see CONTROLS) or a game pad, and each one has a garage and a wallet of their own.'),
+            h('li', null, `PRACTICE: an endless drive with every weapon, unlimited nitro and turbo jumps and a fully upgraded car, and computer cars to try them on. ${touch ? 'Tap WEAPONS' : 'Press ENTER'} to change your weapons.`),
+            touch
+              ? h('li', null, 'MULTIPLAYER and DEATH RACE need a keyboard or a game pad for each person, so they are not on the menu while the game is played by touch. Turn TOUCH CONTROLS off in SETTINGS to bring them back.')
+              : h('li', null, 'Up to 4 players can share the screen: choose MULTIPLAYER, or set the players in any of the setups. Players 2 to 4 have their own keys (see CONTROLS) or a game pad, and each one has a garage and a wallet of their own.'),
           ),
           h('h3', null, 'THE CHAMPIONSHIP'),
           h('ul', { class: 'rules' },
