@@ -1,4 +1,5 @@
 import type { Action } from '../core/input';
+import { counted, gameCounter } from '../core/analytics';
 import { CAR_COLORS, CAR_MODEL_ORDER } from '../game/data';
 import { carPreviewUrl } from '../render/sprites';
 import { rollAdvance, rollMove, rollStart, type RollSize } from './creditsRoll';
@@ -115,6 +116,10 @@ export function createCreditsScreen(app: AppApi): Screen {
       { class: 'credits-fine' },
       'An independent fan project made for fun. Super Cars II, Micro Machines and All Terrain Racing belong to their respective owners and have no connection with this game.',
     ),
+    // Said only where visits are counted: a fork, a local copy or a page with the switch off counts nothing.
+    counted({ hostname: location.hostname }, gameCounter(app.features().analytics))
+      ? h('p', { class: 'credits-fine' }, 'Visits to this page are counted anonymously with GoatCounter: no cookies, no personal data. Add ?off=analytics to the address to opt out.')
+      : null,
     h('p', { class: 'credits-fine' }, '© 2026 Pietro Rosa'),
   );
   const view = h('div', { class: 'credits-view' }, roll);
