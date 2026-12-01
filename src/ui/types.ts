@@ -1,4 +1,5 @@
 import type { ControlLabels } from '../core/controls';
+import type { Features } from '../core/features';
 import type { Action } from '../core/input';
 import type { Settings } from '../core/storage';
 import type { Championship, NewChampionshipOptions } from '../game/championship';
@@ -18,6 +19,8 @@ export type SfxKind = 'move' | 'select' | 'error' | 'buy' | 'back';
 /** Everything a screen may ask of the application. */
 export interface AppApi {
   sfx(kind: SfxKind): void;
+  /** Which of the newest features are on: all of them unless the address switched some off (see `core/features.ts`). */
+  features(): Features;
   settings(): Settings;
   setSettings(patch: Partial<Settings>): void;
   /** What a player's controls are called on screen: their keys, or the buttons of their game pad. */

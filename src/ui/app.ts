@@ -1,6 +1,7 @@
 import { AudioEngine, type MusicKind, type MusicOptions } from '../core/audio';
 import { controlLabels, type ControlLabels } from '../core/controls';
 import { checkSongFile, clearMenuSong, loadMenuSong, saveMenuSong, songLabel } from '../core/customSong';
+import { resolveFeatures, type Features } from '../core/features';
 import { PadInput, padName } from '../core/gamepad';
 import { QualityGovernor } from '../core/governor';
 import { Haptics, type RumblePad } from '../core/haptics';
@@ -54,6 +55,8 @@ export class App implements AppApi {
   });
   private readonly audio = new AudioEngine();
   private cfg: Settings = loadSettings();
+  /** The newest features that are switched on: all, unless the address says otherwise. */
+  private readonly flags: Features = resolveFeatures(window.location.search);
   private readonly pads = new PadInput({
     pads: () => this.cfg.pads,
     read: () => (typeof navigator.getGamepads === 'function' ? Array.from(navigator.getGamepads()) : []),
@@ -344,6 +347,10 @@ export class App implements AppApi {
 
   savedGame(): Championship | null {
     return loadChampionship();
+  }
+
+  features(): Features {
+    return this.flags;
   }
 
   champ(): Championship {

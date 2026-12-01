@@ -23,6 +23,8 @@ import { BUDGET_CHOICES, LAP_CHOICES, MIN_CARS, TARGET_CHOICES, THEME_CHOICES, W
 import { defaultBindings, sanitizeBindings, type KeyBindings } from './keymap';
 
 const SAVE_KEY = 'turbo-mayhem-save';
+/** The save before the latest one: what the game falls back on if the latest is ever found damaged. */
+const BACKUP_KEY = `${SAVE_KEY}.prev`;
 const SETTINGS_KEY = 'turbo-mayhem-settings';
 const SETUP_KEY = 'turbo-mayhem-setup';
 
@@ -207,21 +209,44 @@ function addNewWeapons(data: unknown): unknown {
   };
 }
 
+/** The season saved under `key`, upgraded from older versions of the game, or null when there is none or it is not one. */
+function readSave(key: string): Championship | null {
+  const data = addNewWeapons(upgradeSave(read<unknown>(key)));
+  return isChampionship(data) ? data : null;
+}
+
+function isStored(key: string): boolean {
+  try {
+    return localStorage.getItem(key) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function loadChampionship(): Championship | null {
-  const data = addNewWeapons(upgradeSave(read<unknown>(SAVE_KEY)));
-  if (!isChampionship(data)) return null;
+  // A save that is there but damaged (by a bug, say) gives way to the one before it; a save that is not there stays gone.
+  const data = readSave(SAVE_KEY) ?? (isStored(SAVE_KEY) ? readSave(BACKUP_KEY) : null);
+  if (!data) return null;
   // Secret driver names work on old saves too.
   for (const player of data.players) applyCheat(player, false);
   return data;
 }
 
 export function saveChampionship(champ: Championship): void {
+  // The save being replaced becomes the backup, but only if it is a good one: a damaged save must not push out a good backup.
+  try {
+    const current = localStorage.getItem(SAVE_KEY);
+    if (current !== null && readSave(SAVE_KEY)) localStorage.setItem(BACKUP_KEY, current);
+  } catch {
+    // The game saves without a backup rather than not at all.
+  }
   write(SAVE_KEY, champ);
 }
 
 export function clearChampionship(): void {
   try {
     localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem(BACKUP_KEY);
   } catch {
     // ignore
   }

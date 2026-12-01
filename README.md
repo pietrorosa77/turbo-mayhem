@@ -548,14 +548,16 @@ A HUD is many small drawings, and with four players there are four of them, whic
 flowchart TB
     RACE["Race finished"] --> REC["recordRace: points for all, prize money for each human, and for every car what it earned and had left of its nitro and jumps"]
     SHOP["Garage purchase"] --> SAVE
-    REC --> SAVE["saveChampionship: localStorage key turbo-mayhem-save"]
+    REC --> SAVE["saveChampionship: localStorage key turbo-mayhem-save (the save it replaces, if it was good, becomes turbo-mayhem-save.prev)"]
     SOLO["Single race or practice"] -. "never saved" .-> SAVE
     LOAD["CONTINUE on the title screen"] --> CHK{"loadChampionship: valid?"}
     CHK -- "version 2" --> NEW["add what the save does not list yet: new weapons at level 0, no wheels, no nitro, no turbo jumps (results without earnings are fine: see rivals.ts)"]
     NEW --> OK["apply cheats for the player names and continue"]
     CHK -- "version 1 (one player)" --> UP["upgradeSave: the player becomes players[0]"]
     UP --> NEW
-    CHK -- "broken" --> DROP["discard the save: no CONTINUE button"]
+    CHK -- "broken" --> BACK{"the backup, turbo-mayhem-save.prev: valid?"}
+    BACK -- "yes" --> NEW
+    BACK -- "no, or nothing was saved" --> DROP["discard the save: no CONTINUE button"]
     SET["Settings (keys, pads, sound, aids): key turbo-mayhem-settings"] --> LOAD2["loadSettings: invalid or old values fall back to defaults; old key lists (one player, four players without nitro, or without the turbo jump) are upgraded"]
 ```
 
@@ -591,7 +593,9 @@ src/
     gamepad.ts        game pads: standard layout to actions, presses with key repeat, pad per player
     haptics.ts        pad rumble: how hard a camera shake should shake a pad, and which pad, without ever getting in the way (pure, tested with a made-up pad)
     controls.ts       what each player's controls are called on screen (keys or pad buttons)
-    storage.ts        settings, the remembered setup and saved championships (versioned, validated, upgraded)
+    storage.ts        settings, the remembered setup and saved championships (versioned, validated, upgraded; the save before the latest is kept as a backup)
+    features.ts       the kill switches of the newest features (`?off=name` or `?safe` in the address) (pure)
+    build.ts          the commit the running page was built from, for the title screen
     audio.ts          Web Audio mixer: engines, effects, music, spatial sound
     engineSound.ts    engine loops and the gearbox model
     musicData.ts      the songs, written as data
@@ -678,6 +682,7 @@ The simulation has no DOM dependencies, so full 15-car races run headless. `npm 
 | `rivals` | The computer drivers' garages: nothing special in the first race, nitro then jumps and the shield as the season goes on, never spending more than they earn, richer where they finish better, only their own results counting, what they did not burn being kept, old saves, the same garage every time, practice targets without special equipment |
 | `rivalai` | What the rivals do with it in a race: nitro on long open stretches and never near a corner, the field not coming to grief, no use by a person's autopilot or in practice, jumps that land on the road and hop a car in the way, a shield that goes up when a missile comes |
 | `keymap`, `input`, `gamepad` | The binding rules (swaps across players, upgrades of old key lists: one player, or four players without nitro or without the turbo jump), the key listener, pad mapping, dead zones, key repeat and assignment |
+| `features`, `savebackup` | The kill switches (nothing asked means everything on, `?off=` names, `?safe` turns every one off) and the save backup (the save before the latest kept, a damaged save giving way to it, a deleted save staying deleted, a good backup never pushed out by a damaged save, storage that fails never throwing) |
 | `layout`, `tilecache` | The split-screen geometry, the shared tile cache and how it spreads the building of tiles over frames, and stamping over the tiles that exist |
 | `trackgeometry` | The track painted tile by tile: every stretch is painted by some tile, the thinned points stay on the track, the dashes line up between tiles |
 | `skidmarks`, `hudlayer`, `hud`, `carsprites` | Tyre trails (they join up from one print to the next), the HUD picture (when it is repainted, that views take turns), the position panel (it counts the cars on the grid) and the nitro and turbo jump gauges (checked with a fake canvas), and the car pictures (the weapon mounts stay on their sprite, the wheels and shadow have room, steering is shown in a few steps) |
@@ -732,6 +737,34 @@ Everything you hear is synthesised with the Web Audio API; there are no audio fi
 - **A key does nothing with several people on one keyboard.** The keyboard cannot report that many keys at once. Give the players game pads, or choose other keys in **CONTROLS** (in **SETTINGS**).
 - **A pad is not found.** Press a button on it while the page is open. Only pads with the standard layout are used.
 - **Start from scratch.** Clear the site's data in the browser (this removes the saved championship, the settings and your own menu song).
+
+### Releases and rolling back
+
+The live game is whatever is on `main`: every push runs the whole test suite first, and only a green run replaces the live site, so a build that fails the tests never goes out. The title screen shows the **build** (the first seven characters of the commit) that the page was made from, so you can tell one deploy from the next.
+
+**Known-good points.** A release that was deployed and checked is marked with an annotated tag named `stable-...` (`git tag -n1 -l "stable-*"`; the newest is the one to go back to). Each big feature goes into `main` as one merge commit (`git merge --no-ff`), so it can be taken out on its own.
+
+| To... | Do this |
+| --- | --- |
+| Undo one feature | `git revert -m 1 <merge commit of the feature>` then `git push origin main` |
+| Go back to a known-good state | `git revert --no-commit <tag>..HEAD`, then `git commit` and `git push origin main` (the files come out exactly as they were at the tag) |
+| Look at an old version without touching `main` | `git switch --detach <tag>`, then `npm ci` and `npm run dev` |
+
+Reverting adds new commits instead of rewriting history, so it is safe to do on `main`, and the Pages workflow publishes the result the same way as any push.
+
+**Switching a feature off without a new version.** The newest features have kill switches (`src/core/features.ts`). Add `?off=` and the names, with a comma between them, to the address of the game, or `?safe` to turn all of them off; the title screen then says what is off. A feature that is off leaves the game as it was before the feature existed.
+
+| Name | What it switches off |
+| --- | --- |
+| `hardcore` | the DAMAGE option of a championship (armor that lasts, repairs that cost money) |
+| `mystery` | mystery crates on the road |
+| `hazards` | mud and ice patches on the road |
+| `slots` | the three save slots (the game keeps the one save it always had) |
+| `career` | career statistics and trophies |
+
+For example `https://pietrorosa77.github.io/turbo-mayhem/?off=hazards` or `...?safe`.
+
+**Your saves.** A championship is saved in two places: the latest save and the one before it (`turbo-mayhem-save` and `turbo-mayhem-save.prev`). If the latest is ever found damaged, **CONTINUE** uses the one before (a race older) instead of losing the season; a save that was deleted stays deleted. New features only ever add to what is saved (new fields and new keys, never a changed meaning), so an older version of the game still reads a newer save, and going back to a tag does not cost anybody their season.
 
 ## Credits
 

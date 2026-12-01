@@ -1,4 +1,6 @@
 import type { Action } from '../core/input';
+import { BUILD } from '../core/build';
+import { describeOff } from '../core/features';
 import { keyLabel, type BindAction } from '../core/keymap';
 import { h, money } from './dom';
 import { Menu } from './menu';
@@ -44,13 +46,15 @@ export function createTitleScreen(app: AppApi): Screen {
     },
   });
 
+  const off = describeOff(app.features());
   const el = h(
     'div',
     { class: 'screen title' },
     h('div', { class: 'logo' }, h('span', { class: 'logo-top' }, 'TURBO'), h('span', { class: 'logo-bottom' }, 'MAYHEM')),
     h('p', { class: 'tagline' }, 'Race. Shoot. Upgrade. Win the championship.'),
     list,
-    h('p', { class: 'hint' }, '↑ ↓ select   ·   ENTER confirm'),
+    // Which version this is (to tell a deploy from the one before it) and, when something is switched off in the address, what.
+    h('p', { class: 'hint' }, '↑ ↓ select   ·   ENTER confirm', h('span', { class: 'build' }, `build ${BUILD}`), off ? h('span', { class: 'build off' }, off) : null),
   );
 
   return { el, onAction: (action: Action) => menu.handle(action) };

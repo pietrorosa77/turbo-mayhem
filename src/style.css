@@ -149,6 +149,18 @@ body {
   text-align: center;
 }
 
+/* The version and any switched-off feature, small, after the hint of the title screen. */
+.hint .build {
+  margin-left: 14px;
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+.hint .build.off {
+  color: var(--accent2);
+  opacity: 1;
+}
+
 /* The title menu can be taller than the window: keep its messages in view while it scrolls. */
 .screen.title .toast {
   position: fixed;
