@@ -2153,6 +2153,26 @@ kbd {
   margin-top: 8px;
 }
 
+/* BACK and SOURCE CODE are one row of the menu, side by side. */
+.credits-foot .menu-row {
+  width: min(460px, 92vw);
+}
+
+.credits-foot .menu-row .btn {
+  width: auto;
+}
+
+a.btn {
+  text-decoration: none;
+}
+
+@media (max-width: 480px) {
+  .credits-foot .menu-row .btn {
+    padding: 12px 10px;
+    font-size: 14px;
+  }
+}
+
 @media (max-width: 720px) {
   .credits-roles {
     grid-template-columns: 1fr;

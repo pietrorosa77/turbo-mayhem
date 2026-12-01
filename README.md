@@ -398,7 +398,7 @@ The names are made up, and the shapes are only inspired by the kinds of car they
 
 **Saving.** Your championship is saved in the browser (local storage) after every shop purchase and race. Use **Continue** on the title screen to resume. The save also remembers how many people play. Single races and practice sessions are never saved (and never replace a saved championship). The settings (sound, keys, pads, rumble) and the choices on the setup screen are kept in the browser too, apart from the championship.
 
-**Credits.** The **CREDITS** button on the title screen rolls the credits. They start by themselves; the wheel, the arrow keys, a game pad stick or a mouse drag move them, and **Esc** goes back.
+**Credits.** The **CREDITS** button on the title screen rolls the credits. They start by themselves; the wheel, the arrow keys, a game pad stick or a mouse drag move them, and **Esc** goes back. They end with the address of the source code, and a **SOURCE CODE** button next to **BACK** (**←** and **→** pick one, **Enter** or a click presses it) opens the repository on GitHub in a new tab, for anybody who wants to read the code or fork it.
 
 ### Cheats
 
@@ -705,7 +705,7 @@ src/
     pause.ts          pause menu
     guide.ts          ON THE TRACK, the screen of the track guide: opens from HOW TO PLAY and from the pause menu
     controls.ts       key and pad settings, an overlay opened from the settings, the pause menu, the garage and the setup
-    credits.ts        the credits roll
+    credits.ts        the credits roll, and its BACK and SOURCE CODE buttons (the address of the repository, `SOURCE_URL`, is there)
     creditsRoll.ts    how the roll moves: where it starts, its speed, wrapping, moving it by hand (pure, tested)
     menu.ts, selector.ts, dom.ts   keyboard menu, value selector, tiny DOM helper
   dev/gallery.ts      the track gallery page
@@ -849,4 +849,4 @@ For example `https://pietrorosa77.github.io/turbo-mayhem/?off=hazards` or `...?s
 
 With thanks to *Super Cars II*, *Micro Machines* and *All Terrain Racing* for the inspiration.
 
-This is an independent fan project made for fun. Those games belong to their owners and have no connection with this one. The in-game credits roll (title screen, **CREDITS**) lives in `src/ui/credits.ts`.
+This is an independent fan project made for fun. Those games belong to their owners and have no connection with this one. The in-game credits roll (title screen, **CREDITS**) lives in `src/ui/credits.ts`, and it links to the source code: https://github.com/pietrorosa77/turbo-mayhem.
