@@ -3,7 +3,7 @@
  * and the names (a comma between them) to the address, or `?safe` to turn every one of them off. A feature that is off leaves
  * the game as it was before the feature existed. The README tells how to take a feature out of the code as well.
  */
-export type FeatureId = 'hardcore' | 'mystery' | 'hazards' | 'slots' | 'career' | 'night';
+export type FeatureId = 'hardcore' | 'mystery' | 'hazards' | 'slots' | 'career' | 'night' | 'analytics';
 
 /** Every switch, with what it controls (the README shows the same list). */
 export const FEATURES: readonly { id: FeatureId; summary: string }[] = [
@@ -13,6 +13,7 @@ export const FEATURES: readonly { id: FeatureId; summary: string }[] = [
   { id: 'slots', summary: 'three save slots (with it off the game keeps the one save it always had)' },
   { id: 'career', summary: 'career statistics and trophies' },
   { id: 'night', summary: 'night mode: racing in the dark by headlights and street lamps' },
+  { id: 'analytics', summary: 'the anonymous visit counter (with it off, this visit is not counted)' },
 ];
 
 export const FEATURE_IDS: readonly FeatureId[] = FEATURES.map((f) => f.id);

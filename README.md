@@ -643,6 +643,7 @@ src/
     controls.ts       what each player's controls are called on screen (keys or pad buttons)
     storage.ts        settings, the remembered setup, saved championships (three slots, each versioned, validated and upgraded, with the save before the latest kept as its backup) and the career
     features.ts       the kill switches of the newest features (`?off=name` or `?safe` in the address) (pure)
+    analytics.ts      counting the visits with GoatCounter, by one image asked for from the game's own code, on the counted hosts only (pure, tested)
     build.ts          the commit the running page was built from, for the title screen
     audio.ts          Web Audio mixer: engines, effects, music, spatial sound
     engineSound.ts    engine loops and the gearbox model
@@ -736,6 +737,7 @@ The simulation has no DOM dependencies, so full 15-car races run headless. `npm 
 | `career` | The career of player 1: what a race adds (a win in a full field with everything that went with it, a podium only in a field of four or more and only when placed, no win for a car that did not finish, a clean win only without a wreck, the last car standing, a championship only when won and a hardcore one only when played so, nothing from a number that is not one, the cap), a trophy earned in the race that does the deed, once, and several at once, a career read from disk made safe (junk is an empty career, numbers whole and capped, only known trophies kept), and what a race tells it (boost strips, ramps and mystery crates taken, wrecks counted up to the flag and not after it) |
 | `slots` | The save slots: the first is the save the game always had (its key and backup unchanged, and a season saved before the slots is in it), a season each that one never touches, a backup each, one slot emptied at a time with its own backup, a slot that is not one being the first, nothing thrown when the browser will not store, and the career kept under a key of its own that no save or deletion touches (damaged or missing is an empty career) |
 | `night` | Night mode: the lights of a race (a headlight and a glow for every car in view and nothing where there is none, a longer reach for the people and with speed, none for a wreck, which burns orange instead, pickups lit while they are there, mines (blinking red once armed), bombs, shots and explosions lit, every light on the screen where the thing is in the world whatever the camera, the scale and the shake, never more than the limit with the cars kept), the street lamps (all round the track, one side and then the other, outside the road, the same every time), the painting (the picture of the light at a fraction of the view, the cuts, the dark put over the view once, the canvas left as it was found, no coloured glows when frames are late, a limit for wide views, no new picture for views that differ by a pixel), the bright particles, the setting (off to begin with, kept, safe against anything that is not a yes or a no) and the kill switch |
+| `analytics` | The visit counter: the address of the one image that reports a visit (the counter of the site, the path, the title, the referrer without its query or fragment, the size of the screen, a new address every time, the folder and its index file as one page, nothing in it for what is empty and nothing a title can turn into another parameter), no visit counted without a site code or with a code that could not be one, on a host that is not meant (a fork, a copy, localhost, a file), with the switch off or for a browser that a program drives, the page of the browser (its path without the switches of the address, its referrer, a program told from a person, nothing sent from a host that is not counted) and the wait for a page in a tab in the background (reported once, when it is shown) |
 | `guide` | The track guide: an entry for every kind of pickup and pad and for what the cars leave behind, every name used once, the numbers in the texts being the game's own (seconds, amounts, the cars that cope with rough ground), and the painters of the crates, mines, bombs, oil, pads and patches drawing something and leaving the canvas as they found it (checked with a fake canvas), and the guide leaving out what a switched-off feature takes off the road |
 | `rivals` | The computer drivers' garages: nothing special in the first race, nitro then jumps and the shield as the season goes on, never spending more than they earn, richer where they finish better, only their own results counting, what they did not burn being kept, old saves, the same garage every time, practice targets without special equipment |
 | `rivalai` | What the rivals do with it in a race: nitro on long open stretches and never near a corner, the field not coming to grief, no use by a person's autopilot or in practice, jumps that land on the road and hop a car in the way, a shield that goes up when a missile comes |
@@ -825,6 +827,7 @@ Reverting adds new commits instead of rewriting history, so it is safe to do on 
 | `stable-crates-hazards` | mystery crates, mud and ice | `230f59c` | `?off=mystery`, `?off=hazards` | `git revert -m 1 230f59c` |
 | `stable-slots-career` | the three save slots, the career and the trophies | `136d6af` | `?off=slots`, `?off=career` | `git revert -m 1 136d6af` |
 | `stable-night-mode` | night mode: racing in the dark by headlights and street lamps | `c183e3a` | `?off=night` | `git revert -m 1 c183e3a` |
+| `stable-source-link` | the link to the source code in the credits (a SOURCE CODE button beside BACK) | `d38d713` | | `git revert -m 1 d38d713` |
 
 None of the features changes a race that does not use it: with its switch off a race is the same, to the last digit, as it was before the batch. None changes the format of a save either, so taking one out never costs anybody a season, and putting it back finds the saved seasons, slots and career where they were.
 
@@ -838,10 +841,37 @@ None of the features changes a race that does not use it: with its switch off a 
 | `slots` | the three save slots (the game keeps the one save it always had) |
 | `career` | career statistics and trophies |
 | `night` | night mode: racing in the dark by headlights and street lamps |
+| `analytics` | the anonymous visit counter (with it off, this visit is not counted) |
 
 For example `https://pietrorosa77.github.io/turbo-mayhem/?off=hazards` or `...?safe`.
 
 **Your saves.** A championship is saved in two places: the latest save and the one before it (`turbo-mayhem-save` and `turbo-mayhem-save.prev` for the first slot, and the same with `-2` and `-3` for the others). If the latest is ever found damaged, **CONTINUE** uses the one before (a race older) instead of losing the season; a save that was deleted stays deleted. New features only ever add to what is saved (new fields and new keys, never a changed meaning), so an older version of the game still reads a newer save, and going back to a tag does not cost anybody their season (the career and the extra slots are keys an older version never looks at, so they wait for you).
+
+### Counting the visits
+
+The live game counts how many people come, with [GoatCounter](https://www.goatcounter.com): free for reasonable personal use, open source, and, in its own words, with no cookies and no personal data (on the [consent question](https://www.goatcounter.com/help/gdpr) it says that a notice is *probably* not needed; that is not legal advice). The page asks it for **one small image** when it opens, the way GoatCounter documents its [tracking pixel](https://www.goatcounter.com/help/pixel), so **no code of anybody else runs in the game**, which keeps its saves in your browser. It is all in `src/core/analytics.ts`, with its tests in `tests/analytics.test.ts`.
+
+**What is sent**, in the address of that image: the path of the page (`/turbo-mayhem/`; never the query of the address, which holds switches such as `?night`), its title (`Turbo Mayhem`), the page the visitor came from (without its query and its fragment), the size of the screen, and a random number so that no browser keeps an old answer. Like any web server, GoatCounter also gets the browser's name and the address of the visitor on the network. It never sees what anybody does in the game: not a race, not a save, not a setting.
+
+**Visits and hits.** GoatCounter keeps *visits* apart from *pageviews* ([how](https://www.goatcounter.com/help/sessions)). A **pageview** (a hit) is every time the page loads. A **visit** is the first time somebody loads it: reloading, or coming back within eight hours, is the same visit. It tells one visitor from another without cookies, from the browser and the network address, kept in memory for eight hours and never stored.
+
+**What is not counted**
+
+- anything, until a site code is set: the repository ships with `COUNTER_CODE` empty;
+- a page that is not on one of the `COUNTED_HOSTS` (`pietrorosa77.github.io`): a fork, a copy of the game somewhere else, `npm run dev` and a page opened from a file never report to this site;
+- a visit with `?off=analytics` (or `?safe`) in the address: the kill switch, and so the way for anybody to opt out (the credits say so, where visits are counted);
+- a browser that says a program is driving it (`navigator.webdriver`, which Selenium, Playwright, Puppeteer and the like set); other robots can still be counted when GoatCounter does not recognise them on its side;
+- a page that is opened in a tab in the background, until the tab is shown.
+
+**Turning it on** (once, about a minute)
+
+1. Sign up at https://www.goatcounter.com/signup and choose a site code, for example `turbomayhem`. The dashboard is then at `https://turbomayhem.goatcounter.com`.
+2. Put the code in `COUNTER_CODE` in `src/core/analytics.ts` and push to `main`: the Pages workflow runs the tests and the build (which type-checks the code too) and publishes it. Whoever forks the game and wants a counter of their own sets their own code and `COUNTED_HOSTS`.
+3. Open the game **in a window with no ad blocker** (see below): the dashboard shows the visit within seconds. To keep your own visits out of the numbers use `?off=analytics`, or add your address to *Settings, Tracking, Ignore IPs* in the dashboard (see [the options](https://www.goatcounter.com/help/skip-dev); the `#toggle-goatcounter` trick belongs to GoatCounter's script, which the game does not load).
+
+**Reading it.** The dashboard shows the visits and the pageviews by day, where visitors came from, and their countries, browsers, systems and screen sizes. **Ad blockers hide visitors:** uBlock Origin, AdGuard, Brave and others block `goatcounter.com` by default (it is on the EasyPrivacy list), and a visitor whose browser refuses the image is not counted at all. For an audience of gamers and programmers that can be a large share, so read the numbers as a floor, and try your own visit in a private window with the extensions off.
+
+**Taking it out.** Set `COUNTER_CODE` back to `''` and push, or revert the merge (see the releases above). `?off=analytics` takes it out of a single visit.
 
 ## Credits
 

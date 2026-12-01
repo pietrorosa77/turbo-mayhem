@@ -2137,6 +2137,11 @@ kbd {
   line-height: 1.5;
 }
 
+/* A switch such as ?off=analytics is read and copied whole: it does not break at the question mark. */
+.credits-fine .no-break {
+  white-space: nowrap;
+}
+
 .credits-foot {
   display: flex;
   flex-direction: column;
