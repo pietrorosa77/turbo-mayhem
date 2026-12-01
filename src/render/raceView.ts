@@ -10,6 +10,7 @@ import { TIRE_COLOR, drawHud, drawHudBanner, drawSpare, formatTime, type Banner,
 import { HudLayer } from './hudLayer';
 import { splitLayout, viewScale, type Rect } from './layout';
 import { drawPad } from './padArt';
+import { drawBombArt, drawMineArt, drawOilArt, drawPickupArt } from './roadArt';
 import { drawCarShadow, drawCarSprite, prepareCarSprites, SPRITE_SCALE, traceCarBody } from './sprites';
 import { drawNitroFlame } from './nitroFlame';
 import { drawShieldBubble } from './shieldBubble';
@@ -773,184 +774,21 @@ export class RaceView {
   }
 
   private drawPickup(ctx: CanvasRenderingContext2D, p: Pickup): void {
-    const color = p.kind === 'cash' ? '#ffd23f' : p.kind === 'ammo' ? '#4cc3ff' : p.kind === 'tires' ? TIRE_COLOR : '#4cff8a';
     const bob = Math.sin(this.time * 4 + p.x * 0.01) * 2;
     ctx.save();
     ctx.translate(p.x, p.y + bob);
-    ctx.globalCompositeOperation = 'lighter';
-    const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 30);
-    g.addColorStop(0, `${color}88`);
-    g.addColorStop(1, `${color}00`);
-    ctx.fillStyle = g;
-    ctx.fillRect(-30, -30, 60, 60);
-    ctx.globalCompositeOperation = 'source-over';
-
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.beginPath();
-    ctx.ellipse(3, 5 - bob, 13, 10, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = color;
-    ctx.strokeStyle = 'rgba(0,0,0,0.65)';
-    ctx.lineWidth = 2;
-    if (p.kind === 'ammo') {
-      ctx.beginPath();
-      ctx.roundRect(-12, -12, 24, 24, 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#0b2b3d';
-      for (const x of [-6, 0, 6]) ctx.fillRect(x - 1.6, -7, 3.2, 14);
-    } else if (p.kind === 'tires') {
-      this.drawTire(ctx);
-    } else {
-      ctx.beginPath();
-      ctx.arc(0, 0, 13, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = p.kind === 'cash' ? '#5a3d00' : '#0d4a22';
-      ctx.font = `900 20px "Segoe UI", Arial, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(p.kind === 'cash' ? '$' : '+', 0, 1);
-    }
+    drawPickupArt(ctx, p.kind, this.time, bob);
     ctx.restore();
-  }
-
-  /** The tire power-up, seen from above and turning slowly: black rubber with a tread, a steel rim and four bolts. */
-  private drawTire(ctx: CanvasRenderingContext2D): void {
-    const TAU = Math.PI * 2;
-    ctx.rotate(this.time * 1.6);
-    ctx.fillStyle = '#16161b';
-    ctx.beginPath();
-    ctx.arc(0, 0, 15.5, 0, TAU);
-    ctx.fill();
-    ctx.stroke();
-    // A dashed ring is the row of tread blocks.
-    ctx.strokeStyle = '#4a4a55';
-    ctx.lineWidth = 4;
-    ctx.setLineDash([3.4, 3.4]);
-    ctx.beginPath();
-    ctx.arc(0, 0, 13, 0, TAU);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.strokeStyle = TIRE_COLOR;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(0, 0, 9.2, 0, TAU);
-    ctx.stroke();
-    ctx.fillStyle = '#c3c8d4';
-    ctx.beginPath();
-    ctx.arc(0, 0, 6.6, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = '#16161b';
-    ctx.beginPath();
-    ctx.arc(0, 0, 2.4, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = '#5b606d';
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * TAU + Math.PI / 4;
-      ctx.beginPath();
-      ctx.arc(Math.cos(a) * 4.4, Math.sin(a) * 4.4, 0.95, 0, TAU);
-      ctx.fill();
-    }
   }
 
   private drawGroundWeapons(ctx: CanvasRenderingContext2D, view: ViewRect): void {
     for (const p of this.race.projectiles) {
       if (p.kind !== 'mine' && p.kind !== 'bomb' && p.kind !== 'oil') continue;
       if (!this.visible(view, p.x, p.y, p.kind === 'oil' ? p.radius + 10 : 30)) continue;
-      if (p.kind === 'mine') this.drawMine(ctx, p);
-      else if (p.kind === 'bomb') this.drawBomb(ctx, p);
-      else this.drawOil(ctx, p);
+      if (p.kind === 'mine') drawMineArt(ctx, p, this.time);
+      else if (p.kind === 'bomb') drawBombArt(ctx, p);
+      else drawOilArt(ctx, p);
     }
-  }
-
-  /** A dark, glossy puddle that spreads when it lands and thins out before it dries up. */
-  private drawOil(ctx: CanvasRenderingContext2D, p: Projectile): void {
-    const spread = Math.min(1, p.age / 0.35);
-    const r = p.radius * (0.3 + 0.7 * spread);
-    const seed = p.id * 2.399;
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    ctx.globalAlpha = 0.92 * Math.min(1, p.life / 3);
-    ctx.fillStyle = '#0c0a12';
-    for (let i = 0; i < 6; i++) {
-      const a = seed + i * 1.047;
-      const k = 0.42 + 0.14 * Math.sin(seed * 3 + i * 2.3);
-      ctx.beginPath();
-      ctx.ellipse(Math.cos(a) * r * 0.3, Math.sin(a) * r * 0.3, r * (0.62 + 0.12 * Math.sin(seed + i * 1.7)), r * k, a, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha *= 0.5;
-    ctx.fillStyle = '#5b5fc9';
-    ctx.beginPath();
-    ctx.ellipse(-r * 0.22, -r * 0.2, r * 0.32, r * 0.16, -0.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#3fbf9a';
-    ctx.beginPath();
-    ctx.ellipse(r * 0.24, r * 0.2, r * 0.2, r * 0.09, -0.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  private drawMine(ctx: CanvasRenderingContext2D, p: Projectile): void {
-    const armed = p.age >= 0.7;
-    const blink = Math.floor(this.time * (armed ? 4 : 10)) % 2 === 0;
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.beginPath();
-    ctx.ellipse(2.5, 3.5, 10, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#26262d';
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a - 0.25) * 7, Math.sin(a - 0.25) * 7);
-      ctx.lineTo(Math.cos(a) * 11, Math.sin(a) * 11);
-      ctx.lineTo(Math.cos(a + 0.25) * 7, Math.sin(a + 0.25) * 7);
-      ctx.fill();
-    }
-    ctx.beginPath();
-    ctx.arc(0, 0, 8, 0, Math.PI * 2);
-    ctx.fillStyle = '#3a3a44';
-    ctx.fill();
-    ctx.strokeStyle = '#0d0d10';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = armed ? (blink ? '#ff3b30' : '#661510') : '#ffb347';
-    ctx.beginPath();
-    ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
-    ctx.fill();
-    if (armed) {
-      ctx.strokeStyle = `rgba(255,70,50,${blink ? 0.35 : 0.12})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, 17, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  private drawBomb(ctx: CanvasRenderingContext2D, p: Projectile): void {
-    const blink = Math.floor(p.age * (6 + p.age * 8)) % 2 === 0;
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.beginPath();
-    ctx.ellipse(2.5, 3.5, 9, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    const g = ctx.createRadialGradient(-2, -2, 1, 0, 0, 9);
-    g.addColorStop(0, '#5b5b66');
-    g.addColorStop(1, '#121216');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = blink ? '#ff3b30' : '#661510';
-    ctx.beginPath();
-    ctx.arc(0, -1, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
   }
 
   private drawCars(ctx: CanvasRenderingContext2D, view: ViewRect): void {

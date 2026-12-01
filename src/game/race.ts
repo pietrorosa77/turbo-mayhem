@@ -161,16 +161,21 @@ export interface RaceResultEntry {
 export const COUNTDOWN_TIME = 4;
 const FINISH_GRACE = 9;
 const MAX_RACE_TIME = 900;
-const WRECK_TIME = 2.0;
+/** Seconds a wrecked car lies burning before it is put back on the road (or, where wrecks stay out, for ever). A plasma hit keeps it out for longer: see below. */
+export const WRECK_TIME = 2.0;
 /** A plasma hit is a clean kill: the victim stays out for longer than after any other kind of wreck. */
-const PLASMA_WRECK_TIME = 3.6;
+export const PLASMA_WRECK_TIME = 3.6;
 /** In practice the computer cars drive slower, so a player can catch them and test weapons on them. */
 const PRACTICE_PACE = 0.8;
 /** A car that comes down this far beyond the barrier (units) is put back on the road instead of pushed back. */
 const FAR_LANDING = 250;
 /** Seconds before a pickup somebody took is back on the road. The tires stay away longer: they are worth more. */
-const PICKUP_RESPAWN = 14;
-const TIRES_RESPAWN = 24;
+export const PICKUP_RESPAWN = 14;
+export const TIRES_RESPAWN = 24;
+/** What the crates on the road give: one of these amounts of cash, this share of every magazine, this share of the armor. */
+export const CASH_CRATES: readonly number[] = [100, 150, 250];
+export const AMMO_CRATE_SHARE = 0.5;
+export const REPAIR_CRATE_SHARE = 0.35;
 
 export class Race {
   readonly track: Track;
@@ -524,7 +529,7 @@ export class Race {
       const kind = kinds[k % kinds.length]!;
       k++;
       const count = rng.int(1, 3);
-      const value = kind === 'cash' ? rng.pick([100, 150, 250]) : kind === 'tires' ? ALL_TERRAIN_TIME : 0;
+      const value = kind === 'cash' ? rng.pick(CASH_CRATES) : kind === 'tires' ? ALL_TERRAIN_TIME : 0;
       for (let i = 0; i < count; i++) {
         track.pointAt(s, this.tmpPt);
         const lateral = (i - (count - 1) / 2) * 56;
@@ -555,8 +560,8 @@ export class Race {
         if (dx * dx + dy * dy > 36 * 36) continue;
         p.active = false;
         p.respawn = p.kind === 'tires' ? TIRES_RESPAWN : PICKUP_RESPAWN;
-        if (p.kind === 'ammo') car.refillAmmo(0.5);
-        else if (p.kind === 'repair') car.hp = Math.min(car.spec.maxHp, car.hp + car.spec.maxHp * 0.35);
+        if (p.kind === 'ammo') car.refillAmmo(AMMO_CRATE_SHARE);
+        else if (p.kind === 'repair') car.hp = Math.min(car.spec.maxHp, car.hp + car.spec.maxHp * REPAIR_CRATE_SHARE);
         // A second pair of tires starts the time over; it does not add to what is left.
         else if (p.kind === 'tires') car.terrain = ALL_TERRAIN_TIME;
         else car.cash += p.value;

@@ -69,8 +69,17 @@ export function createHelpScreen(app: AppApi): Screen {
     app.closeOverlay();
   };
   const back = h('button', { class: 'btn', type: 'button', onclick: close }, 'BACK');
+  const openGuide = (): void => {
+    app.sfx('select');
+    app.openGuide();
+  };
+  // In the corner of the heading, where it is seen at once (the rest of the page is long); it comes first in the menu order and
+  // BACK is the one selected, so ENTER closes the page as it always did.
+  const guide = h('button', { class: 'btn pill', type: 'button' }, 'ON THE TRACK');
   const menu = new Menu((k) => app.sfx(k));
+  menu.add({ el: guide, onActivate: openGuide });
   menu.add({ el: back, onActivate: close });
+  menu.select(1, false);
 
   const el = h(
     'div',
@@ -78,7 +87,7 @@ export function createHelpScreen(app: AppApi): Screen {
     h(
       'div',
       { class: 'panel wide' },
-      h('h2', null, 'HOW TO PLAY'),
+      h('div', { class: 'panel-head' }, h('h2', null, 'HOW TO PLAY'), guide),
       h(
         'div',
         { class: 'help-grid' },
@@ -126,6 +135,7 @@ export function createHelpScreen(app: AppApi): Screen {
             h('li', null, 'The PLASMA CANNON destroys any car in one hit, but it has only a few shots and a long reload. The OIL SLICK spins out whoever drives through it.'),
             h('li', null, 'Speed without grip is hard to keep on the road: pair engine upgrades with tires. The garage CONTROL bar shows how well your car holds its line.'),
             h('li', null, 'Driving aids (on by default, switch them in SETTINGS) brake for you when you are about to overshoot a corner.'),
+            h('li', null, 'Cash, ammo and repair crates, BOOST STRIPS, RAMPS, mines, oil... ON THE TRACK (the button at the top of this page, and TRACK GUIDE in the pause menu) shows a picture of everything you find on a track and says what it does.'),
             h('li', null, 'Grass and snow slow you down. Walls hurt. Mines and bombs spin cars out.'),
             h('li', null, 'Want your own music in the menus? Choose an audio file in MENU SONG, in SETTINGS. It plays from your computer and is never uploaded.'),
             h('li', null, 'Most points after the last race is the champion.'),

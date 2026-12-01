@@ -33,6 +33,7 @@ No assets, no external services and no runtime dependencies: all graphics and so
 - **Rivals with a wallet**: the computer drivers earn prize money from the races they really finish in and shop in the same garage, at the same prices. Those who finish well soon turn up with nitro, a shield and turbo jumps of their own, and use them.
 - **Power-ups on the road**: cash, ammo, repairs and the **all-terrain tires** that make grass, sand and snow as grippy as the road for a few seconds.
 - **Boost strips and ramps** on the straights: drive over a **boost strip** for a short burst of nitro that costs nothing, or take a **ramp** to fly along the road like a free turbo jump.
+- **A guide to the track**: **ON THE TRACK** (in HOW TO PLAY, and as TRACK GUIDE in the pause menu) shows a picture of everything you can find on a track, from the crates to the mines, the ramps and the walls, and says what each one does.
 - **1 to 4 players on one screen** (split screen), with keyboard or game pads: choose **MULTIPLAYER** on the title screen. The computer fills the rest of the 15-car field (or nothing of it, in a death race).
 - **Your own keys**: every action of every player can be rebound, from the settings, the pause menu, **or right in the garage and the setup before a race**; game pads are supported too, and they **rumble** when the car is hit.
 - **The setup remembers** each player's car, colour and name and the options of the last game.
@@ -255,12 +256,34 @@ Ammo is refilled between races and by ammo crates during a race. A wrecked car e
 
 | Pickup | Effect |
 | --- | --- |
-| Cash crate | Money, added to your winnings |
-| Ammo crate | Refills the weapons |
-| Repair | Gives armor back |
+| Cash crate | $100, $150 or $250, added to your winnings |
+| Ammo crate | Refills half of every magazine (front, rear and drop) |
+| Repair | Gives back 35% of your armor |
 | **All-terrain tires** (the violet tire) | For **12 seconds** the car drives with the same grip and speed everywhere: grass, sand, snow and ice no longer slow it down. A violet ring shows who has them, and a timer shows how long is left. Taking a second pair starts the 12 seconds over. They are lost if the car is wrecked and take twice as long as the other pickups to come back. (The garage's [special wheels](#special-equipment) do the same for good) |
 
 Computer drivers pick them up too.
+
+### Everything on the track
+
+**ON THE TRACK** in the game (the button in the corner of HOW TO PLAY, or TRACK GUIDE in the pause menu) shows a picture of each of these, painted by the very code that paints them in a race, with the words below. The numbers in its texts are read from the game's own constants, so they always match the rules.
+
+| Thing | It looks like | What it does |
+| --- | --- | --- |
+| **Cash crate** | A gold disc with a $ | $100, $150 or $250 added to your winnings. Back 14 seconds after somebody takes it |
+| **Ammo crate** | A blue crate with three bars | Refills half of every magazine: front, rear and drop |
+| **Repair** | A green disc with a + | Gives back 35% of your armor, never more than a full bar |
+| **All-terrain tires** | A violet tire, turning | For 12 seconds grass, sand, snow and ash do not slow you down. They take 24 seconds to come back |
+| **Boost strip** | Yellow chevrons on a dark strip | 1.5 seconds of nitro, free (see [Boost strips and ramps](#boost-strips-and-ramps)) |
+| **Ramp** | A grey wedge with a striped lip | A free jump along the road: 0.9 seconds in the air |
+| **Mine** | A spiked black disc with a blinking red light | Armed after 0.7 seconds, then goes off under the first car over it: damage and a spin-out. It lies there for 50 seconds |
+| **Oil slick** | A glossy black puddle | Spins out every car that drives through it, once. It stays for 14 seconds |
+| **Bomb** | A black ball with a blinking red light | Goes off after 1.35 seconds, or sooner when a car comes close: a wide blast that spins cars out |
+| **Burning wreck** | A burnt-out car, on fire | A car that has blown up. Solid: steer round it or jump it. It is put back after 2 seconds (3.6 after a plasma hit), and never where wrecks stay out |
+| **Start / finish line** | The chequered line | A lap is complete each time you cross it; the first car over it on the last lap wins |
+| **Rough ground** | The shoulder and the grass beside the tarmac | Slows you down and takes grip away, unless you have all-terrain tires or wheels. The Dirt Rally, Mega Monster and Trail Hauler hardly mind it |
+| **Barrier** | The wall of tires, fence, snow, concrete or rock at the edge | Slows you down when you brush it and costs armor when you hit it hard. A turbo jump can fly over it |
+
+A turbo jump flies over the mines, the bombs, the oil and the wrecks, and a magnetic shield keeps you safe from the mines, the bombs and the oil.
 
 ### Boost strips and ramps
 
@@ -426,10 +449,10 @@ stateDiagram-v2
     Results --> Finale: season over
     Finale --> Setup: NEW CHAMPIONSHIP
     Finale --> Title: MAIN MENU
-    note right of Title: HOW TO PLAY, SETTINGS and CREDITS open on top of the title screen, CONTROLS on top of SETTINGS, of the pause menu, of the garage or of the setup
+    note right of Title: HOW TO PLAY, SETTINGS and CREDITS open on top of the title screen, ON THE TRACK on top of HOW TO PLAY or of the pause menu, CONTROLS on top of SETTINGS, of the pause menu, of the garage or of the setup
 ```
 
-The menus are mounted on top of an *attract mode*: a computer-only race that runs on the canvas behind them. Help, Settings, Controls and Credits are overlays: the screen under them is hidden, not destroyed, and it is told when it is on top again (`Screen.onResume`), which is how the garage and the setup show the keys you have just changed. A race that nobody finishes ends after 15 minutes; a practice session never ends by itself.
+The menus are mounted on top of an *attract mode*: a computer-only race that runs on the canvas behind them. Help, the track guide, Settings, Controls and Credits are overlays: the screen under them is hidden, not destroyed, and it is told when it is on top again (`Screen.onResume`), which is how the garage and the setup show the keys you have just changed. A race that nobody finishes ends after 15 minutes; a practice session never ends by itself.
 
 ### What happens in a frame
 
@@ -593,6 +616,7 @@ src/
     modes.ts          single race and practice: the options, the rules (laps, scenery, number of cars) and the throwaway championship behind them; the death race
     trackCode.ts      the code of a track (seed and scenery) and reading one back (pure)
     pads.ts           boost strips and ramps: where they go on the straights of a track, and when a car sets one off (pure)
+    guide.ts          the track guide: the name and the words for everything on a track, with the numbers read from the game's constants (pure)
     cheats.ts         secret driver names (unlimited money, maxed car)
   render/
     raceView.ts       one camera and HUD per human, sound mixing, drawing the world
@@ -609,6 +633,8 @@ src/
     shieldBubble.ts   the bubble of a magnetic shield, painted once per size of car
     nitroFlame.ts     the flame of a burning nitro canister, painted once
     padArt.ts         boost strips (chevrons that run) and ramps painted on the road
+    roadArt.ts        the crates, the tire power-up, mines, bombs and oil as they are painted on the road (used by the race and by the guide)
+    guideArt.ts       the little pictures of the track guide
     carPaint.ts       the cars with a shape of their own: wedge, GT, open-wheeler, hot rod, pickup and bubble
     carArt.ts         drawing helpers shared by the car painters (rounded polygons, mirrored shapes, the number disc)
     color.ts          shade and rgba colour helpers
@@ -621,6 +647,7 @@ src/
     garage.ts         the garage of one player (the loadout screen in practice), with a button to the controls
     results.ts        race results, single-race results and the end-of-season screen
     pause.ts          pause menu
+    guide.ts          ON THE TRACK, the screen of the track guide: opens from HOW TO PLAY and from the pause menu
     controls.ts       key and pad settings, an overlay opened from the settings, the pause menu, the garage and the setup
     credits.ts        the credits roll
     creditsRoll.ts    how the roll moves: where it starts, its speed, wrapping, moving it by hand (pure, tested)
@@ -647,6 +674,7 @@ The simulation has no DOM dependencies, so full 15-car races run headless. `npm 
 | `nitro` | How hard and how long a canister pushes, one canister per press, the limit of ten, braking, wrecks, a person's autopilot never using it, and what is left after a race |
 | `jump` | The turbo jump: the launch, one jump per press, flying over cars, mines and the barrier (and meeting the barrier again), the lap count across the line, wrecks, practice and what is left after a race |
 | `pads` | Boost strips and ramps: where they go (on straights, away from the start and from each other, a ramp only where the jump comes down on straight road, the same for the same seed), when one is set off (driving along it, fast enough; not backing over it, crawling, in the air, spinning, wrecked or done), a boost that costs no canister and makes the car quicker, a ramp that costs no jump and sends the car off along the road however it came, and races of computer drivers that come down on the road from every ramp |
+| `guide` | The track guide: an entry for every kind of pickup and pad and for what the cars leave behind, every name used once, the numbers in the texts being the game's own (seconds, amounts, the cars that cope with rough ground), and the painters of the crates, mines, bombs, oil and pads drawing something and leaving the canvas as they found it (checked with a fake canvas) |
 | `rivals` | The computer drivers' garages: nothing special in the first race, nitro then jumps and the shield as the season goes on, never spending more than they earn, richer where they finish better, only their own results counting, what they did not burn being kept, old saves, the same garage every time, practice targets without special equipment |
 | `rivalai` | What the rivals do with it in a race: nitro on long open stretches and never near a corner, the field not coming to grief, no use by a person's autopilot or in practice, jumps that land on the road and hop a car in the way, a shield that goes up when a missile comes |
 | `keymap`, `input`, `gamepad` | The binding rules (swaps across players, upgrades of old key lists: one player, or four players without nitro or without the turbo jump), the key listener, pad mapping, dead zones, key repeat and assignment |
@@ -688,6 +716,7 @@ Everything you hear is synthesised with the Web Audio API; there are no audio fi
 - All-terrain tires: `ALL_TERRAIN_TIME` in `src/game/data.ts` (how long they last), `TIRES_RESPAWN` in `src/game/race.ts` (how long before the tire comes back) and the `kinds` list in `Race.makePickups` (how often it appears).
 - Special equipment: the prices of the wheels, of a canister and of a jump, how many canisters and jumps fit, and how hard, how fast and how long nitro pushes are `WHEELS_PRICE`, `NITRO_PRICE`, `JUMP_PRICE`, `MAX_NITRO`, `MAX_JUMPS`, `NITRO_TIME`, `NITRO_ACCEL`, `NITRO_SPEED` and `NITRO_FADE` in `src/game/data.ts`. The dealership's fee for a change of car is `CAR_SWAP_PRICE` there (a price for each model, or a trade-in, would be a change to `carOffer` in `src/game/shop.ts`). How long a jump lasts and how it takes off are `JUMP_TIME`, `JUMP_BOOST` and `JUMP_MIN_SPEED` there; how far beyond the barrier a car may come down before it is put back on the road is `FAR_LANDING` in `src/game/race.ts`; how high the car looks in the air is `JUMP_LIFT` and `JUMP_GROW` in `src/render/raceView.ts`. The shield's time, price and charges are `SHIELD_TIME` and its entry in `WEAPONS` (`shield`); how far its bubble reaches beyond the car is `SHIELD_REACH`.
 - Boost strips and ramps: how long a strip pushes is `BOOST_TIME`, the slowest speed that sets a pad off is `MIN_PAD_SPEED` and the pause before the same car can set one off again is `PAD_COOLDOWN`, all in `src/game/pads.ts`; so are how many of each a track gets (`MAX_BOOSTS`, `MAX_RAMPS`), how much straight road they need (`MIN_RUN`, `RAMP_RUNWAY`) and how far apart they are (`SPACING`). A race made without them (`pads: false` in the options of `createRace`) is as it was before. How they look is `src/render/padArt.ts`.
+- The track guide: its texts (`src/game/guide.ts`) read their numbers from the constants above (the respawn times, `CASH_CRATES`, `AMMO_CRATE_SHARE` and `REPAIR_CRATE_SHARE` in `src/game/race.ts`, the fuses and lifetimes at the top of `src/game/weapons.ts`), so tuning them needs no edit there; a new kind of pickup or pad does not compile until the guide has an entry for it. The pictures are `src/render/guideArt.ts`, which reuses the painters of the race (`roadArt.ts`, `padArt.ts`).
 - The rivals' wallets: how much of its winnings a rival gets to spend and what it starts with are `aiBudget` and `aiStart` in `DIFFICULTIES` (`src/game/data.ts`). What each style of rival wants, in what order and from which race (`WISHES`, `nitro()`, `jump()`, `shield()` and `wheels()`), how much of its money may go on nitro and jumps (`CONSUMABLE_SHARE`) and what a race with no record is taken to pay (`TYPICAL_PRIZE`, `TYPICAL_PICKUPS`) are at the top of `src/game/rivals.ts`. How readily they use it (`SPECIALS_START`, `NITRO_LOOK`, the chances and waits in `lightNitro`, `raiseShield` and `leap`) is in `src/game/ai.ts`.
 - Engine sounds: `ENGINE_PROFILES` in `src/core/engineSound.ts` (cylinders, revs, gears, lumpiness, resonances, turbo whistle). Music: the songs and `THEME_SONG` in `src/core/musicData.ts`, the instrument voices and mix levels in `src/core/musicPlayer.ts`, the overall music level in `MUSIC_LEVEL` in `src/core/audio.ts`.
 - Opponent strength and aggression: `DIFFICULTIES` in `src/game/data.ts`, plus the weights at the top of `src/game/ai.ts`.

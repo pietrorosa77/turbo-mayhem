@@ -1493,6 +1493,71 @@ kbd {
   max-width: 420px;
 }
 
+/* ------------------------------------------------------------------- guide */
+
+.guide .panel.full {
+  max-width: 1180px;
+}
+
+.guide h2 {
+  margin-bottom: 6px;
+}
+
+/* The list scrolls inside the panel, so the button below it stays in view. */
+.guide-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+.guide-intro {
+  margin: 0 0 10px;
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+  gap: 10px 14px;
+}
+
+.guide-card {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+}
+
+.guide-icon {
+  flex: none;
+  width: 84px;
+  height: 84px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+
+.guide-name {
+  color: var(--accent2);
+  font: italic 900 16px var(--font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.guide-text {
+  margin: 3px 0 0;
+  color: rgba(242, 245, 255, 0.86);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
 /* ---------------------------------------------------------------- settings */
 
 .settings .panel {

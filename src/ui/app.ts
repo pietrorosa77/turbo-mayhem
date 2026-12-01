@@ -25,6 +25,7 @@ import type { Track } from '../game/track';
 import { RaceView } from '../render/raceView';
 import { createControlsScreen } from './controls';
 import { createCreditsScreen } from './credits';
+import { createGuideScreen } from './guide';
 import { clear } from './dom';
 import { createGarageScreen } from './garage';
 import { createPauseScreen } from './pause';
@@ -387,6 +388,10 @@ export class App implements AppApi {
 
   openHelp(): void {
     this.mount(createHelpScreen(this), true);
+  }
+
+  openGuide(): void {
+    this.mount(createGuideScreen(this), true);
   }
 
   openSettings(): void {

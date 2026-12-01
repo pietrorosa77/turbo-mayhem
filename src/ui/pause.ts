@@ -26,6 +26,7 @@ export function createPauseScreen(app: AppApi): Screen {
   if (rules?.practice) add('CHANGE WEAPONS', () => app.openLoadout());
   add(rules?.practice ? 'RESTART PRACTICE' : 'RESTART RACE', () => app.restartRace());
   add('CONTROLS', () => app.openControls());
+  add('TRACK GUIDE', () => app.openGuide());
 
   const toggle = (label: string, key: 'sound' | 'music' | 'aids'): void => {
     const btn = h('button', { class: 'btn', type: 'button' });

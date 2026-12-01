@@ -40,6 +40,8 @@ export interface AppApi {
   startChampionship(opts: NewChampionshipOptions): void;
   startSingleRace(opts: SingleRaceOptions): void;
   startPractice(opts: PracticeOptions): void;
+  /** Opens ON THE TRACK: what lies on a track, with a picture of each thing. */
+  openGuide(): void;
   openHelp(): void;
   /** Sound, music, driving aids, the menu song and the controls. */
   openSettings(): void;

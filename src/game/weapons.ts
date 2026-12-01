@@ -12,13 +12,15 @@ const MISSILE_ACCEL = 720;
 const MISSILE_TURN = 3.1;
 const MISSILE_LIFE = 2.6;
 const MISSILE_BLAST = 78;
-const BOMB_FUSE = 1.35;
+/** Seconds from the throw to the bang of a bomb (it goes off sooner when a car comes close). */
+export const BOMB_FUSE = 1.35;
 const BOMB_ARM = 0.3;
 const BOMB_BLAST = 125;
-const MINE_ARM = 0.7;
-const MINE_OWNER_SAFE = 1.8;
+/** A mine arms after this long, is safe for the car that dropped it for a little longer, and is gone after MINE_LIFE seconds. */
+export const MINE_ARM = 0.7;
+export const MINE_OWNER_SAFE = 1.8;
 const MINE_BLAST = 72;
-const MINE_LIFE = 50;
+export const MINE_LIFE = 50;
 const SPIN_TIME = 0.85;
 const PLASMA_SPEED = 1050;
 const PLASMA_INHERIT = 0.5;
@@ -27,11 +29,12 @@ const PLASMA_SPLASH = 28;
 const FLAME_SPEED = 640;
 const FLAME_SPREAD = 0.15;
 const OIL_RADIUS = 58;
-const OIL_LIFE = 14;
+/** Seconds an oil slick stays on the road. */
+export const OIL_LIFE = 14;
 const OIL_ARM = 0.25;
 const OIL_OWNER_SAFE = 1.5;
 /** After skidding in oil a car can't be spun by oil again for a while, so one slick never means a string of spins. */
-const OIL_IMMUNITY = 3;
+export const OIL_IMMUNITY = 3;
 
 const scratch = makeSegmentClosest();
 const wallLoc = new TrackLocation();
