@@ -94,7 +94,7 @@ export function createSlotsScreen(app: AppApi): Screen {
       h('h2', null, 'SAVED SEASONS'),
       h('p', { class: 'lead' }, 'Go on with one of your seasons. A new championship goes in the first empty slot, or in the one you pick on the setup screen.'),
       list,
-      h('p', { class: 'hint' }, '↑ ↓ select   ·   ← → PLAY or DELETE   ·   ENTER confirm'),
+      h('p', { class: 'hint kbd' }, '↑ ↓ select   ·   ← → PLAY or DELETE   ·   ENTER confirm'),
     ),
   );
 

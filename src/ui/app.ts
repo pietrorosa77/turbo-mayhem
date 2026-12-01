@@ -9,6 +9,7 @@ import { Haptics, type RumblePad } from '../core/haptics';
 import { Input, type Action } from '../core/input';
 import { THEME_SONG, loadSong } from '../core/musicData';
 import { SLOT_COUNT, clampSlot, clearChampionship, clearStats, loadChampionship, loadSettings, loadSlots, loadStats, saveChampionship, saveSettings, saveStats, type Settings } from '../core/storage';
+import { TouchInput, touchLayout, touchWanted, type TapButton, type TouchLayout } from '../core/touch';
 import { addRace, recordFromResults, type CareerStats, type RaceRecord, type Trophy } from '../game/career';
 import {
   buildTrack,
@@ -27,6 +28,8 @@ import { COUNTDOWN_TIME, type RaceResultEntry } from '../game/race';
 import { encodeTrackCode } from '../game/trackCode';
 import type { Track } from '../game/track';
 import { RaceView } from '../render/raceView';
+import { specialsOf } from '../render/hud';
+import type { TouchView } from '../render/touchHud';
 import { createCareerScreen } from './career';
 import { createControlsScreen } from './controls';
 import { createCreditsScreen } from './credits';
@@ -64,6 +67,16 @@ export class App implements AppApi {
   private readonly flags: Features = resolveFeatures(window.location.search);
   /** `?night` in the address puts every race at night, whatever the setting says: a link to try it with, or to show it. */
   private readonly nightInAddress = new URLSearchParams(window.location.search).has('night');
+  /** `?touch` in the address plays by touch, whatever the setting says: a link to try it with on a computer. */
+  private readonly touchInAddress = new URLSearchParams(window.location.search).has('touch');
+  /** Whether the main pointer of this screen is a finger. */
+  private readonly coarse = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
+  /** The fingers on the race, when it is played by touch. */
+  private readonly touch = new TouchInput({
+    layout: () => (this.mode === 'race' && !this.paused ? this.touchGeometry() : null),
+    tap: (id) => this.onTouchTap(id),
+  });
+  private touchCache: { key: string; layout: TouchLayout } | null = null;
   private readonly pads = new PadInput({
     pads: () => this.cfg.pads,
     read: () => (typeof navigator.getGamepads === 'function' ? Array.from(navigator.getGamepads()) : []),
@@ -126,12 +139,17 @@ export class App implements AppApi {
     window.addEventListener('resize', () => {
       this.governor.reset();
       this.resize();
+      // The controls have moved: a finger that was on one is on nothing now.
+      this.touch.cancel();
     });
     window.addEventListener('pointerdown', () => this.wakeAudio());
+    // iOS only lets a page make sound from the end of a touch, not from its start.
+    window.addEventListener('touchend', () => this.wakeAudio(), { passive: true });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         this.audio.suspend();
         if (this.mode === 'race' && !this.paused) this.pause();
+        this.touch.cancel();
       } else {
         this.audio.resume();
       }
@@ -139,6 +157,10 @@ export class App implements AppApi {
     this.input.onPress((action, player) => this.onAction(action, player));
     this.pads.onPress((action, player) => this.onAction(action, player));
     this.resize();
+    this.bindTouch();
+    this.syncTouchClass();
+    // A tablet whose keyboard comes off becomes a touch screen, and the other way round.
+    this.coarse?.addEventListener?.('change', () => this.syncTouchClass());
     if (new URLSearchParams(window.location.search).has('fps')) this.toggleFps();
     this.toTitle();
   }
@@ -205,25 +227,28 @@ export class App implements AppApi {
     f.worst = 0;
   }
 
-  /** Hands every human player's controls to the race: their keys, and their game pad if they have one. */
+  /** Hands every human player's controls to the race: their keys, their game pad if they have one, and the screen when it is played by touch. */
   private feedKeys(view: RaceView): void {
     const i = this.input;
+    // By touch there is one driver, whose throttle is held for them: the pedal that is left is the brake.
+    const touch = this.touchDrives(view) ? this.touch : null;
     for (const human of view.race.humans) {
       const p = human.player;
       const k = human.keys;
       const pad = this.pads.stateOf(p)?.held;
-      k.up = i.isDown(p, 'accel') || !!pad?.has('accel');
-      k.down = i.isDown(p, 'brake') || !!pad?.has('brake');
+      const brake = i.isDown(p, 'brake') || !!pad?.has('brake') || !!touch?.held('brake');
+      k.up = i.isDown(p, 'accel') || !!pad?.has('accel') || (!!touch && !brake);
+      k.down = brake;
       k.left = i.isDown(p, 'steerL');
       k.right = i.isDown(p, 'steerR');
-      k.front = i.isDown(p, 'front') || !!pad?.has('front');
-      k.rear = i.isDown(p, 'rear') || !!pad?.has('rear');
-      k.mine = i.isDown(p, 'mine') || !!pad?.has('mine');
-      k.nitro = i.isDown(p, 'nitro') || !!pad?.has('nitro');
-      k.jump = i.isDown(p, 'jump') || !!pad?.has('jump');
+      k.front = i.isDown(p, 'front') || !!pad?.has('front') || !!touch?.held('front');
+      k.rear = i.isDown(p, 'rear') || !!pad?.has('rear') || !!touch?.held('rear');
+      k.mine = i.isDown(p, 'mine') || !!pad?.has('mine') || !!touch?.held('mine');
+      k.nitro = i.isDown(p, 'nitro') || !!pad?.has('nitro') || !!touch?.held('nitro');
+      k.jump = i.isDown(p, 'jump') || !!pad?.has('jump') || !!touch?.held('jump');
       // The stick only takes over steering while it is moved, so the keys still work for the same player.
       const steer = this.pads.stateOf(p)?.steer ?? 0;
-      k.stick = steer !== 0 ? steer : null;
+      k.stick = steer !== 0 ? steer : (touch?.steer() ?? null);
     }
   }
 
@@ -236,6 +261,82 @@ export class App implements AppApi {
     this.H = Math.max(2, Math.floor(nativeH * k));
     this.canvas.width = this.W;
     this.canvas.height = this.H;
+  }
+
+  /* --------------------------------------------------------------- touch */
+
+  /** Whether the game is played by touch on this screen (see `touchWanted`). Asked for when it matters, because the setting can change. */
+  touchOn(): boolean {
+    return touchWanted(this.flags.touch, this.cfg.touch, this.coarse?.matches ?? false, this.touchInAddress);
+  }
+
+  /** The page wears its touch clothes (bigger buttons, no keyboard hints) while it is played by touch. */
+  private syncTouchClass(): void {
+    document.documentElement.classList.toggle('touch', this.touchOn());
+  }
+
+  /** A race is played by touch when the screen is, and one person has the whole of it: the people of a shared screen need keys. */
+  private touchDrives(view: RaceView): boolean {
+    return this.touchOn() && view.race.humans.length === 1;
+  }
+
+  /** Where the controls of the race on screen are, or null when it is not played by touch. */
+  private touchGeometry(): TouchLayout | null {
+    const view = this.view;
+    if (!view || !this.touchDrives(view)) return null;
+    const race = view.race;
+    const practice = race.practice !== null;
+    const { nitro, jump } = specialsOf(race.humans[0]!.car, practice);
+    const skip = race.humansDone && race.phase === 'running';
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const key = `${w}x${h}${nitro ? 'n' : ''}${jump ? 'j' : ''}${practice ? 'p' : ''}${skip ? 's' : ''}`;
+    if (this.touchCache?.key !== key) this.touchCache = { key, layout: touchLayout(w, h, { nitro, jump, practice, skip }) };
+    return this.touchCache.layout;
+  }
+
+  /** What the race view draws over the picture when the race is played by touch: the layout is in CSS pixels, and the canvas has `px` pixels to each. */
+  private touchView(): TouchView | null {
+    const layout = this.touchGeometry();
+    return layout ? { layout, px: this.W / window.innerWidth, input: this.touch } : null;
+  }
+
+  private onTouchTap(id: TapButton): void {
+    this.onAction(id === 'pause' ? 'pause' : id === 'reset' ? 'reset' : 'confirm', 0);
+  }
+
+  /** Listens to the fingers on the picture of the race. They are the controls while it is played by touch, and nothing otherwise. */
+  private bindTouch(): void {
+    const c = this.canvas;
+    const at = (e: PointerEvent): [number, number] => {
+      const r = c.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top];
+    };
+    c.addEventListener('pointerdown', (e) => {
+      if (!this.touch.down(e.pointerId, ...at(e))) return;
+      e.preventDefault();
+      try {
+        // The finger stays the control's even when it slides off the picture.
+        c.setPointerCapture(e.pointerId);
+      } catch {
+        // A pointer that is already gone has nothing to capture.
+      }
+    });
+    c.addEventListener('pointermove', (e) => this.touch.move(e.pointerId, ...at(e)));
+    const lift = (e: PointerEvent): void => this.touch.up(e.pointerId);
+    c.addEventListener('pointerup', lift);
+    c.addEventListener('pointercancel', lift);
+    c.addEventListener('lostpointercapture', lift);
+    // A long press must not open a menu in the middle of a race.
+    c.addEventListener('contextmenu', (e) => {
+      if (this.touchOn()) e.preventDefault();
+    });
+  }
+
+  /** Lets go of every key and every finger. */
+  private releaseControls(): void {
+    this.input.releaseAll();
+    this.touch.cancel();
   }
 
   /* --------------------------------------------------------------- input */
@@ -317,6 +418,7 @@ export class App implements AppApi {
     this.audio.setMusic(this.cfg.music);
     this.audio.setCustomPreference(this.cfg.menuSong === 'custom');
     if (this.view) this.view.race.assist = this.cfg.aids;
+    this.syncTouchClass();
   }
 
   /* ------------------------------------------------- the player's own song */
@@ -647,12 +749,13 @@ export class App implements AppApi {
       rumble: (player, amount) => this.haptics.shake(player, amount),
       // Night is only how a race looks, so it can be switched in the middle of one; its kill switch beats the setting and the address.
       night: () => this.flags.night && (this.cfg.night || this.nightInAddress),
+      touch: () => this.touchView(),
     });
     this.mode = 'race';
     this.paused = false;
     this.loadout = null;
     this.raceEnded = false;
-    this.input.releaseAll();
+    this.releaseControls();
     this.hideUi();
     for (const event of eventsOnRaceStart({ restart, practice: this.raceRules?.practice != null })) this.count(event);
     // Each kind of track has its own song; its intro is timed to end as the lights go out.
@@ -745,7 +848,7 @@ export class App implements AppApi {
     this.paused = true;
     this.view.paused = true;
     this.audio.silenceLoops();
-    this.input.releaseAll();
+    this.releaseControls();
     this.backdrop(true);
   }
 
@@ -753,7 +856,7 @@ export class App implements AppApi {
     if (!this.view) return;
     this.paused = false;
     this.view.paused = false;
-    this.input.releaseAll();
+    this.releaseControls();
     this.hideUi();
   }
 

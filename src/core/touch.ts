@@ -1,0 +1,268 @@
+/**
+ * Touch controls for phones and tablets: a strip to steer with under the left thumb, and buttons under the right one for the
+ * brake, the weapons, the nitro and the turbo jump. This is the geometry of them and the bookkeeping of the fingers; nothing
+ * here knows about the page, so it is all tested without a browser. `ui/app.ts` listens to the screen and feeds it, and
+ * `render/touchHud.ts` draws what it says.
+ *
+ * Everything is in CSS pixels (what a finger reports), the size of the screen being `width` by `height`. The car goes by itself:
+ * the pedal that is left is the brake (which also reverses), so that both thumbs can be on the steering and the guns.
+ */
+
+export const HOLD_BUTTONS = ['brake', 'front', 'rear', 'mine', 'nitro', 'jump'] as const;
+/** A button that does its job while a finger is on it. */
+export type HoldButton = (typeof HOLD_BUTTONS)[number];
+
+export const TAP_BUTTONS = ['pause', 'reset', 'skip', 'weapons'] as const;
+/** A button that does its job once, when it is touched. */
+export type TapButton = (typeof TAP_BUTTONS)[number];
+
+export type TouchId = 'steer' | HoldButton | TapButton;
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface TouchButtonRect {
+  id: HoldButton | TapButton;
+  rect: Rect;
+}
+
+export interface TouchLayout {
+  width: number;
+  height: number;
+  /** The size of the HUD that goes with the controls on a screen of this size, in CSS pixels per HUD unit. */
+  k: number;
+  /** The side of a big button. */
+  unit: number;
+  /** The steering strip. */
+  steer: Rect;
+  buttons: TouchButtonRect[];
+  /** Where the speedometer goes, as its left edge and its bottom edge, clear of the controls. */
+  speedo: { x: number; bottom: number };
+}
+
+/** What the car and the race need the controls to offer right now. */
+export interface TouchWants {
+  /** The car brought nitro (or it is practice, where everything is there). */
+  nitro: boolean;
+  jump: boolean;
+  /** Practice: a button opens the weapons. */
+  practice: boolean;
+  /** The player has finished and the race goes on without them: a button shows the results. */
+  skip: boolean;
+}
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+/** The HUD's own sizes are drawn for a 1280 by 900 screen; this is how much of that fits a phone, which is about half. */
+export function touchHudScale(width: number, height: number): number {
+  return clamp(Math.min(height / 640, width / 700), 0.55, 1);
+}
+
+/**
+ * How much closer the camera is on a screen as short as a phone's on its side: a car is tiny when the whole height of the screen
+ * is a few centimetres, and the road has to be seen from nearer to be driven by thumbs. Upright, or on a bigger screen, nothing changes.
+ */
+export function touchZoom(height: number): number {
+  return clamp(1 + (640 - height) / 640, 1, 1.4);
+}
+
+/** A button on its own: the rectangle grown by `pad` all round, which is how much a thumb is forgiven for missing. */
+const inside = (r: Rect, x: number, y: number, pad = 0): boolean => x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
+
+/**
+ * Where everything goes for a screen of `width` by `height`. Side by side (a phone on its side) the strip is bottom left and the
+ * buttons bottom right; upright, the strip takes the whole width at the bottom and the buttons ride above it.
+ */
+export function touchLayout(width: number, height: number, wants: TouchWants): TouchLayout {
+  const portrait = height > width * 1.05;
+  const unit = Math.round(clamp(Math.min(width, height) * 0.165, 50, 78));
+  const gap = Math.max(6, Math.round(unit * 0.12));
+  const margin = Math.max(10, Math.round(unit * 0.22));
+  const k = touchHudScale(width, height);
+
+  const stripH = Math.round(unit * 1.4);
+  const stripW = portrait ? width - 2 * margin : Math.round(Math.min(width * 0.4, unit * 4.6));
+  const steer: Rect = { x: margin, y: height - margin - stripH, w: stripW, h: stripH };
+
+  // The buttons, from the bottom right corner: the bottom row is the pedal and the two guns, the one above it the drop and the specials.
+  const bottom = height - margin - (portrait ? stripH + 2 * gap : 0);
+  const rowY = [bottom - unit, bottom - 2 * unit - gap];
+  const rows: HoldButton[][] = [
+    ['front', 'rear', 'brake'],
+    ['mine', ...(wants.nitro ? (['nitro'] as const) : []), ...(wants.jump ? (['jump'] as const) : [])],
+  ];
+  const buttons: TouchButtonRect[] = [];
+  rows.forEach((row, r) =>
+    row.forEach((id, j) => buttons.push({ id, rect: { x: width - margin - unit - j * (unit + gap), y: rowY[r]!, w: unit, h: unit } })),
+  );
+
+  // Under the position panel, top left, out of the way of both thumbs: the pause, the reset, and in practice the weapons.
+  const small = Math.max(44, Math.round(unit * 0.7));
+  const topY = Math.round(16 * k + 104 * k + gap);
+  buttons.push({ id: 'pause', rect: { x: Math.round(16 * k), y: topY, w: small, h: small } });
+  buttons.push({ id: 'reset', rect: { x: Math.round(16 * k) + small + gap, y: topY, w: small, h: small } });
+  if (wants.practice) {
+    // The minimap is top right, and on a narrow screen the weapons button stops short of it.
+    const x = Math.round(16 * k) + 2 * (small + gap);
+    const room = Math.round(width - 16 * k - 206 * k - gap) - x;
+    buttons.push({ id: 'weapons', rect: { x, y: topY, w: clamp(room, small, Math.round(unit * 1.7)), h: small } });
+  }
+
+  const speedoW = 236 * k;
+  const clusterLeft = width - margin - 3 * unit - 2 * gap;
+  if (wants.skip) {
+    // In the middle of the screen, and above the buttons when the screen is too narrow for it to be beside them. It comes first, because
+    // it is there when the race is over for the player, and a touch near it can only be for it.
+    const w = Math.round(unit * 3.4);
+    const h = Math.round(unit * 0.95);
+    const x = Math.round((width - w) / 2);
+    const y = x + w > clusterLeft - gap ? Math.round(rowY[1]! - gap - h) : Math.round(height * 0.58);
+    buttons.unshift({ id: 'skip', rect: { x, y, w, h } });
+  }
+
+  // The speedometer sits between the strip and the buttons when there is room for it there. Upright it is above the strip, beside the
+  // buttons, and above them when the screen is too narrow even for that.
+  let speedo: { x: number; bottom: number };
+  if (portrait) {
+    speedo = clusterLeft - gap >= margin + speedoW ? { x: margin, bottom: steer.y - gap } : { x: Math.round(width - margin - speedoW), bottom: rowY[1]! - gap };
+  } else {
+    const lowest = steer.x + steer.w + gap;
+    const highest = clusterLeft - speedoW - gap;
+    speedo = { x: Math.round(clamp((width - speedoW) / 2, lowest, Math.max(lowest, highest))), bottom: height - margin };
+  }
+  return { width, height, k, unit, steer, buttons, speedo };
+}
+
+/** Which control a finger put down at (x, y) would be on, or null when it is on none. Buttons first: the strip takes what is left of its side. */
+export function controlAt(layout: TouchLayout, x: number, y: number): TouchId | null {
+  const pad = Math.round(layout.unit * 0.07);
+  for (const b of layout.buttons) if (inside(b.rect, x, y, pad)) return b.id;
+  const s = layout.steer;
+  // A thumb finds the strip by feel: all the way to the edge of the screen on its left and down, a little above it.
+  if (x >= 0 && x <= s.x + s.w + pad && y >= s.y - 2 * pad && y <= layout.height) return 'steer';
+  return null;
+}
+
+/** How far a thumb on the strip must go, as a share of half of it, to turn the wheels as far as they go. */
+export const STEER_FULL = 0.72;
+/** The middle of the strip that does not steer. */
+const STEER_DEAD = 0.06;
+
+/** From -1 (full left) to 1 (full right): where a finger is along the strip. */
+export function steerValue(strip: Rect, x: number): number {
+  const half = strip.w / 2;
+  const v = (x - (strip.x + half)) / (half * STEER_FULL);
+  const a = Math.abs(v);
+  if (a < STEER_DEAD) return 0;
+  return Math.sign(v) * Math.min(1, (a - STEER_DEAD) / (1 - STEER_DEAD));
+}
+
+/** Whether this screen is played by touch: not at all with the kill switch, always with `?touch`, and otherwise as the setting says (`auto` is a screen whose main pointer is a finger). */
+export type TouchSetting = 'auto' | 'on' | 'off';
+
+export function touchWanted(featureOn: boolean, setting: TouchSetting, coarsePointer: boolean, inAddress: boolean): boolean {
+  if (!featureOn) return false;
+  if (inAddress) return true;
+  return setting === 'on' || (setting === 'auto' && coarsePointer);
+}
+
+export interface TouchHost {
+  /** The controls as they are laid out now, or null while there are none to touch (a menu, a race with nobody to drive). */
+  layout(): TouchLayout | null;
+  /** A tap button was touched. */
+  tap(id: TapButton): void;
+}
+
+interface Finger {
+  /** What the finger holds: a button that is held (`HoldButton`), a button that was tapped, the strip, or nothing. */
+  control: TouchId | null;
+  x: number;
+  y: number;
+}
+
+const isHold = (id: TouchId | null): id is HoldButton => id !== null && (HOLD_BUTTONS as readonly string[]).includes(id);
+
+/** The fingers on the screen and what each of them is doing. */
+export class TouchInput {
+  private readonly fingers = new Map<number, Finger>();
+  private steerFinger: number | null = null;
+
+  constructor(private readonly host: TouchHost) {}
+
+  /** A finger touched down at (x, y): true when a control took it, so the touch is not for anything else. */
+  down(id: number, x: number, y: number): boolean {
+    const layout = this.host.layout();
+    if (!layout) return false;
+    const control = controlAt(layout, x, y);
+    if (!control) return false;
+    if (control === 'steer') {
+      // One thumb steers: a second finger on the strip is taken, and does nothing.
+      if (this.steerFinger === null) {
+        this.steerFinger = id;
+        this.fingers.set(id, { control, x, y });
+      }
+      return true;
+    }
+    this.fingers.set(id, { control, x, y });
+    if (!isHold(control)) this.host.tap(control);
+    return true;
+  }
+
+  move(id: number, x: number, y: number): void {
+    const finger = this.fingers.get(id);
+    if (!finger) return;
+    finger.x = x;
+    finger.y = y;
+    // A thumb rolling from one button to the next takes the next, and one that slides off every button lets go.
+    if (isHold(finger.control) || finger.control === null) {
+      const layout = this.host.layout();
+      const now = layout ? controlAt(layout, x, y) : null;
+      finger.control = isHold(now) ? now : null;
+    }
+  }
+
+  up(id: number): void {
+    if (this.steerFinger === id) this.steerFinger = null;
+    this.fingers.delete(id);
+  }
+
+  /** Every finger lets go: the race was paused, the page was hidden, the controls went away. */
+  cancel(): void {
+    this.fingers.clear();
+    this.steerFinger = null;
+  }
+
+  /** Whether a finger is on this button right now. */
+  held(button: HoldButton): boolean {
+    for (const f of this.fingers.values()) if (f.control === button) return true;
+    return false;
+  }
+
+  /** Whether this control is being touched (for drawing it pressed): a button, a tap that has not been lifted, or the strip. */
+  pressed(id: TouchId): boolean {
+    if (id === 'steer') return this.steerFinger !== null;
+    for (const f of this.fingers.values()) if (f.control === id) return true;
+    return false;
+  }
+
+  /** From -1 to 1 while a finger is on the strip, and null while none is. */
+  steer(): number | null {
+    const x = this.fingerX();
+    const layout = this.host.layout();
+    return x === null || !layout ? null : steerValue(layout.steer, x);
+  }
+
+  /** Where the finger on the strip is, along the screen. */
+  fingerX(): number | null {
+    return this.steerFinger === null ? null : (this.fingers.get(this.steerFinger)?.x ?? null);
+  }
+
+  /** The car goes by itself, except while the brake is held. */
+  accelerating(): boolean {
+    return !this.held('brake');
+  }
+}

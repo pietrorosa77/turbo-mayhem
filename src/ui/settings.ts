@@ -1,10 +1,18 @@
 import { SONG_FILE_ACCEPT, songLabel } from '../core/customSong';
 import type { Action } from '../core/input';
+import type { TouchSetting } from '../core/touch';
 import { clear, h } from './dom';
 import { Menu } from './menu';
 import type { AppApi, Screen } from './types';
 
-/** Sound, music, driving aids, pad rumble, night mode, the player's own menu song and the way to the controls. */
+/** What the setting for touch controls is called, and what it does. */
+const TOUCH_CHOICES: readonly { setting: TouchSetting; label: string; note: string }[] = [
+  { setting: 'auto', label: 'AUTO', note: 'buttons on the screen when this screen is a phone or a tablet' },
+  { setting: 'on', label: 'ON', note: 'always buttons on the screen' },
+  { setting: 'off', label: 'OFF', note: 'keyboard and game pad only' },
+];
+
+/** Sound, music, driving aids, pad rumble, night mode, touch controls, the player's own menu song and the way to the controls. */
 export function createSettingsScreen(app: AppApi): Screen {
   const menu = new Menu((k) => app.sfx(k));
   const list = h('div', { class: 'menu' });
@@ -30,6 +38,27 @@ export function createSettingsScreen(app: AppApi): Screen {
   // Races in the dark. Not offered when its kill switch is off.
   if (app.features().night) toggle('NIGHT MODE', 'night');
 
+  // Playing with fingers: by itself on a phone or a tablet, or as the player says. Not offered when its kill switch is off, nor to a
+  // screen with nothing to touch (unless it is being played that way anyway: a link with ?touch in it, or a setting already made).
+  if (app.features().touch && (navigator.maxTouchPoints > 0 || app.touchOn() || app.settings().touch !== 'auto')) {
+    const touchEl = h('button', { class: 'btn stack', type: 'button' });
+    const refreshTouch = (): void => {
+      const now = TOUCH_CHOICES.find((c) => c.setting === app.settings().touch) ?? TOUCH_CHOICES[0]!;
+      clear(touchEl);
+      touchEl.append(h('span', { class: 'btn-label' }, `TOUCH CONTROLS: ${now.label}`), h('span', { class: 'btn-sub' }, now.note));
+    };
+    const stepTouch = (dir: number): void => {
+      const at = TOUCH_CHOICES.findIndex((c) => c.setting === app.settings().touch);
+      app.setSettings({ touch: TOUCH_CHOICES[(Math.max(0, at) + dir + TOUCH_CHOICES.length) % TOUCH_CHOICES.length]!.setting });
+      app.sfx('select');
+      refreshTouch();
+      refreshSong();
+    };
+    refreshTouch();
+    list.append(touchEl);
+    menu.add({ el: touchEl, onActivate: () => stepTouch(1), onLeft: () => stepTouch(-1), onRight: () => stepTouch(1) });
+  }
+
   // The player's own song for the menus: picked from their computer, kept in this browser only.
   const toast = h('div', { class: 'toast' });
   let toastTimer = 0;
@@ -44,10 +73,21 @@ export function createSettingsScreen(app: AppApi): Screen {
   const refreshSong = (): void => {
     const own = app.customSong();
     const using = own !== null && app.settings().menuSong === 'custom';
+    const tap = app.touchOn();
     clear(songEl);
     songEl.append(
       h('span', { class: 'btn-label' }, using ? `MENU SONG: ${songLabel(own.name, 22)}` : 'MENU SONG: ORIGINAL'),
-      h('span', { class: 'btn-sub' }, own ? '← → switch  ·  BACKSPACE remove  ·  ENTER choose another file' : 'ENTER: play a file from your computer instead'),
+      h(
+        'span',
+        { class: 'btn-sub' },
+        own
+          ? tap
+            ? 'tap to choose another file'
+            : '← → switch  ·  BACKSPACE remove  ·  ENTER choose another file'
+          : tap
+            ? 'tap to play a file from this device instead'
+            : 'ENTER: play a file from your computer instead',
+      ),
     );
   };
   const switchSong = (): void => {
@@ -102,7 +142,7 @@ export function createSettingsScreen(app: AppApi): Screen {
   const el = h(
     'div',
     { class: 'screen settings' },
-    h('div', { class: 'panel' }, h('h2', null, 'SETTINGS'), list, h('p', { class: 'hint' }, '↑ ↓ select   ·   ← → change   ·   ENTER confirm')),
+    h('div', { class: 'panel' }, h('h2', null, 'SETTINGS'), list, h('p', { class: 'hint kbd' }, '↑ ↓ select   ·   ← → change   ·   ENTER confirm')),
     picker,
     toast,
   );

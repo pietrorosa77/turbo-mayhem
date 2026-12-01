@@ -14,6 +14,7 @@ No assets, no external services and no runtime dependencies: all graphics and so
 - [Quick start](#quick-start)
 - [Ways to play](#ways-to-play)
 - [Controls](#controls)
+- [Playing on a phone](#playing-on-a-phone)
 - [Playing with friends: split screen for up to four](#playing-with-friends-split-screen-for-up-to-four)
 - [How the game works](#how-the-game-works)
 - [Cheats](#cheats)
@@ -37,6 +38,7 @@ No assets, no external services and no runtime dependencies: all graphics and so
 - **Mystery crates and road hazards**: pink **mystery crates** hold one surprise (a shield, a free turbo, armor, full magazines or cash), and patches of **mud** and **ice** on the straights drag cars down or take their grip away.
 - **Save slots, career and trophies**: up to three seasons can be saved at once (a new championship no longer replaces the old one), and **CAREER** keeps your statistics and 14 **trophies** over every race you run.
 - **Night mode**: race in the dark, by headlights and street lamps (in **SETTINGS** and in the pause menu; add `?night` to the address to try it).
+- **Plays on a phone**: buttons on the screen (a bar under the left thumb to steer, the brake, the weapons, the nitro and the turbo jump under the right one), the car goes by itself, menus laid out for a small screen; see [Playing on a phone](#playing-on-a-phone).
 - **A guide to the track**: **ON THE TRACK** (in HOW TO PLAY, and as TRACK GUIDE in the pause menu) shows a picture of everything you can find on a track, from the crates to the mines, the ramps and the walls, and says what each one does.
 - **1 to 4 players on one screen** (split screen), with keyboard or game pads: choose **MULTIPLAYER** on the title screen. The computer fills the rest of the 15-car field (or nothing of it, in a death race).
 - **Your own keys**: every action of every player can be rebound, from the settings, the pause menu, **or right in the garage and the setup before a race**; game pads are supported too, and they **rumble** when the car is hit.
@@ -59,7 +61,7 @@ npm run build        # outputs dist/
 
 `dist/index.html` also works when opened straight from disk (double-click it); no web server is needed. `npm run preview` serves the build locally.
 
-Requires Node 18 or newer to build. Any modern desktop browser can play.
+Requires Node 18 or newer to build. Any modern browser can play, on a computer or on a phone.
 
 ## Ways to play
 
@@ -207,6 +209,28 @@ The screen lists the actions of one player at a time (pick the player in the fir
 - Keys you cannot use: **Esc**, **Enter**, **Backspace** and **Tab** (menus), **Ctrl**, **Alt**, the Windows/Command key and the **F1-F12** keys (browser and system), and the lock keys. Shift, Space, digits, the numpad and the punctuation keys are fine.
 - The menus always work with the arrow keys, Enter and Esc, and also with every player's driving keys, so you can never lock yourself out.
 - Letters follow the character printed on the key, so Dvorak, AZERTY and QWERTZ players just press the key they mean (numpad keys are matched by position, so Num Lock does not matter). Your choices are saved in the browser. The HUD, garage and help screen show your keys, or your pad's buttons.
+
+## Playing on a phone
+
+Open the game in the browser of a phone or a tablet and play: there are buttons on the screen instead of keys. **Turn the phone on its side** (the game is a good deal better that way: the road is seen from the side, as it is on a computer; upright, it is a narrow slice of it, and the game says so).
+
+| Where | What it is |
+| --- | --- |
+| **Left thumb**, the bar at the bottom | **Steering.** Put a thumb anywhere on the bar and slide it: the further from the middle, the harder the wheels turn, and a thumb in the middle drives straight. The bar reaches to the edge of the screen, so it is found by feel |
+| **Right thumb**, bottom row | **FRONT** and **REAR** fire the weapons mounted there (each shows its ammunition and its reload), and **BRAKE** slows down and then reverses |
+| **Right thumb**, the row above | **DROP** (mines, or the bombs, oil or shield mounted there), and **NITRO** and **JUMP** for a car that brought some (practice has them all) |
+| Top left, under the position | **PAUSE** and **RESET** (put the car back on the road), and in practice **WEAPONS** |
+| In the middle, after the finish | **RESULTS** skips to the results once you have crossed the line and the others race on |
+
+**The car accelerates by itself**: the one pedal that is left is the brake, so that both thumbs are free for steering and shooting. Fingers are independent, so you can steer, fire and brake at once.
+
+On a screen as short as a phone's on its side the camera comes **closer** (`touchZoom`), and the HUD is laid out again for it: the standings and the weapon panels give way to the buttons, which show the same things. The menus change too: side by side on a short screen (the title, the setup, the garage and the pause menu in two columns), one above the other upright, with bigger arrows and buttons, no hints for keys, and the badges that mount a weapon in the garage within reach of a thumb. **MULTIPLAYER** and **DEATH RACE** are not offered, because sharing a screen takes a keyboard or a game pad for each person.
+
+The **pause menu** has **FULLSCREEN** where the browser allows it (Chrome on Android does; it also turns the screen on its side), which takes the address bar off the picture. An iPhone does not let a page go fullscreen: **Add to Home Screen** in Safari opens the game without the bar.
+
+**It is on by itself** where the main pointer of the screen is a finger. **TOUCH CONTROLS** in **SETTINGS** (shown on screens that can be touched) says it by hand: **AUTO**, **ON** or **OFF** (for a keyboard or a game pad on a tablet: they work beside the buttons anyway). Add `?touch` to the address to try it on a computer, with the mouse for a finger, and `?off=touch` to switch it off for good: the buttons and the touch menus are then gone, whatever the setting says (the menus keep the layout they have on a small screen, which is only style).
+
+How it is built: `src/core/touch.ts` is the geometry of the controls for a screen of a given size, the bookkeeping of the fingers (one steers; every button is held by its own finger, and a thumb that rolls from one button to the next takes the next) and the rule for when a screen is played by touch, all of it pure and tested without a browser. `src/render/touchHud.ts` draws what it says over the HUD every frame, so that a finger is answered at once, and `App` listens to the pointer events of the canvas and merges the fingers into the same keys the keyboard and the pads feed (see [From a key press (or a pad) to a car](#from-a-key-press-or-a-pad-to-a-car)).
 
 ## Playing with friends: split screen for up to four
 
@@ -557,11 +581,14 @@ flowchart TB
     KEYS["Settings.keys: 43 actions, two keys each (core/keymap.ts)"] --> INP
     GPI["Gamepads"] --> PI["PadInput (core/gamepad.ts)"]
     PADS["Settings.pads: which pad each player uses"] --> PI
+    TCH["Fingers on the screen (pointer events of the canvas)"] --> TI["TouchInput (core/touch.ts), with the layout of the controls"]
 
     INP -- "press: action and player" --> ACT["App.onAction"]
     PI -- "press: action and player (-1 for an unassigned pad)" --> ACT
+    TI -- "taps: pause, reset, results, weapons" --> ACT
     INP -- "isDown(player, action)" --> FEED["App.feedKeys"]
     PI -- "stateOf(player): triggers, buttons, stick" --> FEED
+    TI -- "held buttons, the steering bar, the throttle held for the driver" --> FEED
 
     ACT -- "menus" --> SCR["Screen.onAction(action, player)"]
     ACT -- "pause, reset, skip, practice loadout" --> RV["RaceView"]
@@ -570,7 +597,7 @@ flowchart TB
     RACE --> CAR["Car.input and physics"]
 ```
 
-In menus, any player's driving keys (and any pad) move the selection, so the menus are always reachable. While racing, the same keys drive the cars.
+In menus, any player's driving keys (and any pad) move the selection, so the menus are always reachable. While racing, the same keys drive the cars. A race played by touch (see [Playing on a phone](#playing-on-a-phone)) has one driver, and what their fingers hold is added to what their keys and pad hold: the steering bar acts as an analog stick, and the throttle is held for them until the brake is.
 
 ### How a split screen is drawn
 
@@ -643,6 +670,7 @@ src/
     controls.ts       what each player's controls are called on screen (keys or pad buttons)
     storage.ts        settings, the remembered setup, saved championships (three slots, each versioned, validated and upgraded, with the save before the latest kept as its backup) and the career
     features.ts       the kill switches of the newest features (`?off=name` or `?safe` in the address) (pure)
+    touch.ts          playing by touch: where the buttons and the steering bar go on a screen of a given size, which control a finger is on, how far a thumb has turned the wheels, the fingers on the screen, and when a screen is played by touch (pure, tested)
     analytics.ts      counting the visits, and the races and championships played, with GoatCounter, by one image asked for from the game's own code, on the counted hosts only (pure, tested)
     build.ts          the commit the running page was built from, for the title screen
     audio.ts          Web Audio mixer: engines, effects, music, spatial sound
@@ -681,6 +709,7 @@ src/
     skidMarks.ts      tyre marks as trails per wheel, and how they are painted into the ground
     hud.ts            position, lap, speed, armor, nitro and turbo jump gauges, weapons (the shield's countdown), minimap, standings, power-up badges
     hudLayer.ts       a view's HUD kept as a picture and repainted a few times a second, taking turns with the other views
+    touchHud.ts       the touch controls drawn over the HUD every frame: the steering bar with its knob, the buttons with their ammunition and reloads, the hints of the first seconds
     effects.ts        particles: smoke, fire, sparks, debris, weather, a trail of nitro sparks, take-off and landing dust; collects the tyre marks
     nightLayer.ts     night mode: the dark laid over the world, with the headlights, street lamps and glows cut out of it
     sprites.ts        the saloon-shaped cars, weapons, icons and scenery, drawn in code; where each car's outline and wheels are set; the pictures of wheels (plain and special) and shadows
@@ -697,13 +726,14 @@ src/
   ui/
     app.ts            the App: frame loop, screens, input, garage chain, race, season, single race and practice flow
     title.ts          title screen and the help overlay
-    settings.ts       the SETTINGS overlay: sound, music, driving aids, menu song, way to the controls
+    settings.ts       the SETTINGS overlay: sound, music, driving aids, night mode, touch controls, menu song, way to the controls
     setup.ts          new game: mode, players, cars, colours, names and the options of each mode (the number of cars of a single race, the death race, a button to the controls)
     garage.ts         the garage of one player (the loadout screen in practice), with a button to the controls
     results.ts        race results, single-race results and the end-of-season screen
     slots.ts          SAVED SEASONS: the save slots, to play or delete one
     career.ts         CAREER: the statistics and the trophies
-    pause.ts          pause menu
+    pause.ts          pause menu (with FULLSCREEN for a game played by touch)
+    fullscreen.ts     taking the whole screen, and turning it on its side where the browser allows it, without ever throwing
     guide.ts          ON THE TRACK, the screen of the track guide: opens from HOW TO PLAY and from the pause menu
     controls.ts       key and pad settings, an overlay opened from the settings, the pause menu, the garage and the setup
     credits.ts        the credits roll, and its BACK and SOURCE CODE buttons (the address of the repository, `SOURCE_URL`, is there)
@@ -747,6 +777,7 @@ The simulation has no DOM dependencies, so full 15-car races run headless. `npm 
 | `trackgeometry` | The track painted tile by tile: every stretch is painted by some tile, the thinned points stay on the track, the dashes line up between tiles |
 | `skidmarks`, `hudlayer`, `hud`, `carsprites` | Tyre trails (they join up from one print to the next), the HUD picture (when it is repainted, that views take turns), the position panel (it counts the cars on the grid) and the nitro and turbo jump gauges (checked with a fake canvas), and the car pictures (the weapon mounts stay on their sprite, the wheels and shadow have room, steering is shown in a few steps) |
 | `credits` | The credits roll: it starts with the logo in view, keeps moving, starts over after the last line, and cannot be moved out of sight by hand |
+| `touch` | Playing by touch: the controls kept on the screen, never one on another (the strip included), each big enough for a thumb, with room for the speedometer, under the position panel and short of the minimap, whatever the screen from a small phone upright to a tablet and with or without the nitro, the jump, the practice button and the results button; which control a finger is on (the buttons first, the strip by feel, nothing on the road); how far a thumb has turned the wheels (nothing in the middle, all the way at the ends, the same each way); the fingers (a button held as long as a finger is on it, several at once, one steering finger, a thumb rolling from one button to the next, a tap that fires once, everything let go when the controls go); the zoom of a short screen; when a screen is played by touch (never with the kill switch, always with `?touch`, otherwise as the setting says); and the setting (auto to begin with, kept, safe against anything else) and its kill switch |
 | `engine`, `music`, `customsong`, `governor` | Synthesised audio, the songs' patterns and keys, the own-song checks, the resolution fallback |
 
 ### Performance
@@ -786,6 +817,7 @@ Everything you hear is synthesised with the Web Audio API; there are no audio fi
 - Mystery crates and patches: what a crate holds (the weights `MYSTERY_PRIZES`, the turbo `MYSTERY_TURBO_TIME`, the armor `MYSTERY_REPAIR_SHARE`, the cash `MYSTERY_CASH`, the wait `MYSTERY_RESPAWN`) is in `src/game/race.ts`; how much grip ice leaves is `ICE_GRIP` in `src/game/data.ts` (mud has no number of its own: it works as rough ground does, so each theme's `offroadGrip` and `offroadDrag` and the car's tires set it); how many patches a track gets (`MAX_PATCHES`), how much road they need before and after them (`PATCH_LEAD`, `PATCH_RUNWAY`) and the gap to the pads (`PATCH_GAP`) are in `src/game/pads.ts`. A race made without them (what `createRace` does unless asked) is as it was before. The guide's texts read these numbers too.
 - Career and slots: what each trophy asks for is the `TROPHIES` table in `src/game/career.ts` (a deed from the `TALLY` and how many times), with `PODIUM_CARS` (the smallest field with a podium) and `COUNT_CAP`; how many seasons can be kept is `SLOT_COUNT` in `src/core/storage.ts`. Both switch off in the address (`?off=career`, `?off=slots`) and neither changes a race or the format of a save.
 - Night mode: how dark it is where no light reaches is `NIGHT_DARKNESS` in `src/render/nightLayer.ts`, with how far apart the street lamps stand (`LAMP_SPACING`), how many lights a view can hold (`MAX_LIGHTS`) and the size of the picture of the light as a share of the view (`LIGHT_SCALE`). How far a headlight reaches and how big each glow is are in `NightLayer.collect`. It changes nothing but the picture, and `?off=night` takes it out.
+- Touch controls: the size of the buttons (`unit`, a share of the short side of the screen between 50 and 78 pixels), where they go and how big the HUD is on a phone (`touchLayout` and `touchHudScale`), how close the camera comes on a short screen (`touchZoom`, at most 1.4) and how far a thumb must go along the bar for full lock (`STEER_FULL`) are all in `src/core/touch.ts`; how the buttons look is `src/render/touchHud.ts`. Whether the car accelerates by itself is the `accelerating` rule of `TouchInput` and the `up` line of `App.feedKeys`. `?off=touch` takes it all out.
 - The track guide: its texts (`src/game/guide.ts`) read their numbers from the constants above (the respawn times, `CASH_CRATES`, `AMMO_CRATE_SHARE` and `REPAIR_CRATE_SHARE` in `src/game/race.ts`, the fuses and lifetimes at the top of `src/game/weapons.ts`), so tuning them needs no edit there; a new kind of pickup or pad does not compile until the guide has an entry for it. The pictures are `src/render/guideArt.ts`, which reuses the painters of the race (`roadArt.ts`, `padArt.ts`).
 - The rivals' wallets: how much of its winnings a rival gets to spend and what it starts with are `aiBudget` and `aiStart` in `DIFFICULTIES` (`src/game/data.ts`). What each style of rival wants, in what order and from which race (`WISHES`, `nitro()`, `jump()`, `shield()` and `wheels()`), how much of its money may go on nitro and jumps (`CONSUMABLE_SHARE`) and what a race with no record is taken to pay (`TYPICAL_PRIZE`, `TYPICAL_PICKUPS`) are at the top of `src/game/rivals.ts`. How readily they use it (`SPECIALS_START`, `NITRO_LOOK`, the chances and waits in `lightNitro`, `raiseShield` and `leap`) is in `src/game/ai.ts`.
 - Engine sounds: `ENGINE_PROFILES` in `src/core/engineSound.ts` (cylinders, revs, gears, lumpiness, resonances, turbo whistle). Music: the songs and `THEME_SONG` in `src/core/musicData.ts`, the instrument voices and mix levels in `src/core/musicPlayer.ts`, the overall music level in `MUSIC_LEVEL` in `src/core/audio.ts`.
@@ -844,6 +876,7 @@ None of the features changes a race that does not use it: with its switch off a 
 | `slots` | the three save slots (the game keeps the one save it always had) |
 | `career` | career statistics and trophies |
 | `night` | night mode: racing in the dark by headlights and street lamps |
+| `touch` | playing by touch: the buttons on the screen, the menus' changes for fingers (no hints for keys, no MULTIPLAYER) and the TOUCH CONTROLS setting. The layout of the menus on a small screen is only style, and stays |
 | `analytics` | the anonymous counter of visits, races and championships (with it off, nothing of this visit is reported) |
 
 For example `https://pietrorosa77.github.io/turbo-mayhem/?off=hazards` or `...?safe`.

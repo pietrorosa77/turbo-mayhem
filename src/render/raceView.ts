@@ -1,5 +1,6 @@
 import type { AudioEngine, EngineFeed } from '../core/audio';
 import { clamp, lerp, wrapAngle } from '../core/math';
+import { touchZoom } from '../core/touch';
 import type { Car } from '../game/car';
 import { ALL_TERRAIN_TIME, JUMP_TIME, KILL_BOUNTY, NITRO_FADE, SIM_DT, THEMES } from '../game/data';
 import type { HumanDriver, Pickup, Projectile, Race, RaceEvent } from '../game/race';
@@ -16,6 +17,7 @@ import { NightLayer } from './nightLayer';
 import { drawNitroFlame } from './nitroFlame';
 import { drawShieldBubble } from './shieldBubble';
 import { tilesPerView } from './tileCache';
+import { drawTouchControls, type TouchView } from './touchHud';
 import { TrackView, type ViewRect } from './trackView';
 
 const MAX_STEPS_PER_FRAME = 8;
@@ -82,6 +84,11 @@ export interface RaceViewOptions {
   rumble?: (player: number, amount: number) => void;
   /** Asked for again each frame: whether the race is shown at night (see `nightLayer.ts`). Without it, always by day. */
   night?: () => boolean;
+  /**
+   * Asked for again each frame: the touch controls to draw over the picture, or null when the race is not played by touch. Only a view
+   * that has the whole screen to itself is played by touch. On a small screen the camera also comes closer (see `touchZoom`).
+   */
+  touch?: () => TouchView | null;
 }
 
 export class RaceView {
@@ -92,6 +99,7 @@ export class RaceView {
 
   private readonly audio: AudioEngine | null;
   private readonly isNight: () => boolean;
+  private readonly getTouch: (() => TouchView | null) | null;
   /** Made the first time a frame is drawn at night, so that a race that never is does not pay for it. */
   private nightLayer: NightLayer | null = null;
   /** Seconds left that night mode goes without its coloured glows, because frames have been running late. */
@@ -127,6 +135,7 @@ export class RaceView {
     this.audio = opts.audio;
     this.rumble = opts.rumble ?? null;
     this.isNight = opts.night ?? (() => false);
+    this.getTouch = opts.touch ?? null;
     this.showHud = opts.hud;
     this.getKeys = opts.keys;
     const makeView = (car: Car, human: HumanDriver | null): Viewport => ({
@@ -662,9 +671,12 @@ export class RaceView {
     this.drawOrder.sort((a, b) => drawLayer(a) - drawLayer(b) || (a.human ? 1 : 0) - (b.human ? 1 : 0));
     const humans = race.humans.map((h) => h.car);
     const mode: HudMode = n <= 1 ? 'solo' : layout.spare ? 'spare' : 'split';
+    // Touch controls go over a view that has the screen to itself, and the camera there is closer on a small screen.
+    const touch = n === 1 && this.showHud ? (this.getTouch?.() ?? null) : null;
+    const boost = touch ? touchZoom(touch.layout.height) : 1;
     // All the views ask the tile cache for the same layout, so none of them makes it rebuild what another one needs.
     const first = layout.views[0]!;
-    const tileBase = viewScale(first.w, first.h, n);
+    const tileBase = viewScale(first.w, first.h, n) * boost;
     const tiles = {
       ppu: tileBase * TILE_ZOOM,
       spanW: first.w / (tileBase * ZOOM_FAR),
@@ -681,8 +693,8 @@ export class RaceView {
         ctx.rect(0, 0, rect.w, rect.h);
         ctx.clip();
       }
-      this.renderWorld(ctx, vp, rect, viewScale(rect.w, rect.h, n), tiles, i === 0);
-      if (this.showHud) this.renderHud(ctx, vp, rect, mode, humans, i);
+      this.renderWorld(ctx, vp, rect, viewScale(rect.w, rect.h, n) * boost, tiles, i === 0);
+      if (this.showHud) this.renderHud(ctx, vp, rect, mode, humans, i, touch);
       ctx.restore();
     });
 
@@ -770,19 +782,22 @@ export class RaceView {
     }
   }
 
-  private renderHud(ctx: CanvasRenderingContext2D, vp: Viewport, rect: Rect, mode: HudMode, humans: Car[], index: number): void {
+  private renderHud(ctx: CanvasRenderingContext2D, vp: Viewport, rect: Rect, mode: HudMode, humans: Car[], index: number, touch: TouchView | null): void {
     const layer = this.hudLayers[index];
     // When the screen is shared the HUD is painted a few times a second and shown in between. A banner animates, so it
     // is left out of that picture and drawn on top every frame.
-    if (layer && layer.draw(ctx, rect.w, rect.h, (g) => drawHud(g, rect.w, rect.h, { ...this.hudState(vp, mode, humans), banner: null }))) {
+    if (layer && layer.draw(ctx, rect.w, rect.h, (g) => drawHud(g, rect.w, rect.h, { ...this.hudState(vp, mode, humans, null), banner: null }))) {
       const banner = vp.banner ?? this.banner;
       if (banner) drawHudBanner(ctx, rect.w, rect.h, banner);
       return;
     }
-    drawHud(ctx, rect.w, rect.h, this.hudState(vp, mode, humans));
+    const state = this.hudState(vp, mode, humans, touch);
+    drawHud(ctx, rect.w, rect.h, state);
+    // The controls are drawn last, every frame, so that a finger on one is answered at once.
+    if (touch) drawTouchControls(ctx, state, touch);
   }
 
-  private hudState(vp: Viewport, mode: HudMode, humans: Car[]): HudState {
+  private hudState(vp: Viewport, mode: HudMode, humans: Car[], touch: TouchView | null): HudState {
     const race = this.race;
     const f = vp.car;
     const human = vp.human;
@@ -805,6 +820,7 @@ export class RaceView {
       stuckHint: vp.stuckTimer > 3,
       autoBrake: !!human && human.assisting > 0,
       keys: this.getKeys(human ? human.player : 0),
+      touch: touch ? { k: touch.layout.k * touch.px, speedoX: touch.layout.speedo.x * touch.px, speedoBottom: touch.layout.speedo.bottom * touch.px } : undefined,
       time: this.time,
     };
   }

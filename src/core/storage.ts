@@ -22,6 +22,7 @@ import {
 } from '../game/data';
 import { BUDGET_CHOICES, LAP_CHOICES, MIN_CARS, TARGET_CHOICES, THEME_CHOICES, WRECK_RULES, type ThemeChoice, type WreckRule } from '../game/modes';
 import { defaultBindings, sanitizeBindings, type KeyBindings } from './keymap';
+import type { TouchSetting } from './touch';
 
 const SAVE_KEY = 'turbo-mayhem-save';
 /**
@@ -63,6 +64,8 @@ export interface Settings {
   rumble: boolean;
   /** Night mode: races are run in the dark, by headlights and street lamps. Only how a race looks: nothing in it changes. */
   night: boolean;
+  /** Touch controls: on a screen whose main pointer is a finger (`auto`), always, or never. */
+  touch: TouchSetting;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -75,6 +78,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pads: Array.from({ length: MAX_PLAYERS }, () => null),
   rumble: true,
   night: false,
+  touch: 'auto',
 };
 
 function read<T>(key: string): T | null {
@@ -321,6 +325,7 @@ export function loadSettings(): Settings {
   settings.pads = sanitizePads(saved.pads);
   if (typeof settings.rumble !== 'boolean') settings.rumble = true;
   if (typeof settings.night !== 'boolean') settings.night = false;
+  if (settings.touch !== 'auto' && settings.touch !== 'on' && settings.touch !== 'off') settings.touch = 'auto';
   return settings;
 }
 

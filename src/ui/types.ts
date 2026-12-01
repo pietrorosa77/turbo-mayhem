@@ -22,6 +22,8 @@ export interface AppApi {
   sfx(kind: SfxKind): void;
   /** Which of the newest features are on: all of them unless the address switched some off (see `core/features.ts`). */
   features(): Features;
+  /** Whether the game is played with fingers on this screen: the controls are then buttons on the screen, and there are no keys to press. */
+  touchOn(): boolean;
   settings(): Settings;
   setSettings(patch: Partial<Settings>): void;
   /** What a player's controls are called on screen: their keys, or the buttons of their game pad. */

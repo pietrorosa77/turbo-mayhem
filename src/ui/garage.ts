@@ -110,6 +110,8 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
   const refreshers: (() => void)[] = [];
   const refreshAll = (): void => refreshers.forEach((fn) => fn());
   const weaponRows = new Map<number, WeaponId>();
+  /** Played with fingers: the weapons fire from buttons on the screen, and there are no keys to name. */
+  const touch = app.touchOn();
   /** What this player's front, rear and drop controls are called. */
   const keyOf = (action: SlotId): string => app.controlLabels(index)[action];
   /** The key (or button) that lights the nitro. */
@@ -117,7 +119,9 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
   /** The key (or button) that makes the turbo jump. */
   const jumpKey = (): string => app.controlLabels(index).jump;
   /** A slot as the player sees it: its name and the key that fires it. */
-  const slotText = (slot: SlotId): string => `${SLOT_NAMES[slot]} (${keyOf(slot)})`;
+  const slotText = (slot: SlotId): string => (touch ? SLOT_NAMES[slot] : `${SLOT_NAMES[slot]} (${keyOf(slot)})`);
+  /** A slot on a badge: the key that fires it, then its name. */
+  const slotBadge = (slot: SlotId): string => (touch ? SLOT_NAMES[slot] : `${keyOf(slot)} ${SLOT_NAMES[slot]}`);
 
   const toastEl = h('div', { class: 'toast' });
   let toastTimer = 0;
@@ -128,7 +132,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 2600);
   };
   /** The line of keys under the garage: it follows the player's own keys, which they can change from here. */
-  const hintEl = h('p', { class: 'hint' });
+  const hintEl = h('p', { class: 'hint kbd' });
   refreshers.push(() => {
     hintEl.textContent = `↑ ↓ select  ·  ENTER ${loadout ? 'mount' : 'buy / upgrade'}  ·  ${keyOf('front')} mount front  ·  ${keyOf('rear')} mount rear  ·  ${keyOf('mine')} mount drop`;
   });
@@ -234,21 +238,23 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
   });
 
   // The keys can be changed right here, before the race, without leaving for the main menu: the controls open over the garage
-  // (on this player's keys) and the garage is as it was when they close.
-  const controlsBtn = h(
-    'button',
-    { class: 'btn', type: 'button' },
-    h('span', { class: 'btn-label' }, 'CONTROLS'),
-    h('span', { class: 'btn-sub' }, many ? `P${index + 1}'s keys and game pad` : 'your keys and game pad'),
-  );
-  list.append(controlsBtn);
-  menu.add({
-    el: controlsBtn,
-    onActivate: () => {
-      app.sfx('select');
-      app.openControls(index);
-    },
-  });
+  // (on this player's keys) and the garage is as it was when they close. A game played with fingers has none to change.
+  if (!touch) {
+    const controlsBtn = h(
+      'button',
+      { class: 'btn', type: 'button' },
+      h('span', { class: 'btn-label' }, 'CONTROLS'),
+      h('span', { class: 'btn-sub' }, many ? `P${index + 1}'s keys and game pad` : 'your keys and game pad'),
+    );
+    list.append(controlsBtn);
+    menu.add({
+      el: controlsBtn,
+      onActivate: () => {
+        app.sfx('select');
+        app.openControls(index);
+      },
+    });
+  }
 
   if (!loadout && hardcore) {
     list.append(h('h3', { class: 'section' }, 'WORKSHOP'));
@@ -488,7 +494,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     });
     refreshers.push(() => {
       const offer = nitroOffer(player);
-      nitroEffect.textContent = `${EQUIPMENT.nitro.blurb}  ·  press ${nitroKey()}`;
+      nitroEffect.textContent = `${EQUIPMENT.nitro.blurb}  ·  ${touch ? 'tap NITRO' : `press ${nitroKey()}`}`;
       clear(nitroLevel);
       nitroLevel.append(pips(player.nitro, MAX_NITRO));
       nitroPrice.textContent = offer.kind === 'full' ? 'FULL' : `BUY 1 · ${money(offer.cost)}`;
@@ -527,7 +533,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     });
     refreshers.push(() => {
       const offer = jumpOffer(player);
-      jumpEffect.textContent = `${EQUIPMENT.jump.blurb}  ·  press ${jumpKey()}`;
+      jumpEffect.textContent = `${EQUIPMENT.jump.blurb}  ·  ${touch ? 'tap JUMP' : `press ${jumpKey()}`}`;
       clear(jumpLevel);
       jumpLevel.append(pips(player.jumps, MAX_JUMPS));
       jumpPrice.textContent = offer.kind === 'full' ? 'FULL' : `BUY 1 · ${money(offer.cost)}`;
@@ -557,7 +563,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
                 (e.currentTarget as HTMLElement).blur();
               },
             },
-            `${keyOf(slot)} ${SLOT_NAMES[slot]}`,
+            slotBadge(slot),
           );
     const slotBadges = SLOT_ORDER.map((slot) => ({ slot, badge: badgeFor(slot) }));
     for (const { badge } of slotBadges) if (badge) badges.append(badge);
@@ -594,7 +600,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
         let message = wasOwned ? `${def.name} upgraded to level ${player.weapons[id]}` : `${def.name} purchased`;
         if (!wasOwned && id === 'shield') {
           // A shield doesn't replace a gun on its own: where it goes is for the player to say.
-          message += `: mount it with ${keyOf('front')}, ${keyOf('rear')} or ${keyOf('mine')}`;
+          message += touch ? ': mount it with the FRONT, REAR or DROP badge' : `: mount it with ${keyOf('front')}, ${keyOf('rear')} or ${keyOf('mine')}`;
         } else if (!wasOwned) {
           if (canMount(player, 'front', id) && player.front === 'gun') {
             equipWeapon(player, 'front', id);
@@ -620,7 +626,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
       priceEl.className = offer.kind === 'max' ? 'price max' : player.money < offer.cost ? 'price cant' : 'price';
       for (const { slot, badge } of slotBadges) {
         if (!badge) continue;
-        badge.textContent = `${keyOf(slot)} ${SLOT_NAMES[slot]}`;
+        badge.textContent = slotBadge(slot);
         badge.classList.toggle('on', player[slot] === id);
         badge.classList.toggle('off', lvl === 0);
       }

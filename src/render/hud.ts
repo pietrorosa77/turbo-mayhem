@@ -25,6 +25,18 @@ export interface Banner {
 export type HudKeys = ControlLabels;
 
 /**
+ * How the HUD is laid out for a phone (touch controls): its own size, because a phone is small for its pixels; the speedometer
+ * where the controls leave room for it; and no keyboard hints, no standings, and no weapon panels, which the buttons are.
+ */
+export interface HudTouch {
+  /** The size of the HUD, in canvas pixels per HUD unit. */
+  k: number;
+  /** Where the speedometer goes, in canvas pixels: its left edge and its bottom edge. */
+  speedoX: number;
+  speedoBottom: number;
+}
+
+/**
  * How much of the HUD fits: `solo` has everything, `split` is one of several views of a shared screen (a smaller
  * minimap, no standings), and `spare` is a split view whose minimap and standings are shown in a free cell instead.
  */
@@ -57,6 +69,8 @@ export interface HudState {
   autoBrake: boolean;
   /** What is printed for each key the player uses. */
   keys: HudKeys;
+  /** Set when the player drives by touch: the HUD is then laid out for a phone (see `HudTouch`). */
+  touch?: HudTouch;
   time: number;
 }
 
@@ -76,7 +90,7 @@ export function formatTime(t: number): string {
   return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
 }
 
-function panel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, alpha = 0.55): void {
+export function panel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, alpha = 0.55): void {
   ctx.fillStyle = `rgba(8,10,18,${alpha})`;
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
@@ -86,7 +100,7 @@ function panel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
   ctx.stroke();
 }
 
-function text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'left', weight = '800', italic = true): void {
+export function text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'left', weight = '800', italic = true): void {
   ctx.font = `${italic ? 'italic ' : ''}${weight} ${size}px ${FONT}`;
   ctx.textAlign = align;
   ctx.textBaseline = 'alphabetic';
@@ -94,12 +108,12 @@ function text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, si
   ctx.fillText(s, x, y);
 }
 
-function textWidth(ctx: CanvasRenderingContext2D, s: string, size: number): number {
+export function textWidth(ctx: CanvasRenderingContext2D, s: string, size: number): number {
   ctx.font = `900 ${size}px ${FONT}`;
   return ctx.measureText(s).width;
 }
 
-function outlined(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'center'): void {
+export function outlined(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'center'): void {
   ctx.font = `italic 900 ${size}px ${FONT}`;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
@@ -116,7 +130,8 @@ function outlined(ctx: CanvasRenderingContext2D, s: string, x: number, y: number
  * has already moved the origin to the view and clipped to it, so several views can share the screen.
  */
 export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: HudState): void {
-  const k = hudScale(W, H);
+  const t = s.touch;
+  const k = t ? t.k : hudScale(W, H);
   const { race, focus } = s;
   const out = s.outCar;
   ctx.save();
@@ -128,7 +143,8 @@ export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
     const ph = 150 * k;
     const x = W - pw - 16 * k;
     drawMinimap(ctx, x, 16 * k, pw, ph, k, s.race, s.trackView, focus, s.humans);
-    if (!race.practice) drawLeaderboard(ctx, x, 16 * k + ph + 8 * k, pw, k, race, [out ?? focus], 5);
+    // On a phone the standings stay out: the room is for the road.
+    if (!race.practice && !t) drawLeaderboard(ctx, x, 16 * k + ph + 8 * k, pw, k, race, [out ?? focus], 5);
   } else if (s.mode === 'split') {
     const pw = 150 * k;
     const ph = 110 * k;
@@ -137,18 +153,26 @@ export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
   const practice = race.practice !== null;
   // Out of the race there is no car of one's own to show the speed, the weapons or the cash of.
   if (!out) {
-    drawSpeedometer(ctx, H, k, focus);
-    drawBadges(ctx, H, k, s);
-    const specials = specialsOf(focus, practice);
-    if (specials.nitro) drawNitro(ctx, W, H, k, focus, s.time, s.keys.nitro, practice, 0);
-    if (specials.jump) drawJump(ctx, W, H, k, focus, s.time, s.keys.jump, practice, specials.nitro ? 1 : 0);
-    drawWeapons(ctx, W, H, k, focus, s.time, s.keys);
+    if (t) {
+      // The weapons and the specials are the buttons under the thumb, and are drawn with them.
+      drawSpeedometer(ctx, H, k, focus, { x: t.speedoX, bottom: t.speedoBottom });
+      drawBadges(ctx, H, k, s, { x: t.speedoX, bottom: t.speedoBottom });
+    } else {
+      drawSpeedometer(ctx, H, k, focus);
+      drawBadges(ctx, H, k, s);
+      const specials = specialsOf(focus, practice);
+      if (specials.nitro) drawNitro(ctx, W, H, k, focus, s.time, s.keys.nitro, practice, 0);
+      if (specials.jump) drawJump(ctx, W, H, k, focus, s.time, s.keys.jump, practice, specials.nitro ? 1 : 0);
+      drawWeapons(ctx, W, H, k, focus, s.time, s.keys);
+    }
     if (!race.practice) drawCash(ctx, W, k, focus, race);
   }
   drawFeed(ctx, W, k, s.feed);
-  if (s.showHints && !out) drawHints(ctx, W, H, k, s.keys, practice, focus);
-  if (s.skipHint) outlined(ctx, 'PRESS  ENTER  FOR  RESULTS', W / 2, H - 170 * k, 20 * k, '#ffe08a');
-  else if (s.waiting) outlined(ctx, 'FINISHED  -  WAITING  FOR  THE  OTHERS', W / 2, H - 170 * k, 17 * k, '#ffe08a');
+  if (s.showHints && !out && !t) drawHints(ctx, W, H, k, s.keys, practice, focus);
+  // The button for the results is drawn with the touch controls.
+  if (s.skipHint) {
+    if (!t) outlined(ctx, 'PRESS  ENTER  FOR  RESULTS', W / 2, H - 170 * k, 20 * k, '#ffe08a');
+  } else if (s.waiting) outlined(ctx, 'FINISHED  -  WAITING  FOR  THE  OTHERS', W / 2, H - 170 * k, 17 * k, '#ffe08a');
   else if (out) outlined(ctx, `OUT  -  WATCHING  ${focus.name.toUpperCase()}`, W / 2, H - 170 * k, 17 * k, '#ff8f8f');
   if (s.banner) drawBanner(ctx, W, H, k, s.banner);
   if (s.wrongWay && race.phase === 'running' && focus.state === 'racing' && !out) {
@@ -156,7 +180,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
     if (blink) outlined(ctx, 'WRONG WAY', W / 2, H * 0.3, 46 * k, '#ff4d4d');
   }
   if (s.stuckHint && focus.state === 'racing' && !out) {
-    outlined(ctx, `STUCK?  PRESS  ${s.keys.reset}  TO RESET`, W / 2, H * 0.36, 22 * k, '#ffe08a');
+    outlined(ctx, t ? 'STUCK?  TAP  RESET' : `STUCK?  PRESS  ${s.keys.reset}  TO RESET`, W / 2, H * 0.36, 22 * k, '#ffe08a');
   }
   ctx.restore();
 }
@@ -245,7 +269,8 @@ function drawPracticeStats(ctx: CanvasRenderingContext2D, x: number, y: number, 
   const cx = x + 176 * k;
   text(ctx, 'PRACTICE', cx, y + 36 * k, 18 * k, '#ffd23f', 'center');
   text(ctx, formatTime(race.phase === 'countdown' ? 0 : race.time), cx, y + 62 * k, 17 * k, '#9fe3ff', 'center');
-  text(ctx, 'ENTER: WEAPONS', cx, y + 86 * k, 11 * k, 'rgba(255,255,255,0.65)', 'center');
+  // By touch the button for the weapons is right under this panel, and says it.
+  text(ctx, s.touch ? 'WEAPONS BELOW' : 'ENTER: WEAPONS', cx, y + 86 * k, 11 * k, 'rgba(255,255,255,0.65)', 'center');
 }
 
 /**
@@ -348,19 +373,20 @@ function drawLeaderboard(ctx: CanvasRenderingContext2D, x: number, y: number, w:
 }
 
 /** Little pills above the speedometer: the all-terrain tires with their time left, the special wheels at work, and the driving aid braking. */
-function drawBadges(ctx: CanvasRenderingContext2D, H: number, k: number, s: HudState): void {
-  let bottom = H - 96 * k - 16 * k - 8 * k;
-  if (s.focus.terrain > 0) bottom -= drawTerrainBadge(ctx, 16 * k, bottom, k, s.focus.terrain, s.time);
-  else if (s.focus.wheels && s.focus.offroad && s.focus.state === 'racing') bottom -= drawWheelsBadge(ctx, 16 * k, bottom, k);
-  if (s.autoBrake) drawAutoBrake(ctx, bottom, k);
+function drawBadges(ctx: CanvasRenderingContext2D, H: number, k: number, s: HudState, at?: { x: number; bottom: number }): void {
+  const x = at ? at.x : 16 * k;
+  let bottom = (at ? at.bottom : H - 16 * k) - 96 * k - 8 * k;
+  if (s.focus.terrain > 0) bottom -= drawTerrainBadge(ctx, x, bottom, k, s.focus.terrain, s.time);
+  else if (s.focus.wheels && s.focus.offroad && s.focus.state === 'racing') bottom -= drawWheelsBadge(ctx, x, bottom, k);
+  if (s.autoBrake) drawAutoBrake(ctx, bottom, k, x);
 }
 
 /** The colour of the all-terrain tires, on the road, on the HUD and around the car. */
 export const TIRE_COLOR = SPECIAL_RIM_COLOR;
 /** The colour of the magnetic shield and of its bubble. */
 export const SHIELD_COLOR = '#59e0ff';
-const NITRO_COLOR = '#6fd2ff';
-const JUMP_COLOR = '#9bff6a';
+export const NITRO_COLOR = '#6fd2ff';
+export const JUMP_COLOR = '#9bff6a';
 
 /** The special wheels, shown while the car is off the road and they are doing their job. */
 function drawWheelsBadge(ctx: CanvasRenderingContext2D, x: number, bottom: number, k: number): number {
@@ -406,10 +432,9 @@ function drawTerrainBadge(ctx: CanvasRenderingContext2D, x: number, bottom: numb
 }
 
 /** Small pill above the speedometer so the player knows the car is braking by itself. */
-function drawAutoBrake(ctx: CanvasRenderingContext2D, bottom: number, k: number): void {
+function drawAutoBrake(ctx: CanvasRenderingContext2D, bottom: number, k: number, x = 16 * k): void {
   const w = 150 * k;
   const h = 26 * k;
-  const x = 16 * k;
   const y = bottom - h;
   ctx.fillStyle = 'rgba(255,170,40,0.92)';
   ctx.beginPath();
@@ -418,11 +443,11 @@ function drawAutoBrake(ctx: CanvasRenderingContext2D, bottom: number, k: number)
   text(ctx, 'AUTO-BRAKE', x + w / 2, y + h * 0.7, 13 * k, '#2a1700', 'center', '900');
 }
 
-function drawSpeedometer(ctx: CanvasRenderingContext2D, H: number, k: number, car: Car): void {
+function drawSpeedometer(ctx: CanvasRenderingContext2D, H: number, k: number, car: Car, at?: { x: number; bottom: number }): void {
   const w = 236 * k;
   const h = 96 * k;
-  const x = 16 * k;
-  const y = H - h - 16 * k;
+  const x = at ? at.x : 16 * k;
+  const y = at ? at.bottom - h : H - h - 16 * k;
   panel(ctx, x, y, w, h, 12 * k);
   const kmh = Math.round(car.speed * 0.45);
   text(ctx, String(kmh), x + 14 * k, y + 50 * k, 50 * k, '#ffffff');
@@ -522,7 +547,7 @@ function drawWeapons(ctx: CanvasRenderingContext2D, W: number, H: number, k: num
  * The gauges of the special equipment, in a row to the left of the weapons. Only those who brought nitro or turbo jumps
  * get a gauge, and it stays for the whole race so the HUD does not shift when the last one goes.
  */
-function specialsOf(car: Car, practice: boolean): { nitro: boolean; jump: boolean } {
+export function specialsOf(car: Car, practice: boolean): { nitro: boolean; jump: boolean } {
   return { nitro: car.nitroStart > 0 || practice, jump: car.jumpsStart > 0 || practice };
 }
 
