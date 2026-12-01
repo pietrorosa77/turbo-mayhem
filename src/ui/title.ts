@@ -174,7 +174,7 @@ export function createHelpScreen(app: AppApi): Screen {
                 row([key('JUMP')], 'TURBO JUMP: leap over cars, mines and the bends of the track. One per tap, bought in the garage'),
                 row([key('RESET')], 'Put your car back on the road'),
                 row([key('❚❚')], 'Pause'),
-                h('p', { class: 'help-note' }, 'Right thumb on the buttons, left thumb on the bar: you can fire, brake and steer at once. The game is best with the phone on its side. TOUCH CONTROLS in SETTINGS turns all this off, for a keyboard or a game pad.'),
+                h('p', { class: 'help-note' }, 'Right thumb on the buttons, left thumb on the bar: you can fire, brake and steer at once. The game is best with the phone on its side. If the steering is too quick or too slow, change TOUCH SENSITIVITY in SETTINGS (or SENSITIVITY in the pause menu). TOUCH CONTROLS in SETTINGS turns all this off, for a keyboard or a game pad.'),
               ]
             : [
                 row(keysOf('accel'), 'Accelerate'),

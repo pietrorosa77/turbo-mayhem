@@ -248,7 +248,7 @@ export class App implements AppApi {
       k.jump = i.isDown(p, 'jump') || !!pad?.has('jump') || !!touch?.held('jump');
       // The stick only takes over steering while it is moved, so the keys still work for the same player.
       const steer = this.pads.stateOf(p)?.steer ?? 0;
-      k.stick = steer !== 0 ? steer : (touch?.steer() ?? null);
+      k.stick = steer !== 0 ? steer : (touch?.steer(this.cfg.touchSteer) ?? null);
     }
   }
 

@@ -3,6 +3,7 @@ import type { Action } from '../core/input';
 import type { TouchSetting } from '../core/touch';
 import { clear, h } from './dom';
 import { Menu } from './menu';
+import { addSteeringRow } from './steeringRow';
 import type { AppApi, Screen } from './types';
 
 /** What the setting for touch controls is called, and what it does. */
@@ -57,6 +58,8 @@ export function createSettingsScreen(app: AppApi): Screen {
     refreshTouch();
     list.append(touchEl);
     menu.add({ el: touchEl, onActivate: () => stepTouch(1), onLeft: () => stepTouch(-1), onRight: () => stepTouch(1) });
+    // How far the car turns for a slide of the thumb, which is the thing a phone player finds too much or too little.
+    addSteeringRow(app, list, menu, { label: 'TOUCH SENSITIVITY', note: 'how far the car turns for a slide of the thumb: less is gentler' });
   }
 
   // The player's own song for the menus: picked from their computer, kept in this browser only.
