@@ -278,6 +278,11 @@ function drawHints(ctx: CanvasRenderingContext2D, layout: TouchLayout): void {
   const widest = Math.max(...HINT_LINES.map((line) => textWidth(ctx, line, size)));
   if (widest > room) size = Math.max(unit * 0.12, (size * room) / widest);
   HINT_LINES.forEach((line, i) => outlined(ctx, line, cx, low - (HINT_LINES.length - 1 - i) * size * 1.25, size, '#ffe08a'));
-  // Upright, the game is a narrow slice of the track, and sideways it is a good deal better.
-  if (portrait) outlined(ctx, 'TURN  YOUR  PHONE  SIDEWAYS  FOR  A  BETTER  VIEW', width / 2, height * 0.2, Math.min(unit * 0.2, (width * 0.9) / 30), '#ffffff');
+  // Upright, the game is a narrow slice of the track, and sideways it is a good deal better. The words go under the top buttons.
+  if (portrait) {
+    const tip = Math.min(unit * 0.2, (width * 0.9) / 30);
+    const pause = layout.buttons.find((b) => b.id === 'pause');
+    const y = Math.max(height * 0.2, pause ? pause.rect.y + pause.rect.h + tip * 1.6 : 0);
+    outlined(ctx, 'TURN  YOUR  PHONE  SIDEWAYS  FOR  A  BETTER  VIEW', width / 2, y, tip, '#ffffff');
+  }
 }

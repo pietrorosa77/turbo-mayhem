@@ -2242,7 +2242,8 @@ html.touch .hint .kbd + .build {
 }
 
 /* A finger is bigger than a pointer. */
-html.touch .arrow {
+html.touch .arrow,
+html.touch .shop-row .row-title .arrow {
   width: 46px;
   height: 46px;
 }
@@ -2457,8 +2458,12 @@ html.touch .badge {
     grid-template-columns: 40px minmax(0, 1fr) 104px;
   }
 
+  /* The title of the dealership row (the arrows and the name of the car) has the width of the price too, for the arrows to stay arrows. */
   .shop-row.dealer {
     grid-template-columns: 64px minmax(0, 1fr) 104px;
+    grid-template-areas:
+      'icon title title'
+      'icon effect price';
   }
 
   .shop-row .row-title {
@@ -2468,7 +2473,13 @@ html.touch .badge {
   }
 
   .dealer-name {
+    flex: 1;
     min-width: 0;
+    font-size: 14px;
+  }
+
+  .shop-row .row-title .arrow {
+    flex: none;
   }
 
   .shop-row .price {

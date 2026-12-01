@@ -4,6 +4,7 @@ import { describeOff } from '../core/features';
 import { keyLabel, type BindAction } from '../core/keymap';
 import { clear, h, money } from './dom';
 import { Menu } from './menu';
+import { NEEDS_KEYS, needsKeys } from './slots';
 import type { AppApi, Screen } from './types';
 
 export function createTitleScreen(app: AppApi): Screen {
@@ -80,7 +81,8 @@ export function createTitleScreen(app: AppApi): Screen {
       const done = champ.round >= champ.totalRaces;
       const who = champ.players.length > 1 ? `${champ.players.length} players` : money(champ.players[0]!.money);
       const where = done ? 'Season complete' : `Race ${champ.round + 1} of ${champ.totalRaces}  ·  ${who}`;
-      addButton('CONTINUE', champ.hardcore ? `${where}  ·  HARDCORE` : where, () => app.continueGame(slot));
+      if (needsKeys(app, champ)) addButton('CONTINUE', NEEDS_KEYS, () => app.sfx('error'));
+      else addButton('CONTINUE', champ.hardcore ? `${where}  ·  HARDCORE` : where, () => app.continueGame(slot));
     } else if (saved.length > 1) {
       addButton('CONTINUE', `${saved.length} saved seasons  ·  pick one`, () => app.openSlots());
     }
