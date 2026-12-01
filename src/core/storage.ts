@@ -1,3 +1,4 @@
+import { sanitizeStats, type CareerStats } from '../game/career';
 import { SAVE_VERSION, type Championship } from '../game/championship';
 import { applyCheat, cheatFor } from '../game/cheats';
 import {
@@ -23,8 +24,19 @@ import { BUDGET_CHOICES, LAP_CHOICES, MIN_CARS, TARGET_CHOICES, THEME_CHOICES, W
 import { defaultBindings, sanitizeBindings, type KeyBindings } from './keymap';
 
 const SAVE_KEY = 'turbo-mayhem-save';
+/**
+ * How many seasons can be kept at once. Slot 1 is the save the game always had: its key and its backup's are unchanged, so
+ * a season saved before there were slots is simply in the first. The others have their number after the same name.
+ */
+export const SLOT_COUNT = 3;
+const slotKey = (slot: number): string => (slot <= 1 ? SAVE_KEY : `${SAVE_KEY}-${slot}`);
 /** The save before the latest one: what the game falls back on if the latest is ever found damaged. */
-const BACKUP_KEY = `${SAVE_KEY}.prev`;
+const backupKey = (slot: number): string => `${slotKey(slot)}.prev`;
+/** A slot number that is not one of the slots is turned into the first, for a caller that takes it from a screen; the storage itself refuses such a number. */
+export const clampSlot = (slot: number): number => (Number.isInteger(slot) && slot >= 1 && slot <= SLOT_COUNT ? slot : 1);
+/** Whether `slot` is one of the slots. The storage never guesses at a number that is not: it reads, writes and deletes nothing. */
+const isSlot = (slot: number): boolean => Number.isInteger(slot) && slot >= 1 && slot <= SLOT_COUNT;
+const STATS_KEY = 'turbo-mayhem-stats';
 const SETTINGS_KEY = 'turbo-mayhem-settings';
 const SETUP_KEY = 'turbo-mayhem-setup';
 
@@ -226,30 +238,56 @@ function isStored(key: string): boolean {
   }
 }
 
-export function loadChampionship(): Championship | null {
+export function loadChampionship(slot = 1): Championship | null {
+  if (!isSlot(slot)) return null;
   // A save that is there but damaged (by a bug, say) gives way to the one before it; a save that is not there stays gone.
-  const data = readSave(SAVE_KEY) ?? (isStored(SAVE_KEY) ? readSave(BACKUP_KEY) : null);
+  const data = readSave(slotKey(slot)) ?? (isStored(slotKey(slot)) ? readSave(backupKey(slot)) : null);
   if (!data) return null;
   // Secret driver names work on old saves too.
   for (const player of data.players) applyCheat(player, false);
   return data;
 }
 
-export function saveChampionship(champ: Championship): void {
+/** What every slot holds, first to last: a season, or null for an empty one. */
+export function loadSlots(): (Championship | null)[] {
+  return Array.from({ length: SLOT_COUNT }, (_, i) => loadChampionship(i + 1));
+}
+
+export function saveChampionship(champ: Championship, slot = 1): void {
+  if (!isSlot(slot)) return;
   // The save being replaced becomes the backup, but only if it is a good one: a damaged save must not push out a good backup.
   try {
-    const current = localStorage.getItem(SAVE_KEY);
-    if (current !== null && readSave(SAVE_KEY)) localStorage.setItem(BACKUP_KEY, current);
+    const current = localStorage.getItem(slotKey(slot));
+    if (current !== null && readSave(slotKey(slot))) localStorage.setItem(backupKey(slot), current);
   } catch {
     // The game saves without a backup rather than not at all.
   }
-  write(SAVE_KEY, champ);
+  write(slotKey(slot), champ);
 }
 
-export function clearChampionship(): void {
+/** Empties a slot, with its backup: the player asked for the season to be gone. */
+export function clearChampionship(slot = 1): void {
+  if (!isSlot(slot)) return;
   try {
-    localStorage.removeItem(SAVE_KEY);
-    localStorage.removeItem(BACKUP_KEY);
+    localStorage.removeItem(slotKey(slot));
+    localStorage.removeItem(backupKey(slot));
+  } catch {
+    // ignore
+  }
+}
+
+/** The career statistics and trophies, always something the game can show: a missing or damaged record is an empty career. */
+export function loadStats(): CareerStats {
+  return sanitizeStats(read<unknown>(STATS_KEY));
+}
+
+export function saveStats(stats: CareerStats): void {
+  write(STATS_KEY, stats);
+}
+
+export function clearStats(): void {
+  try {
+    localStorage.removeItem(STATS_KEY);
   } catch {
     // ignore
   }

@@ -2,6 +2,7 @@ import type { ControlLabels } from '../core/controls';
 import type { Features } from '../core/features';
 import type { Action } from '../core/input';
 import type { Settings } from '../core/storage';
+import type { CareerStats } from '../game/career';
 import type { Championship, NewChampionshipOptions } from '../game/championship';
 import type { GameMode, PracticeOptions, RaceRules, SingleRaceOptions } from '../game/modes';
 
@@ -31,16 +32,29 @@ export interface AppApi {
   importSong(file: File): Promise<{ ok: boolean; message: string }>;
   /** Forget the player's own menu song. */
   removeSong(): void;
-  savedGame(): Championship | null;
+  /** The seasons in the save slots, first to last, with null for an empty slot. With the slots switched off only the first can hold one. */
+  savedGames(): (Championship | null)[];
   /** The season being played, or the throwaway one behind a single race or a practice session. */
   champ(): Championship;
   /** What is special about the race being set up or driven when it is not part of a championship, otherwise null. */
   rules(): RaceRules | null;
   save(): void;
-  continueGame(): void;
+  /** Goes on with the season in a save slot (1 to 3, the first by default). */
+  continueGame(slot?: number): void;
+  /** Empties a save slot, for good. */
+  deleteSave(slot: number): void;
+  /** Opens the list of saved seasons, to continue one or delete it. */
+  openSlots(): void;
+  /** Opens the career: the statistics and the trophies of player 1. */
+  openCareer(): void;
+  /** What the career of player 1 comes to so far. */
+  careerStats(): CareerStats;
+  /** Wipes the career clean: the statistics and the trophies. */
+  resetCareer(): void;
   /** The screen for starting a game in that mode, with that many people already chosen to play (1 to 4) and, for a single race, that many cars on the grid. */
   openSetup(mode?: GameMode, players?: number, cars?: number): void;
-  startChampionship(opts: NewChampionshipOptions): void;
+  /** Starts a championship, saved in a slot (1 to 3, the first by default; always the first with the slots switched off). */
+  startChampionship(opts: NewChampionshipOptions, slot?: number): void;
   startSingleRace(opts: SingleRaceOptions): void;
   startPractice(opts: PracticeOptions): void;
   /** Opens ON THE TRACK: what lies on a track, with a picture of each thing. */

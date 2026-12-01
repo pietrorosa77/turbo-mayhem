@@ -7,7 +7,8 @@ import { QualityGovernor } from '../core/governor';
 import { Haptics, type RumblePad } from '../core/haptics';
 import { Input, type Action } from '../core/input';
 import { THEME_SONG, loadSong } from '../core/musicData';
-import { loadChampionship, loadSettings, saveChampionship, saveSettings, type Settings } from '../core/storage';
+import { SLOT_COUNT, clampSlot, clearChampionship, clearStats, loadChampionship, loadSettings, loadSlots, loadStats, saveChampionship, saveSettings, saveStats, type Settings } from '../core/storage';
+import { addRace, recordFromResults, type CareerStats, type RaceRecord, type Trophy } from '../game/career';
 import {
   buildTrack,
   championshipOver,
@@ -15,15 +16,17 @@ import {
   createRace,
   playerSetup,
   recordRace,
+  standings,
   type Championship,
   type NewChampionshipOptions,
 } from '../game/championship';
 import { CAR_COLORS, CAR_MODEL_ORDER } from '../game/data';
 import { createPractice, createSingleRace, type GameMode, type PracticeOptions, type RaceRules, type SingleRaceOptions } from '../game/modes';
-import { COUNTDOWN_TIME } from '../game/race';
+import { COUNTDOWN_TIME, type RaceResultEntry } from '../game/race';
 import { encodeTrackCode } from '../game/trackCode';
 import type { Track } from '../game/track';
 import { RaceView } from '../render/raceView';
+import { createCareerScreen } from './career';
 import { createControlsScreen } from './controls';
 import { createCreditsScreen } from './credits';
 import { createGuideScreen } from './guide';
@@ -33,6 +36,7 @@ import { createPauseScreen } from './pause';
 import { createFinaleScreen, createRaceResultsScreen, createResultsScreen } from './results';
 import { createSettingsScreen } from './settings';
 import { createSetupScreen } from './setup';
+import { createSlotsScreen } from './slots';
 import { createHelpScreen, createTitleScreen } from './title';
 import type { AppApi, Screen, SfxKind } from './types';
 
@@ -69,6 +73,8 @@ export class App implements AppApi {
   });
 
   private champion: Championship | null = null;
+  /** The save slot (1 to 3) the season being played is kept in. */
+  private slot = 1;
   /**
    * Set for a single race or a practice session. The championship behind it is a throwaway one that only holds the
    * players' cars, and nothing is ever saved.
@@ -345,8 +351,22 @@ export class App implements AppApi {
     this.audio.setCustomSong(null);
   }
 
-  savedGame(): Championship | null {
-    return loadChampionship();
+  savedGames(): (Championship | null)[] {
+    // With the slots switched off the game keeps the one save it always had; the other slots are not even read, and stay as they are.
+    if (!this.flags.slots) return Array.from({ length: SLOT_COUNT }, (_, i) => (i === 0 ? loadChampionship(1) : null));
+    return loadSlots();
+  }
+
+  deleteSave(slot: number): void {
+    if (slot === 1 || this.flags.slots) clearChampionship(slot);
+  }
+
+  careerStats(): CareerStats {
+    return loadStats();
+  }
+
+  resetCareer(): void {
+    clearStats();
   }
 
   features(): Features {
@@ -363,7 +383,7 @@ export class App implements AppApi {
   }
 
   save(): void {
-    if (this.champion && !this.raceRules) saveChampionship(this.champion);
+    if (this.champion && !this.raceRules) saveChampionship(this.champion, this.slot);
   }
 
   /* --------------------------------------------------------------- screens */
@@ -413,6 +433,14 @@ export class App implements AppApi {
     this.mount(createCreditsScreen(this), true);
   }
 
+  openSlots(): void {
+    this.mount(createSlotsScreen(this), true);
+  }
+
+  openCareer(): void {
+    this.mount(createCareerScreen(this), true);
+  }
+
   captureKey(fn: (e: KeyboardEvent) => void): () => void {
     return this.input.capture(fn);
   }
@@ -458,16 +486,21 @@ export class App implements AppApi {
     this.music('menu');
   }
 
-  continueGame(): void {
-    const saved = loadChampionship();
+  continueGame(slot = 1): void {
+    // With the slots switched off only the first exists, whatever is asked.
+    const at = this.flags.slots ? clampSlot(slot) : 1;
+    const saved = loadChampionship(at);
     if (!saved) return;
+    this.slot = at;
     this.champion = saved;
     this.raceRules = null;
     if (championshipOver(saved)) this.showFinale();
     else this.goGarage();
   }
 
-  startChampionship(opts: NewChampionshipOptions): void {
+  startChampionship(opts: NewChampionshipOptions, slot = 1): void {
+    // The slots are only offered while their kill switch is on; with it off the one save the game always had is the one used.
+    this.slot = this.flags.slots ? clampSlot(slot) : 1;
     // The DAMAGE option is only offered while its kill switch is on; whatever is asked, a switched-off feature stays off.
     this.champion = createChampionship({ ...opts, hardcore: opts.hardcore === true && this.flags.hardcore });
     this.raceRules = null;
@@ -640,13 +673,27 @@ export class App implements AppApi {
     this.backdrop(true);
     if (this.raceRules) {
       // A single race has no prize money or points to hand out.
-      this.mount(createRaceResultsScreen(this, { results, trackName: track.name, laps: race.laps }));
+      const trophies = this.recordCareer(results, 0);
+      this.mount(createRaceResultsScreen(this, { results, trophies, trackName: track.name, laps: race.laps }));
     } else {
       const outcomes = recordRace(champ, results, track, race.laps, this.flags.hardcore);
       this.save();
-      this.mount(createResultsScreen(this, { results, outcomes, trackName: track.name, laps: race.laps }));
+      const season = championshipOver(champ) ? { won: standings(champ)[0]?.car === 0, hardcore: champ.hardcore === true && this.flags.hardcore } : undefined;
+      const trophies = this.recordCareer(results, outcomes[0]?.total ?? 0, season);
+      this.mount(createResultsScreen(this, { results, outcomes, trophies, trackName: track.name, laps: race.laps }));
     }
     this.music('menu');
+  }
+
+  /** Adds the race to the career of player 1, and says which trophies it earned (none, and nothing kept, with the career switched off). */
+  private recordCareer(results: RaceResultEntry[], money: number, season?: RaceRecord['season']): Trophy[] {
+    if (!this.flags.career) return [];
+    const record = recordFromResults(results, money, season);
+    if (!record) return [];
+    const stats = loadStats();
+    const trophies = addRace(stats, record);
+    saveStats(stats);
+    return trophies;
   }
 
   afterResults(): void {

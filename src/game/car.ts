@@ -229,6 +229,10 @@ export class Car {
   padCool = 0;
   /** The patch of mud or ice the car is on, which the race sets at every step (null on clean road). */
   patch: PatchKind | null = null;
+  /** What the car did in the race, for the career statistics of whoever drives it: boost strips driven over, ramps taken, mystery crates opened. */
+  boosts = 0;
+  ramps = 0;
+  crates = 0;
   lastHitBy = -1;
 
   loc = new TrackLocation();
@@ -244,6 +248,8 @@ export class Car {
   finishTime = 0;
   /** Armor share (0-1) at the moment the car crossed the line: what hits it on autopilot afterwards is not billed to the player. */
   finishCondition?: number;
+  /** How often the car had been wrecked when it crossed the line: a wreck on the autopilot after that does not spoil a clean win. */
+  finishWrecks?: number;
   finishPos = 0;
   position = 0;
   /** Set once the human's car crosses the line so the computer takes over. */

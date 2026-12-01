@@ -35,6 +35,7 @@ No assets, no external services and no runtime dependencies: all graphics and so
 - **Power-ups on the road**: cash, ammo, repairs and the **all-terrain tires** that make grass, sand and snow as grippy as the road for a few seconds.
 - **Boost strips and ramps** on the straights: drive over a **boost strip** for a short burst of nitro that costs nothing, or take a **ramp** to fly along the road like a free turbo jump.
 - **Mystery crates and road hazards**: pink **mystery crates** hold one surprise (a shield, a free turbo, armor, full magazines or cash), and patches of **mud** and **ice** on the straights drag cars down or take their grip away.
+- **Save slots, career and trophies**: up to three seasons can be saved at once (a new championship no longer replaces the old one), and **CAREER** keeps your statistics and 14 **trophies** over every race you run.
 - **A guide to the track**: **ON THE TRACK** (in HOW TO PLAY, and as TRACK GUIDE in the pause menu) shows a picture of everything you can find on a track, from the crates to the mines, the ramps and the walls, and says what each one does.
 - **1 to 4 players on one screen** (split screen), with keyboard or game pads: choose **MULTIPLAYER** on the title screen. The computer fills the rest of the 15-car field (or nothing of it, in a death race).
 - **Your own keys**: every action of every player can be rebound, from the settings, the pause menu, **or right in the garage and the setup before a race**; game pads are supported too, and they **rumble** when the car is hit.
@@ -104,6 +105,18 @@ In a single race the **WRECKS** row of the setup says what becomes of a car that
 ### The setup remembers
 
 The setup screen starts from what the last game used: each player's car, colour and name, the difficulty, the length of the season, the laps, the number of cars, the budget and the practice options. The title screen still decides the mode and the number of people (and a death race's cars). The secret driver names are never remembered, so a cheat does not stay switched on in every game that follows, and neither is a track code.
+
+### Save slots
+
+Up to **three seasons** can be kept at once. A new championship goes in the **first empty slot** (the **SAVE IN** row of the setup says which, and what it would replace if all three are full; the arrows pick another), so starting a new season no longer replaces the old one. With one season saved, **CONTINUE** goes straight into it, as it always did; with more than one it opens **SAVED SEASONS**, where each slot has **PLAY** and **DELETE** (which asks twice). Slot 1 is the save the game always had (the same key and the same backup), so a season saved before there were slots is simply in the first. Single races, death races and practice are never saved.
+
+The slots are switched off with `?off=slots`: the game then keeps the one save it always had, and the seasons in the other slots are left alone, out of sight, until the switch is on again.
+
+### Career and trophies
+
+**CAREER** (next to **CREDITS** on the title screen) keeps the statistics of **player 1** over every race run, in a championship or on its own (not practice): races, wins, podiums (in races of four cars or more), fastest laps, championships (and hardcore ones), cars wrecked, times wrecked, clean wins (without being wrecked), wins as the last car standing, ramps taken, boost strips, mystery crates and prize money. Fourteen **trophies** are earned by those deeds, from **First Flag** to **Hardcore Hero**; the screen shows how far along each one is, and the race that earns one says so under its result. The career is kept in this browser under a key of its own (`turbo-mayhem-stats`), apart from the saves; **RESET CAREER** wipes it (asking twice).
+
+It is switched off with `?off=career`: nothing is counted, shown or kept, and the CAREER button is not there.
 
 ## Controls
 
@@ -574,14 +587,15 @@ A HUD is many small drawings, and with four players there are four of them, whic
 flowchart TB
     RACE["Race finished"] --> REC["recordRace: points for all, prize money for each human, and for every car what it earned and had left of its nitro and jumps"]
     SHOP["Garage purchase"] --> SAVE
-    REC --> SAVE["saveChampionship: localStorage key turbo-mayhem-save (the save it replaces, if it was good, becomes turbo-mayhem-save.prev)"]
+    REC --> SAVE["saveChampionship: localStorage key turbo-mayhem-save for slot 1, turbo-mayhem-save-2 and -3 for the others (the save it replaces, if it was good, becomes the same key with .prev)"]
+    RACE --> STATS["recordCareer: the race of player 1, in a championship or alone, is added to the career (key turbo-mayhem-stats) and any trophy it earns is shown on the results"]
     SOLO["Single race or practice"] -. "never saved" .-> SAVE
-    LOAD["CONTINUE on the title screen"] --> CHK{"loadChampionship: valid?"}
+    LOAD["CONTINUE on the title screen (SAVED SEASONS when more than one slot is used)"] --> CHK{"loadChampionship(slot): valid?"}
     CHK -- "version 2" --> NEW["add what the save does not list yet: new weapons at level 0, no wheels, no nitro, no turbo jumps (results without earnings are fine: see rivals.ts)"]
     NEW --> OK["apply cheats for the player names and continue"]
     CHK -- "version 1 (one player)" --> UP["upgradeSave: the player becomes players[0]"]
     UP --> NEW
-    CHK -- "broken" --> BACK{"the backup, turbo-mayhem-save.prev: valid?"}
+    CHK -- "broken" --> BACK{"the backup of that slot, for example turbo-mayhem-save.prev: valid?"}
     BACK -- "yes" --> NEW
     BACK -- "no, or nothing was saved" --> DROP["discard the save: no CONTINUE button"]
     SET["Settings (keys, pads, sound, aids): key turbo-mayhem-settings"] --> LOAD2["loadSettings: invalid or old values fall back to defaults; old key lists (one player, four players without nitro, or without the turbo jump) are upgraded"]
@@ -619,7 +633,7 @@ src/
     gamepad.ts        game pads: standard layout to actions, presses with key repeat, pad per player
     haptics.ts        pad rumble: how hard a camera shake should shake a pad, and which pad, without ever getting in the way (pure, tested with a made-up pad)
     controls.ts       what each player's controls are called on screen (keys or pad buttons)
-    storage.ts        settings, the remembered setup and saved championships (versioned, validated, upgraded; the save before the latest is kept as a backup)
+    storage.ts        settings, the remembered setup, saved championships (three slots, each versioned, validated and upgraded, with the save before the latest kept as its backup) and the career
     features.ts       the kill switches of the newest features (`?off=name` or `?safe` in the address) (pure)
     build.ts          the commit the running page was built from, for the title screen
     audio.ts          Web Audio mixer: engines, effects, music, spatial sound
@@ -647,6 +661,7 @@ src/
     trackCode.ts      the code of a track (seed and scenery) and reading one back (pure)
     pads.ts           boost strips, ramps and patches of mud and ice: where they go on the straights of a track, when a car sets a pad off and when it is on a patch (pure)
     guide.ts          the track guide: the name and the words for everything on a track, with the numbers read from the game's constants (pure)
+    career.ts         the career of player 1: the counters, what a race adds to them, the trophies, and how stored numbers are cleaned (pure)
     cheats.ts         secret driver names (unlimited money, maxed car)
   render/
     raceView.ts       one camera and HUD per human, sound mixing, drawing the world
@@ -676,6 +691,8 @@ src/
     setup.ts          new game: mode, players, cars, colours, names and the options of each mode (the number of cars of a single race, the death race, a button to the controls)
     garage.ts         the garage of one player (the loadout screen in practice), with a button to the controls
     results.ts        race results, single-race results and the end-of-season screen
+    slots.ts          SAVED SEASONS: the save slots, to play or delete one
+    career.ts         CAREER: the statistics and the trophies
     pause.ts          pause menu
     guide.ts          ON THE TRACK, the screen of the track guide: opens from HOW TO PLAY and from the pause menu
     controls.ts       key and pad settings, an overlay opened from the settings, the pause menu, the garage and the setup
@@ -707,6 +724,8 @@ The simulation has no DOM dependencies, so full 15-car races run headless. `npm 
 | `pads` | Boost strips and ramps: where they go (on straights, away from the start and from each other, a ramp only where the jump comes down on straight road, the same for the same seed), when one is set off (driving along it, fast enough; not backing over it, crawling, in the air, spinning, wrecked or done), a boost that costs no canister and makes the car quicker, a ramp that costs no jump and sends the car off along the road however it came, and races of computer drivers that come down on the road from every ramp |
 | `hazards` | Mud and ice: where the patches go (one or two on the straights, on one half of the road with straight road after them, away from the start, the pads and each other, ice mostly on arctic tracks, the same for the same seed), mud that slows and loosens a car exactly as rough ground does and that tires, the tire power-up and the wheels cancel, ice that cuts grip for everybody (it keeps a slide going, hardly lets the car turn, lengthens the braking), a car put on a patch while it is on it and told once, a car in the air or wrecked on none, a patch that is not a pad that goes off, no patch in a race that does not ask for any, in practice or behind the menus, and a race of computer drivers with every option on that ends with the field intact |
 | `mystery` | Mystery crates: where they go (two to four on a track, on the road, off the other pickups and the pads, the others unmoved), one prize at a time and used on the spot (a shield of the usual length, a free turbo, armor never beyond a full bar, full magazines, cash), what a car carries from race to race untouched, a longer shield or turbo never cut short, the weights showing in a great many draws, no crate opened by a car in the air or wrecked, and the crate back after twenty seconds |
+| `career` | The career of player 1: what a race adds (a win in a full field with everything that went with it, a podium only in a field of four or more and only when placed, no win for a car that did not finish, a clean win only without a wreck, the last car standing, a championship only when won and a hardcore one only when played so, nothing from a number that is not one, the cap), a trophy earned in the race that does the deed, once, and several at once, a career read from disk made safe (junk is an empty career, numbers whole and capped, only known trophies kept), and what a race tells it (boost strips, ramps and mystery crates taken, wrecks counted up to the flag and not after it) |
+| `slots` | The save slots: the first is the save the game always had (its key and backup unchanged, and a season saved before the slots is in it), a season each that one never touches, a backup each, one slot emptied at a time with its own backup, a slot that is not one being the first, nothing thrown when the browser will not store, and the career kept under a key of its own that no save or deletion touches (damaged or missing is an empty career) |
 | `guide` | The track guide: an entry for every kind of pickup and pad and for what the cars leave behind, every name used once, the numbers in the texts being the game's own (seconds, amounts, the cars that cope with rough ground), and the painters of the crates, mines, bombs, oil, pads and patches drawing something and leaving the canvas as they found it (checked with a fake canvas), and the guide leaving out what a switched-off feature takes off the road |
 | `rivals` | The computer drivers' garages: nothing special in the first race, nitro then jumps and the shield as the season goes on, never spending more than they earn, richer where they finish better, only their own results counting, what they did not burn being kept, old saves, the same garage every time, practice targets without special equipment |
 | `rivalai` | What the rivals do with it in a race: nitro on long open stretches and never near a corner, the field not coming to grief, no use by a person's autopilot or in practice, jumps that land on the road and hop a car in the way, a shield that goes up when a missile comes |
@@ -752,6 +771,7 @@ Everything you hear is synthesised with the Web Audio API; there are no audio fi
 - Special equipment: the prices of the wheels, of a canister and of a jump, how many canisters and jumps fit, and how hard, how fast and how long nitro pushes are `WHEELS_PRICE`, `NITRO_PRICE`, `JUMP_PRICE`, `MAX_NITRO`, `MAX_JUMPS`, `NITRO_TIME`, `NITRO_ACCEL`, `NITRO_SPEED` and `NITRO_FADE` in `src/game/data.ts`. The dealership's fee for a change of car is `CAR_SWAP_PRICE` there (a price for each model, or a trade-in, would be a change to `carOffer` in `src/game/shop.ts`). How long a jump lasts and how it takes off are `JUMP_TIME`, `JUMP_BOOST` and `JUMP_MIN_SPEED` there; how far beyond the barrier a car may come down before it is put back on the road is `FAR_LANDING` in `src/game/race.ts`; how high the car looks in the air is `JUMP_LIFT` and `JUMP_GROW` in `src/render/raceView.ts`. The shield's time, price and charges are `SHIELD_TIME` and its entry in `WEAPONS` (`shield`); how far its bubble reaches beyond the car is `SHIELD_REACH`.
 - Boost strips and ramps: how long a strip pushes is `BOOST_TIME`, the slowest speed that sets a pad off is `MIN_PAD_SPEED` and the pause before the same car can set one off again is `PAD_COOLDOWN`, all in `src/game/pads.ts`; so are how many of each a track gets (`MAX_BOOSTS`, `MAX_RAMPS`), how much straight road they need (`MIN_RUN`, `RAMP_RUNWAY`) and how far apart they are (`SPACING`). A race made without them (`pads: false` in the options of `createRace`) is as it was before. How they look is `src/render/padArt.ts`.
 - Mystery crates and patches: what a crate holds (the weights `MYSTERY_PRIZES`, the turbo `MYSTERY_TURBO_TIME`, the armor `MYSTERY_REPAIR_SHARE`, the cash `MYSTERY_CASH`, the wait `MYSTERY_RESPAWN`) is in `src/game/race.ts`; how much grip ice leaves is `ICE_GRIP` in `src/game/data.ts` (mud has no number of its own: it works as rough ground does, so each theme's `offroadGrip` and `offroadDrag` and the car's tires set it); how many patches a track gets (`MAX_PATCHES`), how much road they need before and after them (`PATCH_LEAD`, `PATCH_RUNWAY`) and the gap to the pads (`PATCH_GAP`) are in `src/game/pads.ts`. A race made without them (what `createRace` does unless asked) is as it was before. The guide's texts read these numbers too.
+- Career and slots: what each trophy asks for is the `TROPHIES` table in `src/game/career.ts` (a deed from the `TALLY` and how many times), with `PODIUM_CARS` (the smallest field with a podium) and `COUNT_CAP`; how many seasons can be kept is `SLOT_COUNT` in `src/core/storage.ts`. Both switch off in the address (`?off=career`, `?off=slots`) and neither changes a race or the format of a save.
 - The track guide: its texts (`src/game/guide.ts`) read their numbers from the constants above (the respawn times, `CASH_CRATES`, `AMMO_CRATE_SHARE` and `REPAIR_CRATE_SHARE` in `src/game/race.ts`, the fuses and lifetimes at the top of `src/game/weapons.ts`), so tuning them needs no edit there; a new kind of pickup or pad does not compile until the guide has an entry for it. The pictures are `src/render/guideArt.ts`, which reuses the painters of the race (`roadArt.ts`, `padArt.ts`).
 - The rivals' wallets: how much of its winnings a rival gets to spend and what it starts with are `aiBudget` and `aiStart` in `DIFFICULTIES` (`src/game/data.ts`). What each style of rival wants, in what order and from which race (`WISHES`, `nitro()`, `jump()`, `shield()` and `wheels()`), how much of its money may go on nitro and jumps (`CONSUMABLE_SHARE`) and what a race with no record is taken to pay (`TYPICAL_PRIZE`, `TYPICAL_PICKUPS`) are at the top of `src/game/rivals.ts`. How readily they use it (`SPECIALS_START`, `NITRO_LOOK`, the chances and waits in `lightNitro`, `raiseShield` and `leap`) is in `src/game/ai.ts`.
 - Engine sounds: `ENGINE_PROFILES` in `src/core/engineSound.ts` (cylinders, revs, gears, lumpiness, resonances, turbo whistle). Music: the songs and `THEME_SONG` in `src/core/musicData.ts`, the instrument voices and mix levels in `src/core/musicPlayer.ts`, the overall music level in `MUSIC_LEVEL` in `src/core/audio.ts`.
@@ -795,7 +815,7 @@ Reverting adds new commits instead of rewriting history, so it is safe to do on 
 
 For example `https://pietrorosa77.github.io/turbo-mayhem/?off=hazards` or `...?safe`.
 
-**Your saves.** A championship is saved in two places: the latest save and the one before it (`turbo-mayhem-save` and `turbo-mayhem-save.prev`). If the latest is ever found damaged, **CONTINUE** uses the one before (a race older) instead of losing the season; a save that was deleted stays deleted. New features only ever add to what is saved (new fields and new keys, never a changed meaning), so an older version of the game still reads a newer save, and going back to a tag does not cost anybody their season.
+**Your saves.** A championship is saved in two places: the latest save and the one before it (`turbo-mayhem-save` and `turbo-mayhem-save.prev` for the first slot, and the same with `-2` and `-3` for the others). If the latest is ever found damaged, **CONTINUE** uses the one before (a race older) instead of losing the season; a save that was deleted stays deleted. New features only ever add to what is saved (new fields and new keys, never a changed meaning), so an older version of the game still reads a newer save, and going back to a tag does not cost anybody their season (the career and the extra slots are keys an older version never looks at, so they wait for you).
 
 ## Credits
 

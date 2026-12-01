@@ -168,6 +168,11 @@ export interface RaceResultEntry {
   jumpsLeft: number;
   /** How much of its full armor the car has left, its condition, as it crossed the line (a car that is wrecked counts as put back on the road). */
   conditionLeft?: number;
+  /** For the career statistics: how often the car was wrecked (up to the flag, if it finished), and the boost strips, ramps and mystery crates it took. */
+  wrecks?: number;
+  boosts?: number;
+  ramps?: number;
+  crates?: number;
 }
 
 export const COUNTDOWN_TIME = 4;
@@ -525,6 +530,7 @@ export class Race {
       car.finishTime = this.time;
       car.finishPos = ++this.finishedCount;
       car.finishCondition = conditionNow(car);
+      car.finishWrecks = car.wrecks;
       this.emit({ type: 'finish', car: car.index, position: car.finishPos });
       if (car.human) car.autopilot = true;
     }
@@ -622,6 +628,7 @@ export class Race {
 
   /** A car opens a mystery crate: what is in it is drawn now, by the race's own dice, and takes effect on the spot. */
   private openMystery(car: Car, crate: Pickup): void {
+    car.crates++;
     let roll = this.mysteryRng.range(0, MYSTERY_PRIZES.reduce((sum, option) => sum + option.weight, 0));
     let prize = MYSTERY_PRIZES[MYSTERY_PRIZES.length - 1]!.prize;
     for (const option of MYSTERY_PRIZES) {
@@ -714,8 +721,10 @@ export class Race {
         car.padCool = PAD_COOLDOWN;
         if (pad.kind === 'boost') {
           car.boost = Math.max(car.boost, BOOST_TIME);
+          car.boosts++;
           this.emit({ type: 'boost', car: car.index, x: car.x, y: car.y });
         } else if (car.launch(pad.angle)) {
+          car.ramps++;
           this.emit({ type: 'ramp', car: car.index, x: car.x, y: car.y });
         }
         break;
@@ -857,6 +866,10 @@ export class Race {
       nitroLeft: c.nitro,
       jumpsLeft: c.jumps,
       conditionLeft: c.finishCondition ?? conditionNow(c),
+      wrecks: c.finishWrecks ?? c.wrecks,
+      boosts: c.boosts,
+      ramps: c.ramps,
+      crates: c.crates,
     }));
   }
 }

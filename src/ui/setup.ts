@@ -1,5 +1,5 @@
 import type { Action } from '../core/input';
-import { loadSetup, saveSetup } from '../core/storage';
+import { SLOT_COUNT, loadSetup, saveSetup } from '../core/storage';
 import {
   CAR_COLORS,
   CAR_MODELS,
@@ -31,6 +31,7 @@ import { carPreviewUrl } from '../render/sprites';
 import { append, clear, h, money } from './dom';
 import { Menu, type MenuItem } from './menu';
 import { selector, type Selector } from './selector';
+import { describeSave } from './slots';
 import type { AppApi, Screen } from './types';
 
 /** What one person chose: indexes into the car and color lists, and a driver name. */
@@ -212,6 +213,24 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
       app.sfx('move');
     },
   );
+  /**
+   * The save slot a new championship goes in: the first empty one to begin with, so that no season is replaced by accident (with
+   * all three full, the first, and the row says what it replaces). Not remembered.
+   */
+  const saves = app.savedGames();
+  let slotIx = Math.max(0, saves.indexOf(null));
+  const slotSel: Selector = selector(
+    'SAVE IN',
+    () => {
+      const kept = saves[slotIx];
+      return [h('strong', null, `SLOT ${slotIx + 1}`), h('small', null, kept ? `replaces ${describeSave(kept).who}: ${describeSave(kept).where}` : 'empty')];
+    },
+    (d) => {
+      slotIx = wrap(slotIx, d, SLOT_COUNT);
+      slotSel.refresh();
+      app.sfx('move');
+    },
+  );
   const modeSel: Selector = selector(
     'MODE',
     () => [h('strong', null, MODES[mode].name.toUpperCase()), h('small', null, MODES[mode].blurb)],
@@ -340,7 +359,10 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     app.sfx('select');
     const people = picks.slice(0, count).map((p) => ({ name: p.name, modelId: CAR_MODEL_ORDER[p.model]!, color: CAR_COLORS[p.color]! }));
     if (mode === 'championship') {
-      app.startChampionship({ players: people, difficulty: DIFFICULTY_ORDER[diff]!, totalRaces: SEASON_LENGTHS[season]!, ...(hardcore ? { hardcore: true } : {}) });
+      app.startChampionship(
+        { players: people, difficulty: DIFFICULTY_ORDER[diff]!, totalRaces: SEASON_LENGTHS[season]!, ...(hardcore ? { hardcore: true } : {}) },
+        app.features().slots ? slotIx + 1 : 1,
+      );
     } else if (mode === 'race') {
       app.startSingleRace({
         players: people,
@@ -415,6 +437,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
   addModal(diffSel, ['championship', 'race'], () => mode !== 'race' || cars > count);
   addModal(seasonSel, ['championship']);
   addModal(damageSel, ['championship'], () => app.features().hardcore);
+  addModal(slotSel, ['championship'], () => app.features().slots);
   addModal(lapsSel, ['race']);
   addModal(carsSel, ['race']);
   addModal(wrecksSel, ['race']);
@@ -500,6 +523,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
           diffSel.el,
           seasonSel.el,
           damageSel.el,
+          slotSel.el,
           lapsSel.el,
           carsSel.el,
           wrecksSel.el,
