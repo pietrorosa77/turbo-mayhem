@@ -15,10 +15,11 @@
  */
 
 /**
- * The GoatCounter site that counts the visits (`https://<code>.goatcounter.com`). Empty: nothing is counted. It is typed as a string
- * so that filling it in does not turn it into a literal type, which the tests would then refuse to compare with `''`.
+ * The GoatCounter site that counts the visits (`https://<code>.goatcounter.com`): the one of the live game, whose dashboard is at
+ * https://pietrorosa77.goatcounter.com. Empty: nothing is counted. A fork sets a site of its own, or clears this. It is typed as a
+ * string so that changing it does not turn it into a literal type, which the tests would then refuse to compare with `''`.
  */
-export const COUNTER_CODE: string = '';
+export const COUNTER_CODE: string = 'pietrorosa77';
 
 /** The only hosts whose pages are counted. */
 export const COUNTED_HOSTS: readonly string[] = ['pietrorosa77.github.io'];
