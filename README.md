@@ -830,6 +830,7 @@ Reverting adds new commits instead of rewriting history, so it is safe to do on 
 | `stable-source-link` | the link to the source code in the credits (a SOURCE CODE button beside BACK) | `d38d713` | | `git revert -m 1 d38d713` |
 | `stable-visit-counter` | the visit counter (GoatCounter), which counts nothing until a site code is set (see Counting the visits) | `9425f2c` | `?off=analytics` | `git revert -m 1 9425f2c` |
 | `stable-play-events` | races and championships counted as events by the same counter (see Races and championships) | `ee58038` | `?off=analytics` | `git revert -m 1 ee58038` |
+| `stable-counter-live` | the counter switched on: the live game reports to the GoatCounter site `pietrorosa77` | `47d1c89` | `?off=analytics` | `git revert -m 1 47d1c89` |
 
 None of the features changes a race that does not use it: with its switch off a race is the same, to the last digit, as it was before the batch. None changes the format of a save either, so taking one out never costs anybody a season, and putting it back finds the saved seasons, slots and career where they were.
 
