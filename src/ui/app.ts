@@ -22,7 +22,7 @@ import {
   type Championship,
   type NewChampionshipOptions,
 } from '../game/championship';
-import { CAR_COLORS, CAR_MODEL_ORDER } from '../game/data';
+import { CAR_COLORS, CAR_MODEL_ORDER, type TrackWidth } from '../game/data';
 import { createPractice, createSingleRace, type GameMode, type PracticeOptions, type RaceRules, type SingleRaceOptions } from '../game/modes';
 import { COUNTDOWN_TIME, type RaceResultEntry } from '../game/race';
 import { encodeTrackCode } from '../game/trackCode';
@@ -639,8 +639,8 @@ export class App implements AppApi {
     this.champion = champ;
     this.raceRules = rules;
     this.repeat = () => this.startSingleRace(opts);
-    // The seed and the scenery are all it takes to bring the same track (and the same opponents) back.
-    this.repeatTrack = () => this.beginSingleRace(opts, { ...opts, seed: champ.seed, theme: rules.theme });
+    // The seed, the scenery and the width of the road are all it takes to bring the same track (and the same opponents) back.
+    this.repeatTrack = () => this.beginSingleRace(opts, { ...opts, seed: champ.seed, theme: rules.theme, ...(this.track ? { width: this.track.width } : {}) });
     this.track = null;
     this.goGarage();
   }
@@ -666,14 +666,19 @@ export class App implements AppApi {
   }
 
   trackCode(): string | null {
-    return this.champion && this.raceRules?.mode === 'race' ? encodeTrackCode(this.champion.seed, this.raceRules.theme) : null;
+    return this.champion && this.raceRules?.mode === 'race' ? encodeTrackCode(this.champion.seed, this.raceRules.theme, this.track?.width) : null;
+  }
+
+  /** How wide the roads of the next races are: what a track code asked for, otherwise what the settings say (the usual with the option switched off). */
+  private trackWidth(): TrackWidth {
+    return this.flags.width ? (this.raceRules?.width ?? this.cfg.trackWidth) : 'normal';
   }
 
   /** Each player in turn visits the garage, then the race starts. */
   private goGarage(player = 0): void {
     const champ = this.champ();
     // The whole party sees the same next track, so it is made once per round.
-    if (player === 0 || !this.track) this.track = buildTrack(champ, champ.round, this.raceRules?.theme);
+    if (player === 0 || !this.track) this.track = buildTrack(champ, champ.round, this.raceRules?.theme, this.trackWidth());
     this.mode = 'menu';
     if (player === 0) {
       this.startAttract();
@@ -738,7 +743,7 @@ export class App implements AppApi {
   /** `restart` is the pause menu's RESTART: the same race over again, which is not another race to count. */
   private startRace(restart = false): void {
     const champ = this.champ();
-    const track = this.track ?? buildTrack(champ, champ.round, this.raceRules?.theme);
+    const track = this.track ?? buildTrack(champ, champ.round, this.raceRules?.theme, this.trackWidth());
     this.track = track;
     this.disposeView();
     const race = createRace(champ, track, { assist: this.cfg.aids, rules: this.raceRules, damage: this.flags.hardcore, mystery: this.flags.mystery, hazards: this.flags.hazards });
@@ -878,7 +883,7 @@ export class App implements AppApi {
       seed,
     });
     champ.round = seed % 6;
-    const track = buildTrack(champ);
+    const track = buildTrack(champ, champ.round, undefined, this.trackWidth());
     const race = createRace(champ, track, { attract: true });
     this.view = new RaceView(race, { audio: null, hud: false, keys: (player) => this.controlLabels(player) });
     this.attractTimer = 0;

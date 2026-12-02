@@ -225,6 +225,7 @@ export function createHelpScreen(app: AppApi): Screen {
             h('li', null, 'The PLASMA CANNON destroys any car in one hit, but it has only a few shots and a long reload. The OIL SLICK spins out whoever drives through it.'),
             h('li', null, 'Speed without grip is hard to keep on the road: pair engine upgrades with tires. The garage CONTROL bar shows how well your car holds its line.'),
             h('li', null, 'Driving aids (on by default, switch them in SETTINGS) brake for you when you are about to overshoot a corner.'),
+            h('li', null, 'Keep ending up on the grass? TRACK WIDTH (in SETTINGS, and on the setup of every game) gives you WIDE or EXTRA WIDE roads: more room either side of the line, and gentler corners. It applies from the next race on, and the TRACK CODE of a single race remembers it.'),
             h('li', null, 'Cash, ammo and repair crates, BOOST STRIPS, RAMPS, mines, oil... ON THE TRACK (the button at the top of this page, and TRACK GUIDE in the pause menu) shows a picture of everything you find on a track and says what it does.'),
             h('li', null, 'Grass and snow slow you down. Walls hurt. Mines and bombs spin cars out.'),
             h('li', null, 'Want your own music in the menus? Choose an audio file in MENU SONG, in SETTINGS. It plays from your computer and is never uploaded.'),

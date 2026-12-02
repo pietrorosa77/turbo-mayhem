@@ -16,8 +16,10 @@ import {
   UPGRADE_ORDER,
   WEAPONS,
   WEAPON_ORDER,
+  isTrackWidth,
   type CarModelId,
   type Difficulty,
+  type TrackWidth,
   type WeaponId,
 } from '../game/data';
 import { BUDGET_CHOICES, LAP_CHOICES, MIN_CARS, TARGET_CHOICES, THEME_CHOICES, WRECK_RULES, type ThemeChoice, type WreckRule } from '../game/modes';
@@ -68,6 +70,8 @@ export interface Settings {
   touch: TouchSetting;
   /** How far the car turns for a slide of the thumb on the steering bar, from 1 (gentle) to 5 (quick); only touch controls use it. */
   touchSteer: SteerLevel;
+  /** How wide the roads of the races to come are: the usual (narrow for a car this fast) or wider, with more room for a mistake. */
+  trackWidth: TrackWidth;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -82,6 +86,7 @@ export const DEFAULT_SETTINGS: Settings = {
   night: false,
   touch: 'auto',
   touchSteer: DEFAULT_STEER_LEVEL,
+  trackWidth: 'normal',
 };
 
 function read<T>(key: string): T | null {
@@ -330,6 +335,7 @@ export function loadSettings(): Settings {
   if (typeof settings.night !== 'boolean') settings.night = false;
   if (settings.touch !== 'auto' && settings.touch !== 'on' && settings.touch !== 'off') settings.touch = 'auto';
   settings.touchSteer = steerLevel(settings.touchSteer);
+  if (!isTrackWidth(settings.trackWidth)) settings.trackWidth = 'normal';
   return settings;
 }
 

@@ -32,6 +32,7 @@ import {
   SLOT_NAMES,
   SLOT_ORDER,
   THEMES,
+  TRACK_WIDTHS,
   UPGRADES,
   UPGRADE_EFFECTS,
   UPGRADE_ORDER,
@@ -203,6 +204,7 @@ export function createGarageScreen(app: AppApi, track: Track, index = 0, opts: G
     `${(track.length * 0.09 / 1000).toFixed(1)} km`,
     ...(rules?.mode === 'race' ? [`${rules.cars} cars`] : []),
     ...(rules?.mode === 'race' && rules.wrecks === 'out' ? ['wrecks are OUT'] : []),
+    ...(track.width !== 'normal' ? [`${TRACK_WIDTHS[track.width].name} ROAD`] : []),
     ...(hardcore ? ['HARDCORE'] : []),
   ];
   const code = app.trackCode();

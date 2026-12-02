@@ -1,6 +1,6 @@
 import { TAU, clamp, lerp, wrapAngle } from '../core/math';
 import { Rng, hashInts } from '../core/rng';
-import { THEMES, type ThemeId } from './data';
+import { THEMES, TRACK_WIDTHS, isTrackWidth, type ThemeId, type TrackWidth } from './data';
 import { Track, type SceneryItem } from './track';
 
 interface Pt {
@@ -29,6 +29,13 @@ export interface TrackOptions {
   targetLength?: number;
   /** Force a layout style instead of letting the seed pick one. */
   style?: TrackStyle;
+  /**
+   * How wide to make the road (`normal` when left out, which is the road as it always was, to the last digit). A wider road needs
+   * gentler corners and more room between the parts of the circuit, so the generator asks for the corners from the start and
+   * passes over a layout that cannot take the road for another one: the same seed is mostly the same layout with gentler corners
+   * on a wide road, and often another layout on an extra wide one.
+   */
+  width?: TrackWidth;
   /** Filled in by generateTrack for diagnostics. */
   stats?: { attempts: number; fallback: boolean; style?: TrackStyle };
 }
@@ -253,7 +260,7 @@ function traceBoundary(inside: boolean[][]): [number, number][] | null {
   return corners.length >= 4 ? corners : null;
 }
 
-function gridLoop(rng: Rng, target: number): Pt[] | null {
+function gridLoop(rng: Rng, target: number, minR: number): Pt[] | null {
   const cols = rng.int(5, 8);
   const rows = rng.int(4, 6);
   const xs: number[] = [0];
@@ -290,10 +297,21 @@ function gridLoop(rng: Rng, target: number): Pt[] | null {
     const y = ys[gy]! + rng.range(-jitter, jitter);
     return { x: x * cr - y * sr, y: x * sr + y * cr };
   });
-  return filletPolygon(rng, verts);
+  return filletPolygon(rng, verts, minR);
 }
 
-function filletPolygon(rng: Rng, v: Pt[]): Pt[] | null {
+/**
+ * The tightest corner a layout may have, at the generator's native size: `MIN_FILLET_RADIUS` for the usual road, and gentler as the
+ * road gets wider. A corner has to be wider than half the road with the shoulder and the margins to spare (the check on the radius
+ * in `buildTrack`), so asking for such corners from the start saves passing over nearly every layout of a wide road.
+ */
+function minFilletRadius(factor: number): number {
+  // The widest the road gets: the biggest draw of its width (0.94 to 1.1 of the base) with the biggest swing of it along the lap (1 + 0.1 + 0.045).
+  const widest = 0.5 * BASE_WIDTH * TRACK_SCALE * 1.1 * 1.145 * factor;
+  return Math.max(MIN_FILLET_RADIUS, (widest + MIN_SHOULDER + INNER_MARGIN + 6 + 5) / TRACK_SCALE);
+}
+
+function filletPolygon(rng: Rng, v: Pt[], minR: number): Pt[] | null {
   const m = v.length;
   const dirs: Pt[] = [];
   const lens: number[] = [];
@@ -321,8 +339,8 @@ function filletPolygon(rng: Rng, v: Pt[]): Pt[] | null {
     }
     const tanHalf = Math.tan(absTurn / 2);
     const maxR = (0.48 * Math.min(lens[pk]!, lens[k]!)) / tanHalf;
-    const R = Math.min(MIN_FILLET_RADIUS + 365 * Math.pow(rng.next(), 1.4), maxR);
-    if (R < MIN_FILLET_RADIUS) return null;
+    const R = Math.min(minR + 365 * Math.pow(rng.next(), 1.4), maxR);
+    if (R < minR) return null;
     const d = R * tanHalf;
     const sgn = turn > 0 ? 1 : -1;
     const t1x = v[k]!.x - din.x * d;
@@ -338,7 +356,7 @@ function filletPolygon(rng: Rng, v: Pt[]): Pt[] | null {
   return out;
 }
 
-function filletShape(rng: Rng, target: number): Pt[] | null {
+function filletShape(rng: Rng, target: number, minR: number): Pt[] | null {
   const m = rng.int(6, 11);
   const aspect = rng.range(0.55, 0.95);
   const phase = rng.range(0, TAU);
@@ -353,7 +371,7 @@ function filletShape(rng: Rng, target: number): Pt[] | null {
     p.x *= f;
     p.y *= f;
   }
-  return filletPolygon(rng, verts);
+  return filletPolygon(rng, verts, minR);
 }
 
 function polarShape(rng: Rng, target: number): Pt[] {
@@ -446,7 +464,10 @@ function buildTrack(shape: Pt[], rng: Rng, opts: TrackOptions, strict: boolean):
   const L = s[n]!;
   const kappa = curvature(pts);
 
-  const w0 = BASE_WIDTH * TRACK_SCALE * rng.range(0.94, 1.1);
+  // The width is drawn from the seed as before and only then made wider, so that every other draw from the seed (how the width swings, the shoulders, the scenery) stays what it was.
+  const width: TrackWidth = isTrackWidth(opts.width) ? opts.width : 'normal';
+  const widen = Math.max(1, TRACK_WIDTHS[width].factor);
+  const w0 = BASE_WIDTH * TRACK_SCALE * rng.range(0.94, 1.1) * TRACK_WIDTHS[width].factor;
   const k1 = rng.int(2, 3);
   const k2 = rng.int(5, 7);
   const ph1 = rng.range(0, TAU);
@@ -471,16 +492,20 @@ function buildTrack(shape: Pt[], rng: Rng, opts: TrackOptions, strict: boolean):
     }
   }
 
+  // A wider road needs a longer stretch of road to be taken for the same corner (and not for another part of the road that comes close),
+  // and a longer reach for the parts that matter to the shoulders.
+  const exclude = EXCLUDE_ARC * widen;
+  const reach2 = 640000 * widen * widen;
   const gapHalf = new Float64Array(n).fill(Infinity);
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
       let da = s[j]! - s[i]!;
       if (da > L / 2) da = L - da;
-      if (da < EXCLUDE_ARC) continue;
+      if (da < exclude) continue;
       const dx = x[j]! - x[i]!;
       const dy = y[j]! - y[i]!;
       const d2 = dx * dx + dy * dy;
-      if (d2 > 640000) continue;
+      if (d2 > reach2) continue;
       const half = (Math.sqrt(d2) - hw[i]! - hw[j]!) / 2;
       if (half < gapHalf[i]!) gapHalf[i] = half;
       if (half < gapHalf[j]!) gapHalf[j] = half;
@@ -515,7 +540,7 @@ function buildTrack(shape: Pt[], rng: Rng, opts: TrackOptions, strict: boolean):
   const shR = filterShoulder(rawR);
 
   const name = opts.name ?? THEMES[opts.theme].names[rng.int(0, THEMES[opts.theme].names.length - 1)]!;
-  const track = new Track(opts.seed, opts.theme, name, { x, y, hw, shL, shR, kappa });
+  const track = new Track(opts.seed, opts.theme, name, { x, y, hw, shL, shR, kappa }, width);
   track.scenery = scatterScenery(track, rng, opts.theme);
   return track;
 }
@@ -608,23 +633,24 @@ function chooseStyle(rng: Rng, theme: ThemeId): TrackStyle {
   return 'blob';
 }
 
-function makeShape(style: TrackStyle, rng: Rng, target: number): Pt[] | null {
+function makeShape(style: TrackStyle, rng: Rng, target: number, minR: number): Pt[] | null {
   switch (style) {
     case 'grid':
-      return gridLoop(rng, target);
+      return gridLoop(rng, target, minR);
     case 'blob':
-      return filletShape(rng, target);
+      return filletShape(rng, target, minR);
     case 'wavy':
       return polarShape(rng, target);
   }
 }
 
 export function generateTrack(opts: TrackOptions): Track {
+  const minR = minFilletRadius(TRACK_WIDTHS[isTrackWidth(opts.width) ? opts.width : 'normal'].factor);
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const rng = new Rng(hashInts(opts.seed, attempt, 0x7a11));
     const target = opts.targetLength ?? rng.range(9000, 13500);
     const style = opts.style ?? chooseStyle(rng, opts.theme);
-    const shape = makeShape(style, rng, target);
+    const shape = makeShape(style, rng, target, minR);
     if (!shape) continue;
     // The layouts are designed at their native size; every circuit is then scaled up as a whole.
     const track = buildTrack(

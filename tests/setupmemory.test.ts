@@ -102,3 +102,18 @@ describe('pad rumble in the settings', () => {
     expect(loadSettings().rumble).toBe(true);
   });
 });
+
+describe('the width of the roads in the settings', () => {
+  it('is the usual one unless another was chosen, and the usual one again for anything that is not a width', () => {
+    stubStorage();
+    expect(DEFAULT_SETTINGS.trackWidth).toBe('normal');
+    expect(loadSettings().trackWidth).toBe('normal');
+    for (const [stored, expected] of [['normal', 'normal'], ['wide', 'wide'], ['extra', 'extra'], ['huge', 'normal'], ['constructor', 'normal'], ['', 'normal'], [2, 'normal'], [null, 'normal'], [true, 'normal']] as const) {
+      stubStorage({ 'turbo-mayhem-settings': JSON.stringify({ trackWidth: stored }) });
+      expect(loadSettings().trackWidth, String(stored)).toBe(expected);
+    }
+    // Settings saved before the roads could be wider have none to read, and are as they were.
+    stubStorage({ 'turbo-mayhem-settings': JSON.stringify({ sound: false }) });
+    expect(loadSettings()).toEqual({ ...DEFAULT_SETTINGS, sound: false });
+  });
+});

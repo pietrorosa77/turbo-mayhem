@@ -145,6 +145,12 @@ describe('single race', () => {
     // What a code stands for is what a race of that seed is: the very seed of its championship.
     expect(first.champ.seed).toBe(424242);
   });
+
+  it('keeps the width of the road it was asked for (a track code brings one), and says nothing when it was not asked', () => {
+    expect(singleRace().rules.width).toBeUndefined();
+    for (const width of ['normal', 'wide', 'extra'] as const) expect(singleRace({ width }).rules.width).toBe(width);
+    expect(practice().rules.width).toBeUndefined();
+  });
 });
 
 describe('the number of cars in a race', () => {

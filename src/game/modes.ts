@@ -14,6 +14,7 @@ import {
   WEAPON_ORDER,
   type Difficulty,
   type ThemeId,
+  type TrackWidth,
 } from './data';
 
 /** The ways to play: a season, one race, or an endless practice session. Only the season is saved. */
@@ -78,6 +79,8 @@ export interface RaceRules {
   /** Laps to drive; 0 lets the track decide. */
   laps: number;
   theme: ThemeId;
+  /** How wide the road is; without it the road is as wide as the setting says. A track code brings its own. */
+  width?: TrackWidth;
   /** How strong the computer drivers are, as a round of a season. */
   strength: number;
   /** How many cars are on the grid: the people take the first places and computer drivers fill the rest. */
@@ -109,6 +112,8 @@ export interface SingleRaceOptions {
   cars?: number;
   /** Whether a wrecked car comes back after a moment (the usual) or is out of the race for good. */
   wrecks?: WreckRule;
+  /** The width of the road: the one the setting asks for when it is left out. */
+  width?: TrackWidth;
   seed?: number;
 }
 
@@ -137,6 +142,7 @@ export function createSingleRace(opts: SingleRaceOptions): Session {
       mode: 'race',
       laps: opts.laps,
       theme: pickTheme(champ, opts.theme),
+      ...(opts.width ? { width: opts.width } : {}),
       strength: SINGLE_RACE_STRENGTH[opts.difficulty],
       cars: clampCars(opts.cars ?? FIELD_SIZE, champ.players.length),
       wrecks: opts.wrecks === 'out' ? 'out' : 'respawn',

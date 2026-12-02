@@ -11,6 +11,8 @@ import {
   MAX_PLAYERS,
   SEASON_LENGTHS,
   THEMES,
+  TRACK_WIDTHS,
+  TRACK_WIDTH_ORDER,
 } from '../game/data';
 import {
   BUDGET_CHOICES,
@@ -297,6 +299,29 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
       app.sfx('move');
     },
   );
+  /**
+   * How wide the roads are. This is the setting of the same name (SETTINGS has it too), so it stays as it was left for every game;
+   * a track code brings the width of the road it was made on.
+   */
+  const widthSel: Selector = selector(
+    'TRACK WIDTH',
+    () => {
+      const code = fixedTrack();
+      if (code) return [h('strong', null, TRACK_WIDTHS[code.width].name), h('small', null, 'set by the track code')];
+      const width = TRACK_WIDTHS[app.settings().trackWidth];
+      return [h('strong', null, width.name), h('small', null, width.blurb)];
+    },
+    (d) => {
+      if (fixedTrack()) {
+        app.sfx('error');
+        return;
+      }
+      const at = TRACK_WIDTH_ORDER.indexOf(app.settings().trackWidth);
+      app.setSettings({ trackWidth: TRACK_WIDTH_ORDER[wrap(at, d, TRACK_WIDTH_ORDER.length)]! });
+      widthSel.refresh();
+      app.sfx('move');
+    },
+  );
   // A code from a friend (or from the results of an earlier race) brings the same track back.
   const codeInput = h('input', {
     class: 'name-input',
@@ -309,6 +334,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
       codeText = codeInput.value;
       codeInput.classList.toggle('bad', codeText.trim() !== '' && fixedTrack() === null);
       trackSel.refresh();
+      widthSel.refresh();
     },
   });
   const codeRow = h('div', { class: 'row' }, h('span', { class: 'row-label' }, 'TRACK CODE'), codeInput);
@@ -374,7 +400,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
         budget: BUDGET_CHOICES[budgetIx]!,
         cars,
         wrecks: WRECK_RULES[wrecksIx]!,
-        ...(code ? { seed: code.seed } : {}),
+        ...(code ? { seed: code.seed, width: code.width } : {}),
       });
     } else {
       app.startPractice({ players: people, theme: THEME_CHOICES[themeIx]!, targets: TARGET_CHOICES[targetsIx]!, fightBack });
@@ -461,6 +487,8 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     },
     ['race'],
   );
+  // The width of the roads: not offered when its kill switch is off.
+  addModal(widthSel, ['championship', 'race', 'practice'], () => app.features().width);
   addModal(budgetSel, ['race']);
   addModal(targetsSel, ['practice']);
   addModal(fightSel, ['practice']);
@@ -491,6 +519,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
     carsSel.refresh();
     // The track row says where its scenery comes from, which depends on the mode (a track code only counts in a single race).
     trackSel.refresh();
+    widthSel.refresh();
     refreshCar();
     clear(keysNote);
     keysNote.style.display = count > 1 ? '' : 'none';
@@ -536,6 +565,7 @@ export function createSetupScreen(app: AppApi, mode: GameMode = 'championship', 
           wrecksSel.el,
           trackSel.el,
           codeRow,
+          widthSel.el,
           budgetSel.el,
           targetsSel.el,
           fightSel.el,

@@ -21,6 +21,7 @@ import {
   type CarModelId,
   type Difficulty,
   type ThemeId,
+  type TrackWidth,
   type UpgradeLevels,
   type WeaponId,
 } from './data';
@@ -231,8 +232,8 @@ export function roundSeed(champ: Championship, round: number): number {
   return hashInts(champ.seed, round, 0x7aac);
 }
 
-export function buildTrack(champ: Championship, round: number = champ.round, theme: ThemeId = roundTheme(champ, round)): Track {
-  return generateTrack({ seed: roundSeed(champ, round), theme });
+export function buildTrack(champ: Championship, round: number = champ.round, theme: ThemeId = roundTheme(champ, round), width: TrackWidth = 'normal'): Track {
+  return generateTrack({ seed: roundSeed(champ, round), theme, width });
 }
 
 /** Aim for races of a similar duration regardless of how long the lap is. */

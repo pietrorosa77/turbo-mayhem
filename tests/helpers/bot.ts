@@ -1,7 +1,7 @@
 import { clamp, wrapAngle } from '../../src/core/math';
 import { Rng } from '../../src/core/rng';
 import { buildTrack, playerSetup } from '../../src/game/championship';
-import { SIM_DT, type CarModelId, type UpgradeLevels } from '../../src/game/data';
+import { SIM_DT, type CarModelId, type TrackWidth, type UpgradeLevels } from '../../src/game/data';
 import { Race } from '../../src/game/race';
 import { TrackPoint } from '../../src/game/track';
 import { season } from './champ';
@@ -23,6 +23,9 @@ export interface Driver {
 
 export const SKILLED: Driver = { reaction: 0.14, look: 0.42, view: 620, noise: 0.14, brakeFrac: 0.62, cornerFrac: 0.86 };
 
+/** Somebody who struggles: slower to react, looking less far ahead, and misjudging corners more. */
+export const CLUMSY: Driver = { reaction: 0.26, look: 0.34, view: 520, noise: 0.25, brakeFrac: 0.55, cornerFrac: 0.95 };
+
 export interface Result {
   finished: boolean;
   lapTime: number;
@@ -32,11 +35,11 @@ export interface Result {
   assisted: number;
 }
 
-export function drive(trackIdx: number, modelId: CarModelId, p: Driver, assist: boolean, laps = 2, upgrades?: UpgradeLevels): Result {
+export function drive(trackIdx: number, modelId: CarModelId, p: Driver, assist: boolean, laps = 2, upgrades?: UpgradeLevels, width: TrackWidth = 'normal'): Result {
   const champ = season({ players: [{ name: 'Bot', modelId, color: '#fff' }], totalRaces: 8, seed: 5000 + trackIdx });
   champ.round = trackIdx % 8;
   if (upgrades) champ.players[0]!.upgrades = { ...upgrades };
-  const track = buildTrack(champ);
+  const track = buildTrack(champ, champ.round, undefined, width);
   const race = new Race({ track, laps, setups: [playerSetup(champ)], grid: [0], seed: 11, difficulty: 'normal', assist });
   const human = race.humans[0]!;
   const car = human.car;
