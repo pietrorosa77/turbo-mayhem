@@ -92,6 +92,35 @@ export function createSettingsScreen(app: AppApi): Screen {
     window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => toast.classList.remove('show'), 3600);
   };
+  // Putting the game on the home screen: with a button where the browser offers it, by hand on an iPhone, and not at all where the game is
+  // installed already or the app is switched off.
+  const installEl = h('button', { class: 'btn stack', type: 'button' });
+  const refreshInstall = (): void => {
+    const state = app.installState();
+    installItem.disabled = state === 'none';
+    installEl.style.display = state === 'none' ? 'none' : '';
+    clear(installEl);
+    installEl.append(
+      h('span', { class: 'btn-label' }, 'INSTALL APP'),
+      h('span', { class: 'btn-sub' }, state === 'ios' ? 'tap Share, then Add to Home Screen' : 'full screen on your home screen, and it starts without a connection'),
+    );
+  };
+  const install = (): void => {
+    if (app.installState() === 'ios') {
+      say('Tap the Share button, then Add to Home Screen');
+      app.sfx('select');
+      return;
+    }
+    void app.install().then((outcome) => {
+      say(outcome === 'accepted' ? 'Installed: Turbo Mayhem is on your home screen' : outcome === 'dismissed' ? 'Not installed' : 'This browser has no way to install it from here: look in its menu');
+      app.sfx(outcome === 'accepted' ? 'buy' : 'error');
+      refreshInstall();
+    });
+  };
+  list.append(installEl);
+  const installItem = menu.add({ el: installEl, onActivate: install });
+  refreshInstall();
+
   const songEl = h('button', { class: 'btn stack', type: 'button' });
   const picker = h('input', { type: 'file', accept: SONG_FILE_ACCEPT, class: 'file-input', tabindex: '-1' });
   const refreshSong = (): void => {

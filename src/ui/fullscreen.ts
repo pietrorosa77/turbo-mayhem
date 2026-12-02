@@ -5,7 +5,10 @@
  */
 
 export function fullscreenAvailable(): boolean {
-  return document.fullscreenEnabled === true && typeof document.documentElement.requestFullscreen === 'function';
+  // An installed app that opens full screen has nothing to go into. The media query also says "fullscreen" while the browser is in the
+  // fullscreen this very button asked for, which is when it has to stay (to go back out of it): `fullscreenElement` tells the two apart.
+  const appFillsScreen = !inFullscreen() && window.matchMedia?.('(display-mode: fullscreen)').matches === true;
+  return document.fullscreenEnabled === true && typeof document.documentElement.requestFullscreen === 'function' && !appFillsScreen;
 }
 
 export function inFullscreen(): boolean {
