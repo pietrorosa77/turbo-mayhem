@@ -1,6 +1,7 @@
 import type { ControlLabels } from '../core/controls';
 import type { Features } from '../core/features';
 import type { Action } from '../core/input';
+import type { InstallOutcome, InstallState } from '../core/pwa';
 import type { Settings } from '../core/storage';
 import type { CareerStats } from '../game/career';
 import type { Championship, NewChampionshipOptions } from '../game/championship';
@@ -26,6 +27,10 @@ export interface AppApi {
   touchOn(): boolean;
   settings(): Settings;
   setSettings(patch: Partial<Settings>): void;
+  /** Whether the browser can put the game on the home screen with a button (`ready`), only by hand from the share sheet (`ios`), or not at all (`none`: it is installed already, or the app is off). */
+  installState(): InstallState;
+  /** Asks the browser to put the game on the home screen. */
+  install(): Promise<InstallOutcome>;
   /** What a player's controls are called on screen: their keys, or the buttons of their game pad. */
   controlLabels(player: number): ControlLabels;
   /** The menu song the player picked from their own files, if there is one. */

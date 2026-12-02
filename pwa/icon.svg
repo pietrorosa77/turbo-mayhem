@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!--
+    The app icon of Turbo Mayhem, drawn to the edge (the system rounds or masks the corners) with everything that matters inside the
+    central circle of 80% of the size, which is the part of a "maskable" icon that is always seen. The PNGs in public/icons are
+    pictures of this file at 512, 192 and 180 pixels (see "Installing the game as an app" in the README).
+  -->
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff5a5f"/>
+      <stop offset="1" stop-color="#c81e3a"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#fff3b0"/>
+      <stop offset="0.35" stop-color="#ffb02e"/>
+      <stop offset="1" stop-color="#ff4d1a" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="boom" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#fffbe0"/>
+      <stop offset="0.45" stop-color="#ffc83d"/>
+      <stop offset="1" stop-color="#ff5a1a"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="512" height="512" fill="#161c3b"/>
+
+  <!-- The road, running up to the right; everything on it is drawn along the x axis and turned with it. -->
+  <g transform="rotate(-35 256 256)">
+    <rect x="-140" y="176" width="792" height="160" fill="#2a2f3f"/>
+    <rect x="-140" y="176" width="792" height="160" fill="none" stroke="#161a26" stroke-width="6"/>
+    <g stroke-width="10" fill="none">
+      <line x1="-140" y1="181" x2="652" y2="181" stroke="#eef1f9" stroke-dasharray="32 32"/>
+      <line x1="-140" y1="181" x2="652" y2="181" stroke="#e63946" stroke-dasharray="32 32" stroke-dashoffset="-32"/>
+      <line x1="-140" y1="331" x2="652" y2="331" stroke="#eef1f9" stroke-dasharray="32 32"/>
+      <line x1="-140" y1="331" x2="652" y2="331" stroke="#e63946" stroke-dasharray="32 32" stroke-dashoffset="-32"/>
+    </g>
+    <line x1="-140" y1="256" x2="652" y2="256" stroke="#ffc83d" stroke-width="8" stroke-dasharray="42 34"/>
+
+    <!-- The nitro flame -->
+    <path d="M194 236 C150 238 118 248 78 256 C118 264 150 274 194 276 Z" fill="url(#flame)"/>
+    <path d="M194 246 C166 248 146 252 122 256 C146 260 166 264 194 266 Z" fill="#fff7c2" opacity="0.9"/>
+
+    <!-- The car -->
+    <g>
+      <rect x="208" y="203" width="42" height="19" rx="7" fill="#0b0d14"/>
+      <rect x="208" y="290" width="42" height="19" rx="7" fill="#0b0d14"/>
+      <rect x="300" y="203" width="42" height="19" rx="7" fill="#0b0d14"/>
+      <rect x="300" y="290" width="42" height="19" rx="7" fill="#0b0d14"/>
+      <rect x="190" y="220" width="11" height="72" rx="4" fill="#0b0d14"/>
+      <path d="M200 224 Q200 218 208 218 L300 218 Q354 222 358 246 L358 266 Q354 290 300 294 L208 294 Q200 294 200 288 Z" fill="url(#body)"/>
+      <path d="M206 253 L344 253 L344 259 L206 259 Z" fill="#ffffff" opacity="0.92"/>
+      <path d="M262 229 L302 235 Q316 256 302 277 L262 283 Q250 256 262 229 Z" fill="#141a33"/>
+      <path d="M268 236 L296 240 Q302 248 299 252 L270 248 Z" fill="#6f7bb8" opacity="0.55"/>
+      <rect x="348" y="229" width="9" height="11" rx="3" fill="#fff6bf"/>
+      <rect x="348" y="272" width="9" height="11" rx="3" fill="#fff6bf"/>
+    </g>
+
+    <!-- The mayhem just ahead -->
+    <polygon fill="url(#boom)" points="448,256 426.2,261.3 440.7,278.3 420,269.8 421.7,292.1 410,273 398.3,292.1 400,269.8 379.3,278.3 393.8,261.3 372,256 393.8,250.8 379.3,233.7 400,242.3 398.3,219.9 410,239 421.7,219.9 420,242.3 440.7,233.7 426.2,250.8"/>
+  </g>
+</svg>

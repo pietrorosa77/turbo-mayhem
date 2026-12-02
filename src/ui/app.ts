@@ -8,6 +8,7 @@ import { QualityGovernor } from '../core/governor';
 import { Haptics, type RumblePad } from '../core/haptics';
 import { Input, type Action } from '../core/input';
 import { THEME_SONG, loadSong } from '../core/musicData';
+import { APP_KEPT, Installer, type InstallOutcome, type InstallState } from '../core/pwa';
 import { SLOT_COUNT, clampSlot, clearChampionship, clearStats, loadChampionship, loadSettings, loadSlots, loadStats, saveChampionship, saveSettings, saveStats, type Settings } from '../core/storage';
 import { TouchInput, touchLayout, touchWanted, type TapButton, type TouchLayout } from '../core/touch';
 import { addRace, recordFromResults, type CareerStats, type RaceRecord, type Trophy } from '../game/career';
@@ -69,6 +70,8 @@ export class App implements AppApi {
   private readonly nightInAddress = new URLSearchParams(window.location.search).has('night');
   /** `?touch` in the address plays by touch, whatever the setting says: a link to try it with on a computer. */
   private readonly touchInAddress = new URLSearchParams(window.location.search).has('touch');
+  /** The game as an app on the home screen: whether the browser offers it, and the button that asks for it. Off with the kill switch, or in a build that takes the app away. */
+  private readonly installer = new Installer(window, this.flags.pwa && APP_KEPT);
   /** Whether the main pointer of this screen is a finger. */
   private readonly coarse = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
   /** The fingers on the race, when it is played by touch. */
@@ -397,6 +400,14 @@ export class App implements AppApi {
 
   settings(): Settings {
     return this.cfg;
+  }
+
+  installState(): InstallState {
+    return this.installer.state();
+  }
+
+  install(): Promise<InstallOutcome> {
+    return this.installer.install();
   }
 
   private labelCache: { keys: Settings['keys']; pads: Settings['pads']; labels: ControlLabels[] } | null = null;

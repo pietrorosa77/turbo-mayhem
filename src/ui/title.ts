@@ -229,6 +229,7 @@ export function createHelpScreen(app: AppApi): Screen {
             h('li', null, 'Cash, ammo and repair crates, BOOST STRIPS, RAMPS, mines, oil... ON THE TRACK (the button at the top of this page, and TRACK GUIDE in the pause menu) shows a picture of everything you find on a track and says what it does.'),
             h('li', null, 'Grass and snow slow you down. Walls hurt. Mines and bombs spin cars out.'),
             h('li', null, 'Want your own music in the menus? Choose an audio file in MENU SONG, in SETTINGS. It plays from your computer and is never uploaded.'),
+            h('li', null, 'INSTALL APP (in SETTINGS, where your browser offers it; on an iPhone use Share, then Add to Home Screen) puts the game on your home screen: it opens full screen, with no address bar, and starts even without a connection. A new version still reaches you by itself whenever you are online.'),
             h('li', null, 'Most points after the last race is the champion.'),
           ),
         ),
