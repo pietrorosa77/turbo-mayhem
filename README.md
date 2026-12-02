@@ -258,6 +258,8 @@ Put the game on the home screen and it opens like any other app: **full screen, 
 
 The row is not there when the game is installed already or opened as an app, when the browser makes no offer (Firefox on a computer, for one), or with `?off=pwa`.
 
+**Your saves.** On Android and on a computer the app shares the browser's data, so your seasons, settings and career are there. On an **iPhone or iPad** an app on the home screen keeps its data apart from Safari's: a season started in Safari is not in it (and the other way round), so start the season in the app.
+
 **Why it cannot leave anybody on an old version.** An app that keeps its files has one way to go badly wrong, which is to go on showing them after the game has moved on, so the worker (`pwa/worker.ts`, whose rules are in its first lines) is built around not doing that:
 
 - **The page is asked of the network first**, afresh (never from the browser's ten-minute memory of it), so a new version reaches everybody who is online as soon as it is published. The copy on the device is only for when there is no network, when the server is down (any 5xx) or when the page has not come in four seconds (`PATIENCE`). A missing page (404) is an answer, not an outage.
