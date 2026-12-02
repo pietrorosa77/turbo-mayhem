@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { lapsFor } from '../src/game/championship';
-import { THEME_ORDER } from '../src/game/data';
+import { buildTrack, lapsFor } from '../src/game/championship';
+import { THEME_ORDER, TRACK_WIDTHS, type ThemeId, type TrackWidth } from '../src/game/data';
 import { Track, TrackLocation } from '../src/game/track';
 import { TRACK_SCALE, generateTrack } from '../src/game/trackgen';
+import { season } from './helpers/champ';
 
 function checkTrack(track: Track): void {
   expect(track.n).toBeGreaterThan(300);
@@ -89,5 +90,102 @@ describe('track generator', () => {
       expect(loc.dist).toBeLessThan(loc.hw);
       expect(track.length - loc.s).toBeLessThan(700);
     }
+  });
+});
+
+/** A number that changes when any point, width or shoulder of a track changes by a thousandth of a unit. */
+function fingerprint(track: Track): number {
+  let h = 2166136261;
+  for (const values of [track.x, track.y, track.hw, track.shL, track.shR, [track.length, track.scenery.length]]) {
+    for (let i = 0; i < values.length; i++) {
+      h ^= Math.round(values[i]! * 1000) & 0xffffffff;
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+  }
+  return h;
+}
+
+describe('the width of the road', () => {
+  it('leaves the usual road exactly as it always was, so that a track code from before the option still brings the same track', () => {
+    // Taken from the generator as it was before the road could be made wider.
+    const before: [number, ThemeId, number, string, number][] = [
+      [7932, 'meadow', 720, '14407.252', 1166816384],
+      [261340, 'desert', 792, '15835.361', 190182279],
+      [609776, 'city', 833, '16656.739', 1891817090],
+      [950293, 'arctic', 849, '16967.396', 4122239941],
+      [1979763, 'volcano', 686, '13727.120', 4022629834],
+    ];
+    for (const [seed, theme, n, length, print] of before) {
+      for (const track of [generateTrack({ seed, theme }), generateTrack({ seed, theme, width: 'normal' })]) {
+        expect([track.n, track.length.toFixed(3), fingerprint(track)]).toEqual([n, length, print]);
+        expect(track.width).toBe('normal');
+      }
+    }
+  });
+
+  it('is wider as asked, with corners and gaps that still fit it, and never falls back to the oval', () => {
+    const seeds = 40;
+    const meanWidth = (width: TrackWidth): number => {
+      let total = 0;
+      for (let seed = 1; seed <= seeds; seed++) {
+        const stats = { attempts: 0, fallback: false };
+        const track = generateTrack({ seed, theme: THEME_ORDER[seed % THEME_ORDER.length]!, width, stats });
+        expect(track.width).toBe(width);
+        expect(stats.fallback, `${width} ${seed}`).toBe(false);
+        expect(stats.attempts, `${width} ${seed}`).toBeLessThan(40);
+        const factor = TRACK_WIDTHS[width].factor;
+        expect(track.n).toBeGreaterThan(300);
+        expect(track.length).toBeGreaterThan(6000 * TRACK_SCALE);
+        expect(track.length).toBeLessThan(18000 * TRACK_SCALE);
+        let narrowest = Infinity;
+        let widest = 0;
+        let thinnest = Infinity;
+        let thickest = 0;
+        // How close the sharpest bend comes to the road: 1 would be a corner with nothing but the road in it.
+        let tightest = 0;
+        for (let i = 0; i < track.n; i++) {
+          narrowest = Math.min(narrowest, track.hw[i]!);
+          widest = Math.max(widest, track.hw[i]!);
+          thinnest = Math.min(thinnest, track.shL[i]!, track.shR[i]!);
+          thickest = Math.max(thickest, track.shL[i]!);
+          tightest = Math.max(tightest, Math.abs(track.kappa[i]!) * (track.hw[i]! + 40));
+        }
+        expect(narrowest).toBeGreaterThan(80 * TRACK_SCALE * factor);
+        expect(widest).toBeLessThan(150 * TRACK_SCALE * factor);
+        expect(thinnest).toBeGreaterThanOrEqual(15);
+        expect(thickest).toBeLessThanOrEqual(125);
+        // Every corner is wider than half the road with the shoulder to spare: the inner edge never folds over itself.
+        expect(tightest).toBeLessThanOrEqual(1);
+        total += track.hw.reduce((s, v) => s + v, 0) / track.n;
+      }
+      return total / seeds;
+    };
+    const usual = meanWidth('normal');
+    for (const width of ['wide', 'extra'] as const) {
+      const ratio = meanWidth(width) / usual;
+      expect(ratio, width).toBeGreaterThan(TRACK_WIDTHS[width].factor * 0.93);
+      expect(ratio, width).toBeLessThan(TRACK_WIDTHS[width].factor * 1.07);
+    }
+    expect(TRACK_WIDTHS.wide.factor).toBeGreaterThan(1);
+    expect(TRACK_WIDTHS.extra.factor).toBeGreaterThan(TRACK_WIDTHS.wide.factor);
+  });
+
+  it('is as deterministic as the usual road, and takes a width it does not know for the usual one', () => {
+    for (const width of ['wide', 'extra'] as const) {
+      expect(fingerprint(generateTrack({ seed: 4242, theme: 'meadow', width }))).toBe(fingerprint(generateTrack({ seed: 4242, theme: 'meadow', width })));
+    }
+    const usual = fingerprint(generateTrack({ seed: 4242, theme: 'meadow' }));
+    for (const odd of ['huge', 'constructor', '__proto__', '', 7, null]) {
+      const track = generateTrack({ seed: 4242, theme: 'meadow', width: odd as unknown as TrackWidth });
+      expect(fingerprint(track), String(odd)).toBe(usual);
+      expect(track.width).toBe('normal');
+    }
+  });
+
+  it('is what a championship builds its tracks with, when it is told', () => {
+    const champ = season();
+    expect(buildTrack(champ, 2).width).toBe('normal');
+    for (const width of ['normal', 'wide', 'extra'] as const) expect(buildTrack(champ, 2, 'desert', width).width).toBe(width);
+    expect(buildTrack(champ, 2, 'desert', 'extra').hw[0]!).toBeGreaterThan(buildTrack(champ, 2, 'desert').hw[0]! * 1.3);
   });
 });

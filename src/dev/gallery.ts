@@ -1,4 +1,4 @@
-import { THEME_ORDER, THEMES } from '../game/data';
+import { THEME_ORDER, THEMES, isTrackWidth } from '../game/data';
 import type { Track } from '../game/track';
 import { generateTrack, type TrackStyle } from '../game/trackgen';
 
@@ -7,6 +7,9 @@ const first = Number(params.get('seed') ?? 1);
 const count = Number(params.get('count') ?? 16);
 const styleParam = params.get('style');
 const forcedStyle = styleParam === 'grid' || styleParam === 'blob' || styleParam === 'wavy' ? styleParam : undefined;
+// ?width=wide or ?width=extra shows the tracks on a wider road.
+const widthParam = params.get('width');
+const width = isTrackWidth(widthParam) ? widthParam : undefined;
 
 function ring(ctx: CanvasRenderingContext2D, track: Track, reachL: (i: number) => number, reachR: (i: number) => number): void {
   ctx.beginPath();
@@ -85,7 +88,7 @@ for (let k = 0; k < count; k++) {
   const theme = THEME_ORDER[seed % THEME_ORDER.length]!;
   const stats: { attempts: number; fallback: boolean; style?: TrackStyle } = { attempts: 0, fallback: false };
   const t0 = performance.now();
-  const track = generateTrack({ seed, theme, stats, style: forcedStyle });
+  const track = generateTrack({ seed, theme, stats, style: forcedStyle, width });
   const ms = performance.now() - t0;
   const fig = document.createElement('figure');
   const canvas = document.createElement('canvas');

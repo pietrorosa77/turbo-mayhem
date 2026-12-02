@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { buildTrack, playerSetup } from '../src/game/championship';
-import { CAR_MODEL_ORDER, SIM_DT, type UpgradeLevels } from '../src/game/data';
+import { CAR_MODEL_ORDER, SIM_DT, type TrackWidth, type UpgradeLevels } from '../src/game/data';
 import { Race } from '../src/game/race';
 import { TrackPoint } from '../src/game/track';
-import { SKILLED, drive, mean, type Driver } from './helpers/bot';
+import { CLUMSY, SKILLED, drive, mean, type Driver } from './helpers/bot';
 import { season } from './helpers/champ';
 
 /**
@@ -18,6 +18,23 @@ describe('handling', () => {
       expect(mean(runs.map((r) => r.hardHits)), `${model} hard wall hits per lap`).toBeLessThan(0.7);
       expect(mean(runs.map((r) => r.offroad)), `${model} time off the road`).toBeLessThan(0.14);
     }
+  });
+
+  it('keeps a driver who struggles on the road more, the wider the road is', () => {
+    const struggle = (width: TrackWidth) => {
+      const runs = [0, 1, 2, 3].flatMap((t) => (['cruiser', 'phantom'] as const).map((model) => drive(t, model, CLUMSY, true, 1, undefined, width)));
+      return { offroad: mean(runs.map((r) => r.offroad)), hits: mean(runs.map((r) => r.hardHits)), done: runs.every((r) => r.finished) };
+    };
+    const usual = struggle('normal');
+    const wide = struggle('wide');
+    const extra = struggle('extra');
+    expect([usual.done, wide.done, extra.done]).toEqual([true, true, true]);
+    expect(wide.offroad).toBeLessThan(usual.offroad * 0.8);
+    expect(extra.offroad).toBeLessThan(wide.offroad * 0.8);
+    expect(wide.hits).toBeLessThan(usual.hits);
+    expect(extra.hits).toBeLessThan(wide.hits);
+    // A road this wide is room enough for such a driver to spend most of the lap on the tarmac.
+    expect(extra.offroad).toBeLessThan(0.2);
   });
 
   it('brakes for a driver who never touches the brake pedal, and only when the aid is on', () => {

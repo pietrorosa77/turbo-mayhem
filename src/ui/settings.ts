@@ -1,6 +1,7 @@
 import { SONG_FILE_ACCEPT, songLabel } from '../core/customSong';
 import type { Action } from '../core/input';
 import type { TouchSetting } from '../core/touch';
+import { TRACK_WIDTHS, TRACK_WIDTH_ORDER } from '../game/data';
 import { clear, h } from './dom';
 import { Menu } from './menu';
 import { addSteeringRow } from './steeringRow';
@@ -13,7 +14,7 @@ const TOUCH_CHOICES: readonly { setting: TouchSetting; label: string; note: stri
   { setting: 'off', label: 'OFF', note: 'keyboard and game pad only' },
 ];
 
-/** Sound, music, driving aids, pad rumble, night mode, touch controls, the player's own menu song and the way to the controls. */
+/** Sound, music, driving aids, the width of the roads, pad rumble, night mode, touch controls, the player's own menu song and the way to the controls. */
 export function createSettingsScreen(app: AppApi): Screen {
   const menu = new Menu((k) => app.sfx(k));
   const list = h('div', { class: 'menu' });
@@ -35,6 +36,26 @@ export function createSettingsScreen(app: AppApi): Screen {
   toggle('SOUND', 'sound');
   toggle('MUSIC', 'music');
   toggle('DRIVING AIDS', 'aids');
+
+  // How wide the roads of the races to come are: the usual one is narrow for a car this fast. Not offered when its kill switch is off.
+  if (app.features().width) {
+    const widthEl = h('button', { class: 'btn stack', type: 'button' });
+    const refreshWidth = (): void => {
+      const now = TRACK_WIDTHS[app.settings().trackWidth];
+      clear(widthEl);
+      widthEl.append(h('span', { class: 'btn-label' }, `TRACK WIDTH: ${now.name}`), h('span', { class: 'btn-sub' }, `${now.blurb} · from the next race on`));
+    };
+    const stepWidth = (dir: number): void => {
+      const at = TRACK_WIDTH_ORDER.indexOf(app.settings().trackWidth);
+      app.setSettings({ trackWidth: TRACK_WIDTH_ORDER[(at + dir + TRACK_WIDTH_ORDER.length) % TRACK_WIDTH_ORDER.length]! });
+      app.sfx('select');
+      refreshWidth();
+    };
+    refreshWidth();
+    list.append(widthEl);
+    menu.add({ el: widthEl, onActivate: () => stepWidth(1), onLeft: () => stepWidth(-1), onRight: () => stepWidth(1) });
+  }
+
   toggle('PAD RUMBLE', 'rumble');
   // Races in the dark. Not offered when its kill switch is off.
   if (app.features().night) toggle('NIGHT MODE', 'night');

@@ -625,3 +625,19 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
 export const DIFFICULTY_ORDER: Difficulty[] = ['easy', 'normal', 'hard'];
 
 export const SEASON_LENGTHS = [4, 6, 8, 10];
+
+/**
+ * How wide the road is. The usual one is narrow for a car this fast (even a careful keyboard driver spends a good part of every
+ * lap on the grass), so a wider one is an option: more room either side of the line, and gentler corners. The factor is what the
+ * width of the road is multiplied by (see `TrackOptions.width` in `trackgen.ts`); the barriers, the pads and the crates follow.
+ */
+export type TrackWidth = 'normal' | 'wide' | 'extra';
+export const TRACK_WIDTH_ORDER: TrackWidth[] = ['normal', 'wide', 'extra'];
+
+export const TRACK_WIDTHS: Record<TrackWidth, { name: string; factor: number; blurb: string }> = {
+  normal: { name: 'NORMAL', factor: 1, blurb: 'the road as it always was' },
+  wide: { name: 'WIDE', factor: 1.4, blurb: 'more room to make a mistake' },
+  extra: { name: 'EXTRA WIDE', factor: 1.8, blurb: 'a lot more room: the easiest to drive' },
+};
+
+export const isTrackWidth = (value: unknown): value is TrackWidth => typeof value === 'string' && Object.prototype.hasOwnProperty.call(TRACK_WIDTHS, value);
