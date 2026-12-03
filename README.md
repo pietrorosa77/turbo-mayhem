@@ -8,6 +8,8 @@ No assets, no external services and no runtime dependencies: all graphics and so
 
 **Play online: <https://pietrorosa77.github.io/turbo-mayhem/>**
 
+Choose **BACK TO GAME COLLECTION** on the title screen to open [Pietro's Arcade](https://pietrorosa77.github.io/tank-arena/arcade/).
+
 ## Contents
 
 - [Features](#features)

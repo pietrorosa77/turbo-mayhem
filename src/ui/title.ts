@@ -96,6 +96,7 @@ export function createTitleScreen(app: AppApi): Screen {
     }
     addButton('HOW TO PLAY', null, () => app.openHelp());
     addButton('SETTINGS', app.touchOn() ? 'sound  ·  music  ·  touch' : 'sound  ·  music  ·  controls', () => app.openSettings());
+    addButton('BACK TO GAME COLLECTION', null, () => window.location.assign('https://pietrorosa77.github.io/tank-arena/arcade/'));
     addLastRow();
   };
   build();
